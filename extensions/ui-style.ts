@@ -1,4 +1,11 @@
 /**
+ * ⚠️ 真源在 ~/Pi开发/deemo-style/extensions/ui-style.ts
+ *
+ * ~/.pi/agent/extensions/ 下的同名文件是 `bash scripts/sync-to-live.sh --apply`
+ * 生成的**部署副本**：没有版本控制，会被下一次同步整体覆盖。
+ * 要改代码请改仓库 → 跑 tests/run.sh → 提交 → 同步 → pi 里 /reload。
+ */
+/**
  * ui-style —— pi 界面样式自定义（入口）
  *
  * 实现在同目录的 ./ui-style.modules/ 下，按功能分区：

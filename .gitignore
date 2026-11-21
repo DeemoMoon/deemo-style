@@ -1,3 +1,5 @@
 node_modules/
 *.log
 .DS_Store
+# 同步前的线上快照，本地保留，不进 git
+backups/

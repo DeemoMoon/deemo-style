@@ -31,6 +31,26 @@ pi -e /path/to/deemo-style
 
 装完在 pi 里执行 `/reload`（或重启）。
 
+### 本机开发：仓库是唯一真源
+
+直接改 `~/.pi/agent/extensions/` 是不行的——那里是**部署产物**，没有版本控制，
+下次同步就覆盖。开发和发布走仓库：
+
+```bash
+bash tests/run.sh                    # 静态检查 + 154 个用例（约 3 秒）
+bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
+bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
+# 然后在 pi 里 /reload
+```
+
+| 脚本 | 用途 |
+|---|---|
+| `tests/run.sh` | 静态检查 + 单测/行为测试（不写 `~/.pi/agent`） |
+| `scripts/sync-to-live.sh` | 仓库 → 部署目录（默认 dry-run、先备份、同步后校验） |
+| `scripts/check-drift.sh` | 仓库 ⇄ 部署目录一致性（不一致 exit 1） |
+| `scripts/smoke.sh` | 全链路：测试 + 干净 agent 目录安装 + 真实加载 |
+| `scripts/hooks/pre-commit` | 提交前跑测试（`git config core.hooksPath scripts/hooks`） |
+
 ### 本仓库没有 `package.json`（有意为之）
 
 pi 安装 **git 来源**时的流程是：`git clone` → **如果目录里有 `package.json`** → 跑包管理器安装依赖
@@ -184,13 +204,23 @@ extensions/ui-style.modules/
   startup.ts        启动页
   info-panel.ts     会话信息面板（alt+i）
   reading.ts        长回复结束后跳回开头
-  tests/            154 个单测 + 行为测试
+```
+
+仓库根目录还有：
+
+```
+tests/                         154 个单测 + 行为测试 + static-check.mjs + run.sh
+scripts/
+  smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载
+  sync-to-live.sh              仓库 → ~/.pi/agent/extensions/（默认 dry-run）
+  check-drift.sh               仓库 ⇄ 部署目录一致性
+  hooks/pre-commit             提交前跑 tests/run.sh
 ```
 
 ## 测试
 
 ```bash
-bash extensions/ui-style.modules/tests/run.sh
+bash tests/run.sh
 ```
 
 测试用 pi 自带的 jiti 加载器真实加载扩展，并断言具体行为（面板行宽、补丁所有权、下拉交互、鼠标命中、超长行封顶等）。`static-check.mjs` 同时检查缺失/未使用的 import。

@@ -47,7 +47,7 @@ import {
 	BOLD_ON,
 	CHROME_PAD,
 	ExtensionStatusText,
-} from "../core.ts";
+} from "../extensions/ui-style.modules/core.ts";
 import {
 	buildSessionInfoRows,
 	cursorAtColumn,
@@ -56,24 +56,24 @@ import {
 	panelInnerWidth,
 	clampScroll,
 	panelViewport,
-} from "../info-panel.ts";
-import { computeSessionStats } from "../session-stats.ts";
+} from "../extensions/ui-style.modules/info-panel.ts";
+import { computeSessionStats } from "../extensions/ui-style.modules/session-stats.ts";
 import {
 	renderContextBar,
 	levelOf,
 	hitRateLevel,
 	levelRgb,
 	LEVEL_BAR_FILL,
-} from "../context-bar.ts";
+} from "../extensions/ui-style.modules/context-bar.ts";
 import {
 	applyPreviewEdits,
 	getPreviewInput,
 	normalizeForFuzzyMatch,
 	resolvePreviewPath,
-} from "../edit-preview.ts";
-import { replyStartScrollDirection } from "../reading.ts";
-import { supportedThinkingLevels } from "../levels.ts";
-import { stripBackgroundSgr } from "../assistant.ts";
+} from "../extensions/ui-style.modules/edit-preview.ts";
+import { replyStartScrollDirection } from "../extensions/ui-style.modules/reading.ts";
+import { supportedThinkingLevels } from "../extensions/ui-style.modules/levels.ts";
+import { stripBackgroundSgr } from "../extensions/ui-style.modules/assistant.ts";
 
 /** 只做“不改变文本”的 theme 替身，方便断言纯文本行为。 */
 const plainTheme = {
@@ -583,7 +583,7 @@ test("buildSessionInfoRows：只有一项可选时不画箭头", () => {
 });
 
 test("#2 LiveTailView：等长但内容不同的文本必须重绘", async () => {
-	const { LiveTailView } = await import("../core.ts");
+	const { LiveTailView } = await import("../extensions/ui-style.modules/core.ts");
 	let text = "aaaa\nbbbb";
 	const view = new LiveTailView(
 		{ text: () => text, finished: () => false },
@@ -598,7 +598,7 @@ test("#2 LiveTailView：等长但内容不同的文本必须重绘", async () =>
 });
 
 test("#2 LiveTailView：内容完全相同时仍然命中缓存", async () => {
-	const { LiveTailView } = await import("../core.ts");
+	const { LiveTailView } = await import("../extensions/ui-style.modules/core.ts");
 	const text = "same\ncontent";
 	const view = new LiveTailView(
 		{ text: () => text, finished: () => false },
@@ -833,7 +833,7 @@ test("缓存命中率方向：越高越好（99.2% 绿、40% 红），别和上�
 });
 
 test("stripHomePrefix：Linux 上大小写必须敏感（/HOME/x 不能被当成 home）", async () => {
-	const { stripHomePrefix } = await import("../path-text.ts");
+	const { stripHomePrefix } = await import("../extensions/ui-style.modules/path-text.ts");
 
 	// 大小写敏感（Linux）：只有完全相同的前缀才算 home
 	assert.equal(stripHomePrefix("/home/u/proj", "/home/u", false), "/proj");
@@ -848,7 +848,7 @@ test("stripHomePrefix：Linux 上大小写必须敏感（/HOME/x 不能被当成
 });
 
 test("stripHomePrefix：同前缀的兄弟目录不会被误缩", async () => {
-	const { stripHomePrefix, shortenHome } = await import("../path-text.ts");
+	const { stripHomePrefix, shortenHome } = await import("../extensions/ui-style.modules/path-text.ts");
 
 	// /home/u2 不是 /home/u 的子路径
 	assert.equal(stripHomePrefix("/home/u2/proj", "/home/u", false), undefined);
@@ -861,7 +861,7 @@ test("stripHomePrefix：同前缀的兄弟目录不会被误缩", async () => {
 });
 
 test("stripHomePrefix：home 末尾的分隔符不影响判断", async () => {
-	const { stripHomePrefix } = await import("../path-text.ts");
+	const { stripHomePrefix } = await import("../extensions/ui-style.modules/path-text.ts");
 
 	assert.equal(stripHomePrefix("/home/u/a", "/home/u/", false), "/a");
 	assert.equal(stripHomePrefix("/home/u", "/home/u/", false), "");
@@ -870,7 +870,7 @@ test("stripHomePrefix：home 末尾的分隔符不影响判断", async () => {
 });
 
 test("stripHomePrefix：toLowerCase 会改变长度时也不能错位", async () => {
-	const { stripHomePrefix } = await import("../path-text.ts");
+	const { stripHomePrefix } = await import("../extensions/ui-style.modules/path-text.ts");
 
 	// "İ".toLowerCase() 是 2 个码点（i + 组合点），原实现用 toLowerCase().startsWith
 	// 判断、再用 HOME.length 截原串，遇到这种字符下标就会错。
@@ -883,7 +883,7 @@ test("stripHomePrefix：toLowerCase 会改变长度时也不能错位", async ()
 });
 
 test("createSessionStatsComputer：只累加新增条目，结果与全量重算一致", async () => {
-	const { createSessionStatsComputer, computeSessionStats } = await import("../session-stats.ts");
+	const { createSessionStatsComputer, computeSessionStats } = await import("../extensions/ui-style.modules/session-stats.ts");
 
 	const entry = (ts, role, input, output, cacheRead = 0) => ({
 		type: "message",
@@ -924,7 +924,7 @@ test("createSessionStatsComputer：只累加新增条目，结果与全量重算
 });
 
 test("isEnabledByPatterns：精确模式按路径匹配，不按 basename（-commit 不误伤嵌套同名技能）", async () => {
-	const { isEnabledByPatterns } = await import("../startup.ts");
+	const { isEnabledByPatterns } = await import("../extensions/ui-style.modules/startup.ts");
 	const base = "/base/skills";
 	const flat = `${base}/commit/SKILL.md`;
 	const nested = `${base}/nested/commit/SKILL.md`;
@@ -947,7 +947,7 @@ test("isEnabledByPatterns：精确模式按路径匹配，不按 basename（-com
 });
 
 test("createSessionStatsComputer：历史条目被就地改写后，周期性全量重算能纠正", async () => {
-	const { createSessionStatsComputer, computeSessionStats } = await import("../session-stats.ts");
+	const { createSessionStatsComputer, computeSessionStats } = await import("../extensions/ui-style.modules/session-stats.ts");
 
 	const mk = (ts, input, output) => ({
 		type: "message",
@@ -976,9 +976,9 @@ test("createSessionStatsComputer：历史条目被就地改写后，周期性全
 });
 
 test("本轮性能/正确性修复的纯函数回归", async () => {
-	const { shouldHideEarlyMs, formatPanelDuration } = await import("../core.ts");
-	const { summaryTokens } = await import("../summary-blocks.ts");
-	const { shortenPathLine } = await import("../path-text.ts");
+	const { shouldHideEarlyMs, formatPanelDuration } = await import("../extensions/ui-style.modules/core.ts");
+	const { summaryTokens } = await import("../extensions/ui-style.modules/summary-blocks.ts");
+	const { shortenPathLine } = await import("../extensions/ui-style.modules/path-text.ts");
 
 	// ① 首帧阈值：未结束且 <16ms → 隐藏；已结束 → 显示真实毫秒
 	assert.equal(shouldHideEarlyMs({ startedAt: Date.now() }, 0), true);
@@ -1008,7 +1008,7 @@ test("本轮性能/正确性修复的纯函数回归", async () => {
 
 test("sessionCreatedAt / sessionAgeMs：时长按会话创建时间算，拿不到时退回 wallMs", async () => {
 	const { sessionCreatedAt, computeSessionStats, createSessionStatsComputer } = await import(
-		"../session-stats.ts"
+		"../extensions/ui-style.modules/session-stats.ts"
 	);
 
 	// ① 从 header 时间戳解析
@@ -1053,7 +1053,7 @@ test("sessionCreatedAt / sessionAgeMs：时长按会话创建时间算，拿不�
 });
 
 test("formatDateOnly / formatTimeOnly：拆成日期与时刻两行，窄宽度也放得下", async () => {
-	const { formatDateTime, formatDateOnly, formatTimeOnly } = await import("../core.ts");
+	const { formatDateTime, formatDateOnly, formatTimeOnly } = await import("../extensions/ui-style.modules/core.ts");
 
 	const ms = new Date(2026, 10, 19, 10, 0, 0).getTime();
 	assert.equal(formatDateOnly(ms), "2026年11月19日");

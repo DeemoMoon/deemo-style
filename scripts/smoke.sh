@@ -52,7 +52,7 @@ find_pi_package() {
 }
 
 echo "== 1/3 跑测试"
-bash "$repo/extensions/ui-style.modules/tests/run.sh" | grep -E "^ℹ (tests|pass|fail)"
+bash "$repo/tests/run.sh" | grep -E "^ℹ (tests|pass|fail)|静态检查通过"
 
 echo "== 2/3 在全新 agent 目录里安装本地包"
 tmp="$(mktemp -d)"

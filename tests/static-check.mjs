@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // 用 fileURLToPath 而不是 URL.pathname：后者会把非 ASCII 目录名百分号编码
-const dir = fileURLToPath(new URL("..", import.meta.url));
+const dir = fileURLToPath(new URL("../extensions/ui-style.modules/", import.meta.url));
 const files = readdirSync(dir).filter((name) => name.endsWith(".ts"));
 const sources = new Map(files.map((file) => [file, readFileSync(join(dir, file), "utf8")]));
 

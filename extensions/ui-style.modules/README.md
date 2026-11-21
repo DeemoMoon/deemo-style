@@ -44,12 +44,12 @@
 ## 测试
 
 ```bash
-bash ui-style.modules/tests/run.sh
+bash tests/run.sh   # 在仓库根目录
 ```
 
-脚本会在临时目录里搭一个只含符号链接的 `node_modules`（指向 pi 自带的
-`@earendil-works/pi-tui` / `jiti` / `pi-coding-agent`），把本目录拷进去后用
-`node --test` 跑。不会改动 `~/.pi/agent` 下的任何文件。
+测试在仓库根的 `tests/`（不随部署下发）。脚本会在临时目录里搭一个只含符号链接的
+`node_modules`（指向 pi 自带的 `@earendil-works/pi-tui` / `jiti` / `pi-coding-agent`），
+把 `extensions/` 与 `tests/` 拷进去后用 `node --test` 跑。不会改动 `~/.pi/agent`。
 
 - `tests/pure.test.ts`：纯函数（格式化、折叠预览、ANSI 清洗、BlockClock…）。
 - `tests/behavior.test.ts`：用 pi 自己的加载器（jiti）加载扩展，断言具体行为

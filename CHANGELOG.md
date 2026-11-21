@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.27] - 2026-11-21
+
+### 工程：测试与同步流程对齐 web-tools
+
+- `extensions/ui-style.modules/tests/` → 仓库根 `tests/`：测试不再随部署下发到
+  `~/.pi/agent/extensions/`（部署目录只留运行时文件）。测试数不变，仍 154 个。
+- `scripts/sync-to-live.sh` 重写：默认 **dry-run**（exit 0=一致 / 2=有差异）、
+  差异先打包到 `backups/`、同步后逐文件 `cmp` 校验、写 `.deployed-from`（commit + md5）。
+  旧版是裸 `cp` + `rm -rf`，误跑一次就丢掉没提交的改动。
+- 新增 `scripts/check-drift.sh`（仓库 ⇄ 部署目录一致性）与 `scripts/hooks/pre-commit`。
+- `extensions/ui-style.ts` 顶部标注「真源在仓库、部署副本不要直接改」。
+- `.gitignore` 增加 `backups/`。
+
 ## [1.3.26] - 2026-11-21
 
 ### 启动页的扩展清单去掉目录尾巴斜杠

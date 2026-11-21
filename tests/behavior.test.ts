@@ -18,11 +18,11 @@ const jiti = createJiti(import.meta.url, { moduleCache: false });
 const piMain = await jiti.import("@earendil-works/pi-coding-agent");
 piMain.initTheme("dark");
 
-const extension = await jiti.import(fileURLToPath(new URL("../extension.ts", import.meta.url)), {
+const extension = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/extension.ts", import.meta.url)), {
 	default: true,
 });
 
-const { SHIMMER_PERIOD_MS } = await jiti.import("../core.ts");
+const { SHIMMER_PERIOD_MS } = await jiti.import("../extensions/ui-style.modules/core.ts");
 
 const handlers = new Map();
 const toolRenderers = [];
@@ -794,7 +794,7 @@ test("信息条图标：沙漏 4 帧轮转 + 速度档字形，宽度不抖、�
 });
 
 test("速度图标：3 档字形+颜色，档内按 6s/4s/2s 平滑呼吸", async () => {
-	const infobar = await jiti.import(fileURLToPath(new URL("../infobar.ts", import.meta.url)));
+	const infobar = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/infobar.ts", import.meta.url)));
 	const { speedFrame, speedIdleFrame, speedTier } = infobar;
 
 	// 1) 三档字形（60 / 150 是档位边界，含边界）
@@ -1092,7 +1092,7 @@ test("高速流式（≈200 tok/s）：末行始终完整", () => {
 });
 
 test("阅读辅助：只有「在跟随 + 回复超过视口 70%」才跳回回复开头", async () => {
-	const reading = await jiti.import(fileURLToPath(new URL("../reading.ts", import.meta.url)));
+	const reading = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/reading.ts", import.meta.url)));
 	const { shouldJumpToReplyStart } = reading;
 
 	// 用户在翻历史 → 不打扰
@@ -1733,7 +1733,7 @@ test("信息面板：切模型过程中不打断底边框（不闪烁/无中间�
 });
 
 test("启动资源：扫描技能；force 会重扫技能", async () => {
-	const startup = await jiti.import(fileURLToPath(new URL("../startup.ts", import.meta.url)));
+	const startup = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/startup.ts", import.meta.url)));
 	const dir = mkdtempSync(join(tmpdir(), "ui-style-res-"));
 	mkdirSync(join(dir, ".agents", "skills", "foo"), { recursive: true });
 	writeFileSync(join(dir, ".agents", "skills", "foo", "SKILL.md"), "# foo\n");
@@ -1775,7 +1775,7 @@ test("#3 edit 展开态：diff 只在 result 区出现一次（不再重复）",
 
 test("#7 原型补丁：unpatch 有所有权校验（别人改过就不动），重复调用安全", async () => {
 	const { patchAssistantMessageStyle, unpatchAssistantMessageStyle } = await import(
-		"../assistant.ts"
+		"../extensions/ui-style.modules/assistant.ts"
 	);
 	const proto = piMain.AssistantMessageComponent.prototype;
 	patchAssistantMessageStyle();
@@ -1903,7 +1903,7 @@ function subagentChild(overrides = {}) {
 }
 
 test("subagent 面板：单个/并行/链式都能渲染，且窄终端不超宽", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	// 找 subagent 的渲染器（resolvePanel 是第一个 resolver，这里单独查表）
 	let resolver;
 	const fakePi = {
@@ -1969,7 +1969,7 @@ test("subagent 面板：状态/用量/结论等纯函数", async () => {
 		childFinalOutput,
 		conclusionHead,
 		processSummary,
-	} = await import("../subagent-panel.ts");
+	} = await import("../extensions/ui-style.modules/subagent-panel.ts");
 
 	// 状态标记：running / ok / fail 三种 kind
 	assert.equal(statusMark([subagentChild({ status: "running" })], true).kind, "running");
@@ -2016,7 +2016,7 @@ test("subagent 面板：状态/用量/结论等纯函数", async () => {
 });
 
 test("subagent 面板 renderCall：并行按子代理逐个显示（标题带 agent 名与耗时）", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2076,7 +2076,7 @@ test("subagent 面板 renderCall：并行按子代理逐个显示（标题带 ag
 });
 
 test("subagent 面板 renderResult：单个完成态显示结论（头 4 行）+ 过程一行摘要", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2134,7 +2134,7 @@ test("subagent 面板 renderResult：单个完成态显示结论（头 4 行）+
 });
 
 test("subagent 面板 renderResult：失败态显示错误证据行", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2159,7 +2159,7 @@ test("subagent 面板 renderResult：失败态显示错误证据行", async () =
 });
 
 test("subagent 面板 renderResult：并行/链式显示状态行 + 每个任务自己的结论", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2215,7 +2215,7 @@ test("subagent 面板 renderResult：并行/链式显示状态行 + 每个任务
 });
 
 test("subagent 面板：拿不到 details 时退化成一行文本，不崩", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2231,7 +2231,7 @@ test("subagent 面板：拿不到 details 时退化成一行文本，不崩", as
 });
 
 test("subagent 面板：单个运行中不做两级结构，且标题不重复", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2278,7 +2278,7 @@ test("subagent 面板：单个运行中不做两级结构，且标题不重复",
 });
 
 test("subagent 面板：并行运行中仍保留每个子代理的分组标题", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2313,7 +2313,7 @@ test("subagent 面板：并行运行中仍保留每个子代理的分组标题",
 
 test("subagent 面板：状态标记（󰈑 / ✓ / ✗）是静态字形，颜色比标题暗", async () => {
 	const { statusMark, statusMarkText, statusMarkGlyph, ACCENT_SUBAGENT } = await import(
-		"../subagent-data.ts"
+		"../extensions/ui-style.modules/subagent-data.ts"
 	);
 
 	const running = statusMark([subagentChild({ status: "running" })], true);
@@ -2340,7 +2340,7 @@ test("subagent 面板：状态标记（󰈑 / ✓ / ✗）是静态字形，颜�
 });
 
 test("subagent 面板：任务描述换行显示完整（不截断）", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2362,7 +2362,7 @@ test("subagent 面板：任务描述换行显示完整（不截断）", async ()
 });
 
 test("subagent 面板：跑完标题必须显示 ✓（不能停在 󰈑）", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2395,7 +2395,7 @@ test("subagent 面板：跑完标题必须显示 ✓（不能停在 󰈑）", as
 });
 
 test("subagent 面板：运行中的高光覆盖到状态标记 󰈑", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2417,7 +2417,7 @@ test("subagent 面板：运行中的高光覆盖到状态标记 󰈑", async () 
 
 test("subagent 面板：任务描述用「」包裹并着黄色", async () => {
 	const { registerSubagentPanel, TASK_TEXT_RGB, TASK_WRAP_OPEN, TASK_WRAP_CLOSE } = await import(
-		"../subagent-panel.ts"
+		"../extensions/ui-style.modules/subagent-panel.ts"
 	);
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
@@ -2478,7 +2478,7 @@ test("subagent 面板：任务描述用「」包裹并着黄色", async () => {
 
 test("subagent 面板：任意终端宽度下任务描述都不会被兜底截断（一个字都不丢）", async () => {
 	const { registerSubagentPanel, TASK_WRAP_OPEN, TASK_WRAP_CLOSE } = await import(
-		"../subagent-panel.ts"
+		"../extensions/ui-style.modules/subagent-panel.ts"
 	);
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
@@ -2517,7 +2517,7 @@ test("subagent 面板：任意终端宽度下任务描述都不会被兜底截�
 });
 
 test("subagent 面板：并行运行中必须显示进度（已完成 N / 共 M）", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2563,7 +2563,7 @@ test("subagent 面板：并行运行中必须显示进度（已完成 N / 共 M�
 });
 
 test("subagent 面板：进度点只两种字形（●实心/○空心），四种状态靠颜色区分", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2635,7 +2635,7 @@ test("subagent 面板：进度点只两种字形（●实心/○空心），四�
 });
 
 test("subagent 面板：8 个任务只显示前 3 个块 + 还有 5 个，展开看全部（不轮播）", async () => {
-	const { registerSubagentPanel, windowedChildren } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel, windowedChildren } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 
 	// 纯函数：固定前 3，不随时间变化
 	const items = ["a", "b", "c", "d", "e", "f", "g", "h"];
@@ -2692,7 +2692,7 @@ test("subagent 面板：8 个任务只显示前 3 个块 + 还有 5 个，展开
 });
 
 test("subagent 面板：并行块执行内容窗口固定 2 行（单个/链式仍是 4 行）", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2730,7 +2730,7 @@ test("subagent 面板：链式只显示当前步骤，任务（含 {previous}）
 	const {
 		registerSubagentPanel,
 		chainWindowChildren,
-	} = await import("../subagent-panel.ts");
+	} = await import("../extensions/ui-style.modules/subagent-panel.ts");
 
 	// 纯函数：谁在跑就显示谁；都结束后显示最后一步
 	const mk = (status) => ({ status });
@@ -2800,7 +2800,7 @@ test("subagent 面板：链式只显示当前步骤，任务（含 {previous}）
 });
 
 test("subagent 面板：链式不做等高补齐（当前块后面不该有一大片空白）", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2839,7 +2839,7 @@ test("subagent 面板：链式不做等高补齐（当前块后面不该有一�
 });
 
 test("subagent 面板：链式按计划总步数一次画满进度点（未开始的补 ○）", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2880,7 +2880,7 @@ test("subagent 面板：链式按计划总步数一次画满进度点（未开�
 });
 
 test("subagent 面板：任务区不显示空行（压掉段落分隔，块不被撑高）", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2906,7 +2906,7 @@ test("subagent 面板：任务区不显示空行（压掉段落分隔，块不�
 });
 
 test("subagent 面板：并行同名 agent 的计时/尾窗不互相覆盖（按数组下标区分）", async () => {
-	const { registerSubagentPanel, AgentBlockView } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel, AgentBlockView } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2932,7 +2932,7 @@ test("subagent 面板：并行同名 agent 的计时/尾窗不互相覆盖（按
 });
 
 test("subagent 面板：长结论/长错误在展开态按宽度折行（不被 … 切掉）", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -2968,7 +2968,7 @@ test("subagent 面板：长结论/长错误在展开态按宽度折行（不被 
 });
 
 test("subagent 面板：块渲染按签名缓存（同一帧数据不重复渲染），内容变化才失效", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -3017,7 +3017,7 @@ test("摘要块：图标 / 标题 / 固定 5 行窗口 / 展开全文 / 无背�
 		ICON_COMPACTION,
 		ICON_BRANCH,
 		SUMMARY_WINDOW_LINES,
-	} = await import("../summary-blocks.ts");
+	} = await import("../extensions/ui-style.modules/summary-blocks.ts");
 
 	patchSummaryBlocks();
 	try {
@@ -3065,7 +3065,7 @@ test("摘要块：图标 / 标题 / 固定 5 行窗口 / 展开全文 / 无背�
 		assert.match(branchText, /分支摘要/);
 		assert.match(branchText, /from a1b2c3d4/, "应带来源短 id");
 		// 分支摘要不显示时钟，改成显示摘要大小
-		const { ICON_CLOCK } = await import("../core.ts");
+		const { ICON_CLOCK } = await import("../extensions/ui-style.modules/core.ts");
 		assert.ok(!branchText.includes(ICON_CLOCK), `分支摘要不该有时钟：\n${branchText}`);
 		assert.doesNotMatch(branchText, /--/, `分支摘要不该有 -- 占位：\n${branchText}`);
 		assert.match(branchText, /摘要 \d+k? tokens/, `应显示摘要大小：\n${branchText}`);
@@ -3078,7 +3078,7 @@ test("摘要块：图标 / 标题 / 固定 5 行窗口 / 展开全文 / 无背�
 });
 
 test("摘要块：长行按宽度折行、窄终端不超宽", async () => {
-	const { patchSummaryBlocks, unpatchSummaryBlocks } = await import("../summary-blocks.ts");
+	const { patchSummaryBlocks, unpatchSummaryBlocks } = await import("../extensions/ui-style.modules/summary-blocks.ts");
 	patchSummaryBlocks();
 	try {
 		const longLine = "很长的摘要内容".repeat(30);
@@ -3110,7 +3110,7 @@ test("摘要块：长行按宽度折行、窄终端不超宽", async () => {
 
 test("压缩中指示：session_before_compact 起表、session_compact 收表", async () => {
 	const { setupCompactionIndicator, CompactionIndicatorView, ICON_COMPACTION } = await import(
-		"../summary-blocks.ts"
+		"../extensions/ui-style.modules/summary-blocks.ts"
 	);
 	const before = handlers.get("session_before_compact")?.length ?? 0;
 	const after = handlers.get("session_compact")?.length ?? 0;
@@ -3144,8 +3144,8 @@ test("摘要块：标题始终有时钟（未测到耗时显示 --），压缩�
 		recordCompactionResult,
 		resetCompactionTiming,
 		compactionTitle,
-	} = await import("../summary-blocks.ts");
-	const { ICON_CLOCK } = await import("../core.ts");
+	} = await import("../extensions/ui-style.modules/summary-blocks.ts");
+	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/core.ts");
 
 	// ① 没有本地记录（历史回放）：时钟在，但耗时是 --
 	resetCompactionTiming();
@@ -3189,8 +3189,8 @@ test("压缩中指示：5 行窗口按时间自动下滚（流式观感）", asy
 		ICON_COMPACTION,
 		SUMMARY_WINDOW_LINES,
 		SUMMARY_SCROLL_MS,
-	} = await import("../summary-blocks.ts");
-	const { ICON_CLOCK } = await import("../core.ts");
+	} = await import("../extensions/ui-style.modules/summary-blocks.ts");
+	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/core.ts");
 
 	// 从 preparation 抽文本（只看 text 块，忽略工具调用）
 	const source = textsFromPreparation({
@@ -3252,9 +3252,9 @@ test("摘要/压缩指示器：文案换成「摘要生成中」/「压缩上下
 		BRANCH_SUMMARY_TEXT,
 		COMPACTION_TEXT,
 		workingMessage,
-	} = await import("../editor.ts");
+	} = await import("../extensions/ui-style.modules/editor.ts");
 	const { Loader } = await import("@earendil-works/pi-tui");
-	const { ICON_CLOCK } = await import("../core.ts");
+	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/core.ts");
 
 	patchSummaryStatusIndicators();
 	const realNow = Date.now;
@@ -3318,10 +3318,10 @@ test("摘要/压缩指示器：文案换成「摘要生成中」/「压缩上下
 });
 
 test("压缩块标题带时钟耗时（紫 + 扫光），输入框指示只有月相 + 文案", async () => {
-	const { liveTitle } = await import("../core.ts");
-	const { CompactionIndicatorView, ICON_COMPACTION } = await import("../summary-blocks.ts");
-	const { patchSummaryStatusIndicators, unpatchSummaryStatusIndicators } = await import("../editor.ts");
-	const { ICON_CLOCK } = await import("../core.ts");
+	const { liveTitle } = await import("../extensions/ui-style.modules/core.ts");
+	const { CompactionIndicatorView, ICON_COMPACTION } = await import("../extensions/ui-style.modules/summary-blocks.ts");
+	const { patchSummaryStatusIndicators, unpatchSummaryStatusIndicators } = await import("../extensions/ui-style.modules/editor.ts");
+	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/core.ts");
 	const { Loader } = await import("@earendil-works/pi-tui");
 
 	const realNow = Date.now;
@@ -3366,10 +3366,10 @@ test("压缩块标题带时钟耗时（紫 + 扫光），输入框指示只有�
 });
 
 test("压缩文案按原因区分：手动 / 自动（阈值）/ 溢出恢复", async () => {
-	const { compactionLabel, setActiveCompactionReason } = await import("../core.ts");
-	const { CompactionIndicatorView } = await import("../summary-blocks.ts");
-	const { compactionTitle } = await import("../summary-blocks.ts");
-	const { patchSummaryStatusIndicators, unpatchSummaryStatusIndicators } = await import("../editor.ts");
+	const { compactionLabel, setActiveCompactionReason } = await import("../extensions/ui-style.modules/core.ts");
+	const { CompactionIndicatorView } = await import("../extensions/ui-style.modules/summary-blocks.ts");
+	const { compactionTitle } = await import("../extensions/ui-style.modules/summary-blocks.ts");
+	const { patchSummaryStatusIndicators, unpatchSummaryStatusIndicators } = await import("../extensions/ui-style.modules/editor.ts");
 	const { Loader } = await import("@earendil-works/pi-tui");
 	const { strip } = { strip: (s) => s.replace(/\x1b\[[0-9;]*m/g, "") };
 
@@ -3436,7 +3436,7 @@ test("压缩文案按原因区分：手动 / 自动（阈值）/ 溢出恢复", 
 });
 
 test("subagent 面板：运行中也能展开（Ctrl+O / 鼠标点击都走 setExpanded）", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -3477,8 +3477,8 @@ test("subagent 面板：运行中也能展开（Ctrl+O / 鼠标点击都走 setE
 });
 
 test("子代理结果弹窗：完成后点击某个块 → 弹窗只显示结论（无执行过程）", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
-	const overlayMod = await import("../subagent-result-overlay.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
+	const overlayMod = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
 
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
@@ -3562,8 +3562,8 @@ test("子代理结果弹窗：完成后点击某个块 → 弹窗只显示结论
 });
 
 test("子代理结果弹窗：按内容自动尺寸，且 Esc/q 通过输入监听一定能关", async () => {
-	const { registerSubagentPanel } = await import("../subagent-panel.ts");
-	const overlayMod = await import("../subagent-result-overlay.ts");
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
+	const overlayMod = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
 
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
@@ -3664,7 +3664,7 @@ test("子代理结果弹窗：按内容自动尺寸，且 Esc/q 通过输入监�
 
 test("子代理结果弹窗：滚轮滚动生效、连点只开一个窗口", async () => {
 	const { ChildResultOverlay, wheelDirection, setOverlayUiForTest, showChildResultOverlay } = await import(
-		"../subagent-result-overlay.ts"
+		"../extensions/ui-style.modules/subagent-result-overlay.ts"
 	);
 
 	// ① 滚轮方向解析（SGR 鼠标序列）
@@ -3716,8 +3716,8 @@ test("子代理结果弹窗：滚轮滚动生效、连点只开一个窗口", as
 });
 
 test("信息面板：显示会话创建的具体日期时间（拿不到时退回相对时长）", async () => {
-	const { buildSessionInfoRows } = await import("../info-panel.ts");
-	const { emptyStats } = await import("../session-stats.ts");
+	const { buildSessionInfoRows } = await import("../extensions/ui-style.modules/info-panel.ts");
+	const { emptyStats } = await import("../extensions/ui-style.modules/session-stats.ts");
 
 	const base = emptyStats();
 	// 2026-11-19 10:00:00（本地时区）
@@ -3755,7 +3755,7 @@ test("信息面板：显示会话创建的具体日期时间（拿不到时退�
 });
 
 test("子代理结果弹窗：结论按 markdown 渲染（语法符号被消费，不是原始文本）", async () => {
-	const { ChildResultOverlay } = await import("../subagent-result-overlay.ts");
+	const { ChildResultOverlay } = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
 	const body = [
 		"## 结论",
 		"",
@@ -4010,7 +4010,7 @@ test("pi 1.6 readonly render：我们不原地改写别人返回的数组（改�
 });
 
 test("只读 render：CachedView 内容不变时复用同一数组，内容一变必须换新数组（旧快照不许被改）", async () => {
-	const { CachedView } = await import("../core.ts");
+	const { CachedView } = await import("../extensions/ui-style.modules/core.ts");
 
 	// 一个最小的可缓存视图：source 变了，cacheKey 就变
 	class Probe extends CachedView {
@@ -4068,7 +4068,7 @@ test("pi 1.6 的 Container 缓存：patch 过的组件在真实容器里不漏�
 });
 
 test("启动资源：目录形式的扩展名不带尾巴斜杠（subagent/index.ts → subagent）", async () => {
-	const startup = await jiti.import(fileURLToPath(new URL("../startup.ts", import.meta.url)));
+	const startup = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/startup.ts", import.meta.url)));
 	const dir = mkdtempSync(join(tmpdir(), "ui-style-extname-"));
 	const extDir = join(dir, ".pi", "extensions");
 	mkdirSync(join(extDir, "subagent"), { recursive: true });

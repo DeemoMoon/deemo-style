@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# 跑 ui-style 的纯函数单测。
+# 跑 ui-style 的单测（静态检查 + 纯函数 + 行为）。
 #
-# 为什么要这么绕：扩展文件在 <agent-dir>/extensions/ 下，那里没有 node_modules，
-# 而 core.ts 依赖 @earendil-works/pi-tui。这里在临时目录里搭一个只含符号链接的
-# node_modules（指向 pi 自带的包），把模块拷贝进去再跑 node --test。
+# 为什么要这么绕：扩展文件最终要在 <agent-dir>/extensions/ 下运行，而那里没有
+# node_modules，core.ts 又依赖 @earendil-works/pi-tui。这里在临时目录里搭一个
+# 只含符号链接的 node_modules（指向 pi 自带的包），把 extensions/ 与 tests/
+# 拷进去再跑 node --test。
 #
-#   bash ui-style.modules/tests/run.sh
+#   bash tests/run.sh
 #
 # 只读操作，不会改动 ~/.pi/agent 下的任何文件。
 
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-modules="$(dirname "$here")"
+root="$(dirname "$here")"
 
 find_pi_package() {
 	if [ -n "${PI_PACKAGE_DIR:-}" ] && [ -d "$PI_PACKAGE_DIR" ]; then
@@ -49,10 +50,10 @@ find_pi_package() {
 	fi
 
 	# 2. 全局 node_modules
-	local root
-	root="$(npm root -g 2>/dev/null || true)"
-	if [ -n "$root" ] && [ -d "$root/@earendil-works/pi-coding-agent" ]; then
-		printf '%s\n' "$root/@earendil-works/pi-coding-agent"
+	local root_dir
+	root_dir="$(npm root -g 2>/dev/null || true)"
+	if [ -n "$root_dir" ] && [ -d "$root_dir/@earendil-works/pi-coding-agent" ]; then
+		printf '%s\n' "$root_dir/@earendil-works/pi-coding-agent"
 		return 0
 	fi
 
@@ -64,10 +65,12 @@ if [ -z "$pkg" ]; then
 	echo "找不到 @earendil-works/pi-coding-agent；请设置 PI_PACKAGE_DIR 指向该包目录。" >&2
 	exit 1
 fi
-if [ ! -d "$pkg/node_modules/@earendil-works/pi-tui" ]; then
-	echo "在 $pkg 下找不到 @earendil-works/pi-tui" >&2
-	exit 1
-fi
+for dep in @earendil-works/pi-tui jiti; do
+	if [ ! -d "$pkg/node_modules/$dep" ]; then
+		echo "在 $pkg 下找不到 $dep" >&2
+		exit 1
+	fi
+done
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -76,10 +79,11 @@ mkdir -p "$tmp/node_modules/@earendil-works"
 ln -s "$pkg" "$tmp/node_modules/@earendil-works/pi-coding-agent"
 ln -s "$pkg/node_modules/@earendil-works/pi-tui" "$tmp/node_modules/@earendil-works/pi-tui"
 ln -s "$pkg/node_modules/jiti" "$tmp/node_modules/jiti"
-cp -r "$modules" "$tmp/modules"
+cp -r "$root/extensions" "$tmp/extensions"
+cp -r "$root/tests" "$tmp/tests"
 
 echo "---- 静态检查（用了别的模块的导出却没 import）"
-node "$modules/tests/static-check.mjs"
+node "$root/tests/static-check.mjs"
 
 echo "pi 包目录: $pkg"
-node --test "$tmp/modules/tests/"
+node --test "$tmp/tests/"
