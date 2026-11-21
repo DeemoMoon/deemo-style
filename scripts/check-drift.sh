@@ -36,7 +36,7 @@ done
 while IFS= read -r dst; do
 	rel="${dst#"$target"/}"
 	[ -n "${expected[$rel]:-}" ] && continue
-	[ "$rel" = ".deployed-from" ] && continue
+	case "$rel" in .deployed-from*) continue ;; esac
 	echo "线上多余: $rel"
 	drift=1
 done < <(find "$target/$module_dir" -type f 2>/dev/null | sort)

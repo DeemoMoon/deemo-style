@@ -130,8 +130,8 @@ fi
 	for rel in "${files[@]}"; do
 		printf '%s  %s\n' "$(md5sum "$target/$rel" | cut -d' ' -f1)" "$rel"
 	done
-} > "$target/.deployed-from"
+} > "$target/.deployed-from-ui-style"
 
-echo "✅ 已同步 ${#files[@]} 个文件并校验通过；标记写入 $target/.deployed-from"
+echo "✅ 已同步 ${#files[@]} 个文件并校验通过；标记写入 $target/.deployed-from-ui-style"
 echo "   在 pi 里执行 /reload 生效。"
 echo "（如果同时还用 pi install 装了这个包，记得二选一，别同时启用）"
