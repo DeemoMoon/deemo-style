@@ -126,16 +126,18 @@ function cleanedTailText(raw: string, limit: number): string {
 		// 最多回扫 40 字符（最长 SGR 序列也就这么长）：超出一律当作不在
 		// 序列中间，避免超长单行每次都在这里回扫整个 8KB 窗口。
 		const escape = raw.lastIndexOf("\x1b", start);
-		if (escape !== -1) {
+		if (escape !== -1 && escape >= start - 40) {
+			// 终止符也只在 **escape 之后 40 字符** 内找：不限范围的话，正文里
+			// 随便一个 'm'（"program"、"1m"）都会被当成序列结束，既误导又白
+			// 扫一遍全文。
 			const end = raw.indexOf("m", escape);
-			if (end === -1) {
+			if (end === -1 || end - escape > 40) {
 				// 尾部整段都还在一个未终止的 SGR 里：没有可显示的正文。
 				// 直接把 start 推到末尾，避免 cleanText 留下 `[38;2;…` 这种参数片段。
 				start = raw.length;
 			} else if (end >= start) {
-				// 切点落在序列中间：回退到 ESC 起点；序列本身太长（>40 字符）时
-				// 就跳到终止符之后，反正参数部分不是给人看的。
-				start = escape >= start - 40 ? escape : end + 1;
+				// 切点落在序列中间：回退到 ESC 起点（总共只丢不到 40 字符）。
+				start = escape;
 			}
 		}
 	}

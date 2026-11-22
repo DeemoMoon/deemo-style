@@ -369,6 +369,17 @@ test("技能横幅：折叠 4 行预览，展开显示全部", () => {
 	assert.ok(strip(banner.render(80).join("\n")).includes("第 12 行"));
 });
 
+test("技能横幅补丁的前提：setPaddingX 是原型自有方法（否则 unpatch 会留下 own 属性遮蔽）", () => {
+	// patch/unpatch 走的是“把原值写回原型”。若 setPaddingX 是从基类继承的，
+	// unpatch 会在子类原型上留下一个 own 属性盖住基类实现（pi 以后改基类就失效）。
+	// 把前提钉成断言：pi 改结构时这里先报，而不是默默留下一层遮蔽。
+	const proto = piMain.SkillInvocationMessageComponent.prototype;
+	assert.ok(
+		Object.getOwnPropertyDescriptor(proto, "setPaddingX"),
+		"setPaddingX 不再是原型自有方法：skill-banner 的 patch/unpatch 需要跟着改",
+	);
+});
+
 test("所有面板在 1~200 列都能渲染出合法行", () => {
 	const tools = ["bash", "codemode", "read", "write", "edit", "grep", "find", "powershell", "ls"];
 	const argsByTool = {
@@ -1289,6 +1300,84 @@ test("会话信息面板：内容 / 边框宽度 / 关闭 / 刷新", async () =>
 	// Esc 关闭
 	panel.handleInput("\x1b");
 	assert.equal(doneCalls, 1, "Esc 应关闭弹窗");
+});
+
+/** 打开会话信息面板：返回组件，便于直接喂键盘事件。 */
+async function openInfoPanel(sessionManager) {
+	let panel = null;
+	const ctx = {
+		mode: "tui",
+		cwd: "/tmp/demo",
+		model: { id: "demo-model", provider: "demo", contextWindow: 200000 },
+		scopedModels: [],
+		modelRegistry: { getAvailable: () => [] },
+		sessionManager,
+		isIdle: () => true,
+		getContextUsage: () => ({ tokens: 1000, contextWindow: 200000, percent: 0.5 }),
+		ui: {
+			theme,
+			custom(factory) {
+				panel = factory(
+					{ requestRender() {}, terminal: { rows: 40, columns: 100 } },
+					theme,
+					undefined,
+					() => {},
+				);
+				return Promise.resolve(undefined);
+			},
+		},
+	};
+	await shortcuts.get("alt+i").handler(ctx);
+	assert.ok(panel, "会话信息面板没有打开");
+	return panel;
+}
+
+test("会话信息面板：/reload 后 ctx 失效时按 r 只提示，不把异常扔进按键分发", async () => {
+	let broken = false;
+	const sessionManager = {
+		getCwd: () => "/tmp/demo",
+		getSessionId: () => "s1",
+		getSessionName: () => "旧名字",
+		getLeafId: () => "e1",
+		getBranch: () => {
+			if (broken) throw new Error("ctx 已失效");
+			return [];
+		},
+		getEntries: () => [],
+	};
+	const panel = await openInfoPanel(sessionManager);
+	broken = true;
+	// withBusy 早就有这层兜底；r 是另一个直接走 refresh() 的入口，必须同样不抛。
+	assert.doesNotThrow(() => panel.handleInput("r"), "r 不该抛到 pi 的输入分发");
+	const out = panel.render(panel.preferredWidth()).map(strip).join("\n");
+	assert.ok(out.includes("×"), `应在底边框提示错误：\n${out}`);
+	assert.ok(out.includes("旧名字"), "ctx 失效时保留上一次的快照");
+	panel.handleInput("\x1b");
+});
+
+test("会话信息面板：会话名按 code point 截到 80（不切代理对）", async () => {
+	piStub.reset();
+	// code unit 第 80 位正好落在第一只猫的代理对中间：按 code unit 切会存下半截
+	const longName = `${'a'.repeat(79)}🐱🐱`;
+	const sessionManager = {
+		getCwd: () => "/tmp/demo",
+		getSessionId: () => "s1",
+		getSessionName: () => longName,
+		getLeafId: () => "e1",
+		getBranch: () => [],
+		getEntries: () => [],
+	};
+	const panel = await openInfoPanel(sessionManager);
+	panel.handleInput("\r"); // 焦点默认在会话名 → 进编辑态
+	panel.handleInput("\r"); // 提交
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	const saved = piStub.calls.find(([kind]) => kind === "name")?.[1];
+	assert.ok(typeof saved === "string", `setSessionName 应被调用：${JSON.stringify(piStub.calls)}`);
+	assert.equal(Array.from(saved).length, 80, `应按 code point 截到 80：${JSON.stringify(saved)}`);
+	assert.equal(saved, `${'a'.repeat(79)}🐱`);
+	assert.ok(!/\p{Cs}/u.test(saved), "不能存下孤立代理");
+	panel.handleInput("\x1b");
 });
 
 test("会话信息面板：Tab 切焦点、←→ 改模型/思考、Enter 改名", async () => {
@@ -3650,6 +3739,12 @@ test("子代理结果弹窗：按内容自动尺寸，且 Esc/q 通过输入监�
 	assert.deepEqual(handler("\x1b[<0;10;5M"), { consume: true }, "点击应被弹窗吞掉");
 	// Ctrl+C 放行（弹窗开着也要能中断 agent）
 	assert.equal(handler("\x03"), undefined, "Ctrl+C 应放行");
+	// 转义序列被分块投递时，残片必须放行：当成按键吃掉后，pi 自己的解码器
+	// 就永远拼不出这次点击/滚轮（表现为偶发“滚不动”）。
+	assert.equal(handler("\x1b[<64;10"), undefined, "SGR 鼠标残片应放行");
+	assert.equal(handler("\x1b[M"), undefined, "X10 鼠标残片应放行");
+	// 完整的 X10 编码同样是鼠标事件（ESC [ M + 3 字节）：模态吞掉
+	assert.deepEqual(handler("\x1b[M !!"), { consume: true }, "X10 点击应被弹窗吞掉");
 	// 其它按键被消费（模态，不漏进输入框）
 	assert.deepEqual(handler("x"), { consume: true }, "普通按键应被消费");
 	assert.equal(entry.done(), 0, "普通按键不该关闭弹窗");

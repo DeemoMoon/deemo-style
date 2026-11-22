@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.3.28] - 2026-11-22
+
+### 一轮外部评审的核对与修正（五项真问题 + 四项小问题）
+
+- `statusline.ts`：git 状态回调里 `revision` 原来在失败路径 bump 后直接
+  `return`、成功路径又 bump 一次。现在只 bump 一次，两条路径都 `requestRender()`
+  （失败会让 `main ↑2 *` 退回 `main`，不重绘就是陈旧帧）；`/cd` 后重置
+  `gitStatusFailed`，新目录不继承旧目录 15s 的错误退避。
+- `info-panel.ts`：`r` 刷新包 try/catch（与 `withBusy` 一致）——`/reload` 后
+  ctx 守卫 getter 会抛，异常不能再从 `handleInput` 冒进 pi 的按键分发；
+  会话名截断与下拉退格改按 code point（`Array.from`），不再切出半个代理对。
+- `bash-exec.ts`：`MAX_EXEC_DISPLAY_BYTES` 现在是**真 UTF-8 字节**
+  （之前按 `line.length` 算，25K 个 CJK 字符就被当成 50K，实际 ~75KB）；
+  单行截尾与 `…` 硬切都不再落在代理对中间；运行态签名加入末行尾部 8 字符，
+  CR 原地重写的进度行（`10%` → `20%`）不会再让缓存陈旧。
+- `subagent-result-overlay.ts`：鼠标序列残片（分块投递的 `ESC [ < …`）改为
+  放行，不再当按键消费掉；补上 X10 编码（`ESC [ M` + 3 字节）的识别。
+- `subagent-block.ts`：`AgentBlockView.cacheKey()` 加入 `tailLines`。
+- `panels.ts`：SGR 终止符只在 `ESC` 之后 40 字符内找，不再把正文里任意一个
+  `m` 当序列结束。
+- `tail.ts`：`moreHint` 只取第一行（折行会突破 `maxLines` 的高度保证，块高变化
+  会让整个 transcript 跳动）。
+- `startup.ts`：`.d.ts` 过滤改为忽略大小写，与 `EXTENSION_FILE_RE` 的 `/i` 对齐。
+- `user-message.ts`：分隔线的前导缩进只认空格/Tab（与 CommonMark 一致）。
+- 测试：154 → 159。新增 byte 口径 / 代理对截断 / `/reload` 后按 `r` / 弹窗
+  鼠标残片 / `setPaddingX` 自有属性 五组断言。
+
 ## [1.3.27] - 2026-11-21
 
 ### 工程：测试与同步流程对齐 web-tools

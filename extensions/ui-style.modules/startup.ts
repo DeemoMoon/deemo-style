@@ -555,7 +555,8 @@ async function collectExtensionFilesIn(dir: string, out: string[]): Promise<void
 		if (
 			kind === "file" &&
 			EXTENSION_FILE_RE.test(entry.name) &&
-			!entry.name.endsWith(".d.ts")
+			// 正则带 /i，这里也得忽略大小写，否则 foo.D.TS 会被当成扩展文件。
+			!/\.d\.ts$/i.test(entry.name)
 		) {
 			out.push(full);
 		}

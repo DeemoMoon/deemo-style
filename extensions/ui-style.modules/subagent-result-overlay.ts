@@ -367,9 +367,22 @@ export class ChildResultOverlay implements Component {
 
 /** 终端鼠标序列（SGR：`ESC [ < b ; x ; y M/m`）。 */
 const SGR_MOUSE = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/;
+/** X10 编码的鼠标事件：ESC [ M + 3 个字节（可能是控制字符，故用 [\s\S]）。 */
+const X10_MOUSE = /^\x1b\[M[\s\S]{3}$/;
 
 function isMouseSequence(data: string): boolean {
-	return SGR_MOUSE.test(data);
+	return SGR_MOUSE.test(data) || X10_MOUSE.test(data);
+}
+
+/**
+ * 以鼠标序列开头、但还没收完（转义序列被分块投递）。
+ *
+ * 不能当「其它按键」消费掉：`\x1b[<64;10` 这样的残片被吃后，pi 自己的解码
+ * 器就永远拼不出这次点击/滚轮，表现为偶发的「滚不动」。
+ */
+function isMouseFragment(data: string): boolean {
+	if (!data.startsWith("\x1b[<") && !data.startsWith("\x1b[M")) return false;
+	return !isMouseSequence(data);
 }
 
 /** 滚轮方向：-1 向上、+1 向下；不是滚轮返回 undefined。 */
@@ -450,6 +463,8 @@ export async function showChildResultOverlay(
 				}
 				// 其它鼠标事件（点击/拖拽）：模态吞掉，别让下面 react。
 				if (isMouseSequence(data)) return { consume: true };
+				// 鼠标序列的残片：放行给 pi 的解码器，别把半个转义序列当按键吃掉。
+				if (isMouseFragment(data)) return undefined;
 				// Ctrl+C 永远放行：就算弹窗开着，用户也要能中断正在跑的 agent。
 				if (data === "\x03") return undefined;
 				if (isKeyRelease(data)) return { consume: true };

@@ -183,7 +183,7 @@ const FENCE_LINE = /^ {0,3}(?:```|~~~)/;
 const USER_TABLE_ROW = /^\s*\|/;
 // 只有“形如标签”的行（< 或 </ 后跟字母）才按 HTML 处理。
 const USER_HTML_LINE = /^\s*<\/?[A-Za-z]/;
-const USER_HR = /^\s{0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/;
+const USER_HR = /^[ \t]{0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/;
 /** 行首的块级标记：缩进、引用、标题、列表。ANSI 放在标记之后不破坏 Markdown。 */
 const USER_LEADING_PREFIX = /^(\s*(?:>\s*)*(?:#{1,6}\s+|(?:[-*+]|\d{1,9}[.)])\s+)?)/;
 

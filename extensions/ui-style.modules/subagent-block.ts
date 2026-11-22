@@ -206,6 +206,8 @@ export class AgentBlockView extends CachedView {
 
 	/** 完成态的结论文本（单个模式来自 result.content，多块模式来自各自 messages）。 */
 	private readonly resultText: string | undefined;
+	/** 尾窗行数：进缓存 key（否则调用方改 tailLines 时缓存不会失效）。 */
+	private readonly tailLines: number;
 	private readonly tail: LiveTailView;
 
 	constructor(options: {
@@ -236,6 +238,7 @@ export class AgentBlockView extends CachedView {
 		this.index = options.index;
 
 		this.resultText = options.resultText;
+		this.tailLines = options.tailLines ?? SUBAGENT_TAIL_LINES;
 		this.tail = new LiveTailView(
 			{
 				text: () => childActivityText(this.child.messages),
@@ -245,7 +248,7 @@ export class AgentBlockView extends CachedView {
 			options.theme,
 			// 任务行已经占了 ⎿，窗口内容全部走等宽续行前缀（一层里不要两个 ⎿）。
 			{
-				maxLines: options.tailLines ?? SUBAGENT_TAIL_LINES,
+				maxLines: this.tailLines,
 				cursor: this.running,
 				firstConnector: false,
 				indent: options.nest ?? "",
@@ -259,6 +262,7 @@ export class AgentBlockView extends CachedView {
 			this.showTitle ? 1 : 0,
 			this.showTask ? 1 : 0,
 			this.nest,
+			this.tailLines,
 			this.running ? 1 : 0,
 			this.expanded ? 1 : 0,
 			this.child.status,

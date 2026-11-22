@@ -48,12 +48,73 @@ import type {
 /** 展开态最多显示的行数上限（防止海量输出撑爆屏幕）。 */
 const MAX_EXEC_DISPLAY_LINES = 1000;
 /**
- * 显示用的字节上限，与 pi 送给模型的默认上限（DEFAULT_MAX_BYTES = 50KB）对齐。
- * 不设的话，超长行的输出在展开态会显示得比"模型实际看到的内容"还多。
+ * 显示用的**字节**上限（UTF-8），与 pi 送给模型的默认上限
+ * （DEFAULT_MAX_BYTES = 50KB）对齐。不设的话，超长行的输出在展开态会显示得
+ * 比"模型实际看到的内容"还多。
+ *
+ * 注意这里是真字节、不是 UTF-16 code unit：早先按 `line.length` 累加，25K 个
+ * CJK 字符就会被当成 50K 而实际是 ~75KB，上限形同虚设。
  */
 const MAX_EXEC_DISPLAY_BYTES = 50 * 1024;
 /** 折叠态最多显示的“可视行”数（源行换行后可能远多于源行数）。 */
 const MAX_EXEC_COLLAPSED_ROWS = EXEC_PREVIEW_LINES * 2;
+
+/** 单行 UTF-8 字节数（手动累加，避免大行上多跑一次编码 + 分配）。导出供单测钉住字节口径。 */
+export function utf8Bytes(line: string): number {
+	let bytes = 0;
+	for (let i = 0; i < line.length; i++) {
+		const code = line.charCodeAt(i);
+		if (code < 0x80) {
+			bytes += 1;
+			continue;
+		}
+		if (code < 0x800) {
+			bytes += 2;
+			continue;
+		}
+		// 成对代理 → 一个 4 字节的星形平面字符；未成对的算 3 字节
+		if (code >= 0xd800 && code <= 0xdbff && i + 1 < line.length) {
+			const next = line.charCodeAt(i + 1);
+			if (next >= 0xdc00 && next <= 0xdfff) {
+				bytes += 4;
+				i += 1;
+				continue;
+			}
+		}
+		bytes += 3;
+	}
+	return bytes;
+}
+
+/** 取尾部、不超过 maxBytes 的最长字符串（切点绝不落在代理对中间）。导出供单测。 */
+export function tailByBytes(line: string, maxBytes: number): string {
+	let bytes = 0;
+	let index = line.length;
+	while (index > 0) {
+		let width = 1;
+		let size = 0;
+		const low = line.charCodeAt(index - 1);
+		if (low >= 0xdc00 && low <= 0xdfff && index >= 2) {
+			const high = line.charCodeAt(index - 2);
+			if (high >= 0xd800 && high <= 0xdbff) {
+				width = 2;
+				size = 4;
+			}
+		}
+		if (size === 0) size = low < 0x80 ? 1 : low < 0x800 ? 2 : 3;
+		if (bytes + size > maxBytes) break;
+		bytes += size;
+		index -= width;
+	}
+	return line.slice(index);
+}
+
+/** 按 code unit 截断，但切点落在代理对中间时少取一个（保成对）。 */
+function cutAtCodePoint(text: string, end: number): string {
+	if (end >= text.length) return text;
+	const code = text.charCodeAt(end);
+	return text.slice(0, code >= 0xdc00 && code <= 0xdfff ? end - 1 : end);
+}
 
 interface BashExecLike {
 	command: string;
@@ -126,11 +187,14 @@ class ExecBoxView {
 		const inst = this.inst;
 		// 最后一行长度也要进签名：pi 的 appendOutput 会把新数据追加到最后一个
 		// 元素里（行数不变），只有长度能反映这种变化。
+		// 尾部 8 个 code unit 一起进：CR 原地重写的进度行（10% → 20%）长度不变，
+		// 只看长度会让缓存停在旧内容上。
 		const lastLine = inst.outputLines[inst.outputLines.length - 1] ?? "";
 		return [
 			width,
 			inst.outputLines.length,
 			lastLine.length,
+			lastLine.slice(-8),
 			inst.status,
 			inst.exitCode ?? "",
 			inst.expanded ? 1 : 0,
@@ -284,11 +348,11 @@ class ExecBoxView {
 		let start = capped.length;
 		while (start > 0) {
 			const line = capped[start - 1] ?? "";
-			const next = bytes + line.length + 1;
+			const next = bytes + utf8Bytes(line) + 1;
 			if (next > MAX_EXEC_DISPLAY_BYTES) {
 				if (start === capped.length) {
 					// 全文只有这一行（或它是唯一保留的行）：只保留尾部字节。
-					capped = [line.slice(Math.max(0, line.length - MAX_EXEC_DISPLAY_BYTES))];
+					capped = [tailByBytes(line, MAX_EXEC_DISPLAY_BYTES)];
 					start = 0;
 				}
 				break;
@@ -314,7 +378,7 @@ class ExecBoxView {
 		const segments: string[] = [];
 		for (const line of display) {
 			const safeLine =
-				line.length > lineLimit ? `${line.slice(0, lineLimit)}…` : line;
+				line.length > lineLimit ? `${cutAtCodePoint(line, lineLimit)}…` : line;
 			for (const wrapped of wrapTextWithAnsi(safeLine ? `${MUTED}${safeLine}${RESET_FG}` : "", inner)) {
 				segments.push(wrapped);
 			}

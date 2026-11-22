@@ -597,6 +597,42 @@ test("#2 LiveTailView：等长但内容不同的文本必须重绘", async () =>
 	assert.ok(stripAnsi(second.join("\n")).includes("cccc"), second.join("\n"));
 });
 
+test("#2 LiveTailView：moreHint 折行时也只占一行（不突破 maxLines）", async () => {
+	const { LiveTailView } = await import("../extensions/ui-style.modules/core.ts");
+	const text = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
+	// 40 列下必然折成好几行的长提示：只允许取第一行
+	const hint = "更早的内容已折叠，".repeat(10);
+	const view = new LiveTailView(
+		{ text: () => text, finished: () => true },
+		plainTheme,
+		{ maxLines: 2, moreHint: hint },
+	);
+	const lines = view.render(40);
+	// 提示行占一行额度：maxLines=2 → 1 行提示 + 1 行内容
+	assert.equal(lines.length, 2, `提示折行会突破高度：\n${lines.join("\n")}`);
+	assert.ok(stripAnsi(lines[0] ?? "").includes("更早的内容已折叠"), "首行应是折叠提示");
+});
+
+test("bash-exec 显示上限按 UTF-8 真实字节算，且切尾不切代理对", async () => {
+	const { utf8Bytes, tailByBytes } = await import(
+		"../extensions/ui-style.modules/bash-exec.ts"
+	);
+	// 早先用 line.length（UTF-16 code unit），CJK 会被当成 ASCII 的三分之一
+	assert.equal(utf8Bytes("abc"), 3);
+	assert.equal(utf8Bytes("中文"), 6);
+	assert.equal(utf8Bytes("🐱"), 4);
+	assert.equal(utf8Bytes("a🐱中"), 8);
+
+	const line = `${"a".repeat(10)}🐱`;
+	const tail = tailByBytes(line, 11);
+	assert.ok(utf8Bytes(tail) <= 11, `字节数应 <= 11，实际 ${utf8Bytes(tail)}`);
+	assert.ok(tail.endsWith("🐱"), `应保留完整的结尾 emoji：${JSON.stringify(tail)}`);
+	assert.ok(!/\p{Cs}/u.test(tail), `不应留下孤立代理：${JSON.stringify(tail)}`);
+	// 上限足够时不改动内容
+	assert.equal(tailByBytes(line, 100), line);
+	assert.equal(tailByBytes("中文中文", 7), "中文", "7 字节只装得下最后两个汉字");
+});
+
 test("#2 LiveTailView：内容完全相同时仍然命中缓存", async () => {
 	const { LiveTailView } = await import("../extensions/ui-style.modules/core.ts");
 	const text = "same\ncontent";

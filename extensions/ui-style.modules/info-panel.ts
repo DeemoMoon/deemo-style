@@ -796,8 +796,15 @@ class SessionInfoPanel implements Component {
 			return;
 		}
 		if (data === "r" || data === "R") {
-			// 同步快照（时长/分支/会话名…）立即生效；资源清单重扫是异步的，回来再补一次
-			this.refresh();
+			// 同步快照（时长/分支/会话名…）立即生效；资源清单重扫是异步的，回来再补一次。
+			// refresh() 会读 ctx 的守卫 getter（/reload 后会抛，见 withBusy）：
+			// 这里不兜底的话，异常会从 handleInput 冒到 pi 的按键分发里。
+			try {
+				this.refresh();
+			} catch (error) {
+				this.message = `${fg24(BAD_RED, `× ${String(error)}`)}${RESET_FG}`;
+				this.requestRender();
+			}
 			void this.refreshResources();
 			return;
 		}
@@ -891,7 +898,8 @@ class SessionInfoPanel implements Component {
 
 		if (matchesKey(data, "backspace")) {
 			if (state.query) {
-				state.query = state.query.slice(0, -1);
+				// 按 code point 退，不然末尾是 emoji 时会切出半个代理对。
+				state.query = Array.from(state.query).slice(0, -1).join("");
 				this.applyDropdownFilter(state);
 				this.requestRender();
 			}
@@ -1220,7 +1228,9 @@ class SessionInfoPanel implements Component {
 	}
 
 	private async commitName(): Promise<void> {
-		const name = this.draft.replace(/\s+/g, " ").trim().slice(0, 80);
+		// 按 code point 截断：否则第 80 个位置落在代理对中间时会存下半截，
+		// 会话名从此带上非法字符。
+		const name = Array.from(this.draft.replace(/\s+/g, " ").trim()).slice(0, 80).join("");
 		if (!name) {
 			this.message = `${WARN_YELLOW}⚠ 名称不能为空${RESET_FG}`;
 			this.editing = false;

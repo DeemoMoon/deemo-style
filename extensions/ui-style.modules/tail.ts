@@ -147,6 +147,8 @@ export function tailVisualRows(
 		cursor = newline === -1 ? 0 : newline;
 		if (segments.length >= rows) break;
 	}
+	// 注意顺序：下面 splice 会就地把 more 置 true，这一行必须写在它之前；
+	// 以后要合并成一句的话得写 `more ||= cut || cursor > 0`。
 	let more = cut || cursor > 0;
 	if (segments.length > rows) {
 		segments.splice(0, segments.length - rows);
@@ -310,7 +312,10 @@ export class LiveTailView extends CachedView {
 		};
 
 		if (more && this.options.moreHint !== undefined) {
-			emit(wrapTextWithAnsi(this.theme.fg("dim", this.options.moreHint), contentWidth));
+			// 只取第一行：moreHint 是固定高度的提示行，折行会突破 maxLines 的
+			// 高度保证（块高变化会让整个 transcript 跳动）。
+			const hint = wrapTextWithAnsi(this.theme.fg("dim", this.options.moreHint), contentWidth)[0];
+			if (hint !== undefined) emit([hint]);
 		}
 
 		const total = rows.length;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 提交前跑单测（静态检查 + 154 个用例，约 3 秒）。
+# 提交前跑单测（静态检查 + 159 个用例，约 3 秒）。
 #
 # 启用：git config core.hooksPath scripts/hooks
 # 临时跳过：git commit --no-verify

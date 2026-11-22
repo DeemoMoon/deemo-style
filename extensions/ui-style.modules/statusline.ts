@@ -214,6 +214,10 @@ class StatusLineFooter implements Component {
 			this.gitStatusCwd = cwd;
 			this.gitStatusValue = undefined;
 			this.gitStatusAt = 0;
+			// 退避是「上一个 cwd 的 git 坏了」的意思，换目录后不该继承。
+			// （value=undefined 已保证立刻重取，这里只是不让新目录的后续轮询
+			// 继续沿用 15s 的错误间隔。）
+			this.gitStatusFailed = false;
 			// 旧 cwd 的请求可能还在飞：它的回调会因为 cwd 不匹配而早退，
 			// 如果不在这里清掉 pending，就再也没有机会发新请求了（永久卡住）。
 			this.gitStatusPending = false;
@@ -240,13 +244,9 @@ class StatusLineFooter implements Component {
 					this.gitStatusPending = false;
 					this.gitStatusAt = Date.now();
 					this.gitStatusFailed = Boolean(error);
-					this.revision += 1;
-					if (error) {
-						this.gitStatusValue = null;
-						// 失败时值没变，requestRender 纯属多一帧；成功才重绘。
-						return;
-					}
-					this.gitStatusValue = parseGitStatus(stdout);
+					// 失败也会改变显示内容（原来的 "main ↑2 *" 要退回 "main"），
+					// 所以两条路径都要失效缓存并重绘一次；revision 只 bump 一次。
+					this.gitStatusValue = error ? null : parseGitStatus(stdout);
 					this.revision += 1;
 					this.tui.requestRender();
 				},
