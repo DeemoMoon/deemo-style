@@ -812,6 +812,15 @@ class SessionInfoPanel implements Component {
 
 	// ---- 下拉（模型 / 思考） -------------------------------------------------
 
+	/** 旧版 pi / 测试桩可能没有 isIdle：拿不到就按空闲处理（与 editor.ts 一致）。 */
+	private isIdle(): boolean {
+		try {
+			return typeof this.ctx.isIdle === "function" ? this.ctx.isIdle() : true;
+		} catch {
+			return true;
+		}
+	}
+
 	/** 模型 / 思考的可选项（label 给列表显示，value 给回写时定位）。 */
 	private dropdownItems(field: EditableField): SelectItem[] {
 		if (field === "model") {
@@ -844,7 +853,7 @@ class SessionInfoPanel implements Component {
 
 	private openDropdown(field: EditableField): void {
 		if (field === "name") return;
-		if (!this.ctx.isIdle()) {
+		if (!this.isIdle()) {
 			this.message = `${WARN_YELLOW}⚠ 正在生成，等这一轮结束再切换${RESET_FG}`;
 			this.requestRender();
 			return;
@@ -1256,7 +1265,7 @@ class SessionInfoPanel implements Component {
 	private async cycle(direction: number, field: EditableField = this.focus): Promise<void> {
 		if (field === "name") return;
 
-		if (!this.ctx.isIdle()) {
+		if (!this.isIdle()) {
 			this.message = `${WARN_YELLOW}⚠ 正在生成，等这一轮结束再切换${RESET_FG}`;
 			this.requestRender();
 			return;

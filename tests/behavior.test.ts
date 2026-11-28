@@ -238,6 +238,32 @@ test("思考块：多个连续 thinking 段都必须进预览（cacheKey 不能�
 	assert.ok(out.includes("上面还有内容"), `内容被截断时应提示：\n${out}`);
 });
 
+test("思考块：结束时同一拍内的等长改写也要立刻显示（joinedFor 快照对齐）", () => {
+	const realNow = Date.now;
+	Date.now = () => 1_000_000;
+	try {
+		const component = new piMain.AssistantMessageComponent(undefined, true);
+		const timestamp = 987_001;
+		component.updateContent(
+			{ content: [{ type: "thinking", thinking: "AAAA-1\nAAAA-2" }], timestamp },
+			true,
+		);
+		assert.ok(strip(component.render(80).join("\n")).includes("AAAA-2"), "运行中应显示最后一段");
+
+		// 同一个 150ms slot 内结束，内容被**等长**改写：snapshot 有 finished 逃生口，
+		// joinedFor 以前没有 → 会永远停在旧拼接（cacheKey 进 done 后不再重算）。
+		component.updateContent(
+			{ content: [{ type: "thinking", thinking: "BBBB-1\nBBBB-2" }], timestamp },
+			false,
+		);
+		const out = strip(component.render(80).join("\n"));
+		assert.ok(out.includes("BBBB-2"), `结束后应显示最新内容：\n${out}`);
+		assert.ok(!out.includes("AAAA-2"), `结束后不该停留在旧拼接：\n${out}`);
+	} finally {
+		Date.now = realNow;
+	}
+});
+
 test("B4 `!` 回放（构造即完成）不显示假耗时", () => {
 	const exec = new piMain.BashExecutionComponent("echo hi", { requestRender() {} }, false, 1);
 	exec.appendOutput("hi\n");
@@ -352,6 +378,39 @@ test("用户消息图标 \uE370 出现在引用 / 标题标记之前（第 0 列
 		const line = firstVisibleLine(styledUserMessage(text));
 		assert.ok(iconPrefix(line) <= 1, `「${text}」图标应在行首 0~1 列：${JSON.stringify(line)}`);
 		assert.ok(line.includes(rendered), `「${text}」应渲染出内容：${JSON.stringify(line)}`);
+	}
+});
+
+test("headingRewrite 与 userMessage 解耦：关掉上色也能改写用户消息标题", async () => {
+	const { setupMarkdownTransforms } = await import("../extensions/ui-style.modules/user-message.ts");
+	const { FEATURES } = await import("../extensions/ui-style.modules/core.ts");
+
+	const startHandlers = [];
+	let transformer;
+	setupMarkdownTransforms({
+		on(event, fn) {
+			if (event === "session_start") startHandlers.push(fn);
+		},
+		registerMarkdownTransformer(fn) {
+			transformer = fn;
+		},
+	});
+	startHandlers[0]({ type: "session_start" }, { mode: "tui", ui: { theme } });
+
+	const realUserMessage = FEATURES.userMessage;
+	const realHeadingRewrite = FEATURES.headingRewrite;
+	try {
+		FEATURES.userMessage = false;
+		FEATURES.headingRewrite = true;
+		const out = strip(transformer("### 小节标题", { messageType: "user" }));
+		assert.ok(out.includes("▸ 小节标题"), `userMessage=false 时标题仍应改写：${JSON.stringify(out)}`);
+
+		FEATURES.headingRewrite = false;
+		const plain = strip(transformer("### 小节标题", { messageType: "user" }));
+		assert.ok(plain.includes("### 小节标题"), `headingRewrite=false 时不应改写：${JSON.stringify(plain)}`);
+	} finally {
+		FEATURES.userMessage = realUserMessage;
+		FEATURES.headingRewrite = realHeadingRewrite;
 	}
 });
 
@@ -1956,6 +2015,76 @@ test("状态栏缓存命中率：有缓存数据时必须渲染成功，且越�
 	assert.ok(!lines.join("").includes("38;2;228;122;110"), "不该出现红色");
 });
 
+test("状态栏：色条未占用格子用默认前景色（行尾不再单独上色，也不留空白）", async () => {
+	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const footerData = {
+		getGitBranch: () => "main",
+		getExtensionStatuses: () => new Map(),
+		getAvailableProviderCount: () => 1,
+		onBranchChange: () => () => {},
+	};
+	const sessionManager = {
+		getCwd: () => "/tmp",
+		getSessionId: () => "session-bartail",
+		getSessionName: () => "二次审计",
+		getLeafId: () => "leaf-bartail",
+		getBranch: () => [],
+		getEntries: () => [],
+		getLeafEntry: () => undefined,
+		getEntry: () => undefined,
+		getLabel: () => undefined,
+		getHeader: () => null,
+		getTree: () => [],
+		buildContextEntries: () => [],
+		buildSessionProjection: () => ({}),
+	};
+	let footer;
+	const ctx = {
+		mode: "tui",
+		cwd: "/tmp",
+		model: { id: "claude-sonnet-4-5-thinking", provider: "anthropic", contextWindow: 1000000 },
+		sessionManager,
+		getContextUsage: () => ({ tokens: 311000, contextWindow: 1000000, percent: 29.7 }),
+		ui: {
+			theme,
+			setFooter(factory) {
+				footer = factory(tui, theme, footerData);
+			},
+			setHeader() {},
+			setEditorComponent() {},
+			setWidget() {},
+			setWorkingIndicator() {},
+			setWorkingMessage() {},
+			setStatus() {},
+		},
+	};
+	for (const handler of handlers.get("session_start") ?? []) {
+		await handler({ type: "session_start" }, ctx);
+	}
+	assert.ok(footer, "footer 没挂上");
+
+	for (const width of [60, 80, 90, 100, 140]) {
+		const line = footer.render(width)[1] ?? "";
+		const visible = strip(line);
+		// ① 未占用格子不再单独上色（继承调用方的默认前景色）
+		assert.ok(
+			!/\u001b\[38;2;[^m]*m\u2751/.test(line),
+			`width=${width} 未占用格子不应带真彩色前景：${JSON.stringify(line.slice(-60))}`,
+		);
+		assert.ok(
+			!line.includes("38;2;90;90;90"),
+			`width=${width} 旧的暗灰空槽色应已删除：${JSON.stringify(line.slice(-60))}`,
+		);
+		// ② 已占用格子仍然带档位色（别把整个色条弄成无彩色）
+		assert.ok(visible.includes("▣"), `width=${width} 应仍能画出色条：${JSON.stringify(visible)}`);
+		assert.ok(line.includes("\u001b[38;2;"), `width=${width} 已占用格子应仍有档位色`);
+		// ③ 色条仍与第一行右对齐（不再为行尾留 1 列空白）
+		if (width >= 90) {
+			assert.ok(visible.endsWith("\u2751"), `width=${width} 行尾应是色条最后一格：${JSON.stringify(visible.slice(-20))}`);
+		}
+	}
+});
+
 // ---------------------------------------------------------------------------
 // subagent 面板：单个 / 并行 / 链式
 // ---------------------------------------------------------------------------
@@ -2055,7 +2184,7 @@ test("subagent 面板：状态/用量/结论等纯函数", async () => {
 		childModel,
 		childFooterText,
 		displayItems,
-		childFinalOutput,
+		childFirstTextOutput,
 		conclusionHead,
 		processSummary,
 	} = await import("../extensions/ui-style.modules/subagent-panel.ts");
@@ -2085,7 +2214,7 @@ test("subagent 面板：状态/用量/结论等纯函数", async () => {
 	assert.equal(items[1].type, "toolCall");
 	assert.equal(items[1].name, "read");
 	// 与 pi 的 getFinalOutput 同语义：最后一条 assistant 的**第一个** text 块
-	assert.equal(childFinalOutput(child.messages), "先看文件结构");
+	assert.equal(childFirstTextOutput(child.messages), "先看文件结构");
 	assert.equal(processSummary(child.messages), "1 次工具调用");
 
 	// 结论折叠：看头部 N 行，超出返回 remaining
@@ -2245,6 +2374,47 @@ test("subagent 面板 renderResult：失败态显示错误证据行", async () =
 	);
 	assert.match(title, /✗/, `失败时标题必须是 ✗：${title}`);
 	assert.doesNotMatch(title, /✓/, `失败时标题不该出现 ✓：${title}`);
+});
+
+test("子代理完成态缓存：stopReason / cacheRead 变化必须失效（外层 key 不能只拼 status:in:out）", async () => {
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
+	let resolver;
+	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
+	const panel = resolver("subagent", () => undefined);
+
+	// ① stopReason：errorMessage/stderr 都为空时，失败证据就是 stopReason
+	const failed = subagentChild({ status: "failed", errorMessage: "", stopReason: "timeout" });
+	const failedView = panel.renderResult(
+		{ content: [{ type: "text", text: "" }], details: subagentDetails("single", [failed]) },
+		{ expanded: false, isPartial: false },
+		theme,
+		panelContext({ isPartial: false }),
+	);
+	assert.match(failedView.render(100).map(strip).join("\n"), /timeout/);
+	failed.stopReason = "cancelled";
+	assert.match(
+		failedView.render(100).map(strip).join("\n"),
+		/cancelled/,
+		"stopReason 变了但完成态仍显示旧证据（外层缓存把内层签名挡住了）",
+	);
+
+	// ② cacheRead：底行的缓存命中率由它算出来
+	const done = subagentChild({
+		usage: { input: 1000, output: 100, cacheRead: 1000, cacheWrite: 0, cost: 0 },
+	});
+	const doneView = panel.renderResult(
+		{ content: [{ type: "text", text: "结论" }], details: subagentDetails("single", [done]) },
+		{ expanded: false, isPartial: false },
+		theme,
+		panelContext({ isPartial: false }),
+	);
+	assert.match(doneView.render(100).map(strip).join("\n"), /50\.0%/);
+	done.usage.cacheRead = 99_000;
+	assert.match(
+		doneView.render(100).map(strip).join("\n"),
+		/99\.0%/,
+		"cacheRead 变了但命中率没重算（外层缓存没有包含 cacheRead/cacheWrite）",
+	);
 });
 
 test("subagent 面板 renderResult：并行/链式显示状态行 + 每个任务自己的结论", async () => {
@@ -3650,6 +3820,57 @@ test("子代理结果弹窗：完成后点击某个块 → 弹窗只显示结论
 	overlayMod.setOverlayUiForTest(undefined);
 });
 
+test("子代理结果弹窗：单个模式点击整块也能弹出结论", async () => {
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
+	const overlayMod = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
+	let resolver;
+	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
+	const panel = resolver("subagent", () => undefined);
+
+	// 单个模式：结论来自 result.content，过程里也有内容（不能显示过程）
+	const conclusion = "结论：单个子代理也要能点开弹窗。";
+	const child = subagentChild({
+		messages: [
+			{
+				role: "assistant",
+				content: [{ type: "toolCall", name: "read" }, { type: "text", text: conclusion }],
+			},
+		],
+	});
+	const opened = [];
+	overlayMod.setOverlayUiForTest({
+		custom: async (factory) => {
+			const done = () => {};
+			opened.push(factory({ terminal: { rows: 30 } }, { fg: (_t, x) => x }, {}, done));
+		},
+	});
+
+	const view = panel.renderResult(
+		{ content: [{ type: "text", text: conclusion }], details: subagentDetails("single", [child]) },
+		{ expanded: false, isPartial: false },
+		theme,
+		panelContext({ isPartial: false }),
+	);
+	const lines = view.render(100).map(strip);
+	// 单个模式没有状态行：整块都是可点区域（第 0 行就是结论）
+	const result = view.handleMouse?.({
+		type: "press",
+		button: "left",
+		x: 4,
+		y: 0,
+		width: 100,
+		height: lines.length,
+	});
+	assert.deepEqual(result, { handled: true }, "点击单个子代理块应被拦截（不交给 pi 的展开逻辑）");
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(opened.length, 1, "单个模式也应弹出结果窗");
+	const overlayText = opened[0].render(80).map(strip).join("\n");
+	assert.ok(overlayText.includes(conclusion), `弹窗应显示结论：\n${overlayText}`);
+	assert.ok(!overlayText.includes("→ read"), `弹窗不该显示过程：\n${overlayText}`);
+
+	overlayMod.setOverlayUiForTest(undefined);
+});
+
 test("子代理结果弹窗：按内容自动尺寸，且 Esc/q 通过输入监听一定能关", async () => {
 	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	const overlayMod = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
@@ -3716,7 +3937,7 @@ test("子代理结果弹窗：按内容自动尺寸，且 Esc/q 通过输入监�
 	// ③ 长内容：宽度封顶 100、高度不超终端
 	const longChild = mkChild("很长的结论".repeat(60));
 	const longOverlay = new (component.constructor)({
-		payload: { title: "t", body: overlayMod.childResultText(longChild) },
+		payload: { title: "t", body: overlayMod.childLastTextOutput(longChild) },
 		theme: { fg: (_t, x) => x },
 		done: () => {},
 		cols: 200,

@@ -34,7 +34,7 @@ import { highlightCode, type ExtensionAPI, type ExtensionContext, type Theme } f
 import { BOLD_OFF, BOLD_ON, cleanText, DIM_GRAY, ICON_CLOCK, MUTED, RESET_FG } from "./core.ts";
 import {
 	ICON_SUBAGENT,
-	childFinalOutput,
+	childFirstTextOutput,
 	failureText,
 	statusMark,
 	statusMarkText,
@@ -87,12 +87,12 @@ export function setOverlayUiForTest(ui: ExtensionContext["ui"] | undefined): voi
 /**
  * 弹窗里显示的结论 = **最后一条 assistant 消息里的最后一个 text 块**。
  *
- * 与 `childFinalOutput()` 的差别要留意：那个函数为了跟 pi 的 `getFinalOutput()`
- * 对齐，取的是"最后一个 text 块之前的第一个 text"。一条消息里往往是
+ * 与 `childFirstTextOutput()` 的差别要留意：那个函数为了跟 pi 的 `getFinalOutput()`
+ * 对齐，取的是最后一条 assistant 消息里的**第一个** text；一条消息里往往是
  * 「先说明一下 → 调工具 → 结论」，取第一个就会把过程当前言显示出来。
- * 弹窗的用途就是"只看结果"，所以这里取最后一段，没有就继续往前找。
+ * 弹窗的用途就是"只看结果"，所以这里取**最后一个** text，没有就继续往前找。
  */
-export function childResultText(child: SubagentChildLike): string {
+export function childLastTextOutput(child: SubagentChildLike): string {
 	for (let i = child.messages.length - 1; i >= 0; i--) {
 		const message = child.messages[i];
 		if (message?.role !== "assistant") continue;
@@ -104,7 +104,7 @@ export function childResultText(child: SubagentChildLike): string {
 			}
 		}
 	}
-	return childFinalOutput(child.messages).trim() || "(无输出)";
+	return childFirstTextOutput(child.messages).trim() || "(无输出)";
 }
 
 /** 标题行：`\uF4BE 名称 · ⏱ 耗时 · ✓`（状态标记复用块标题那一套，颜色一致）。 */
@@ -419,7 +419,7 @@ export async function showChildResultOverlay(
 	const payload: OverlayPayload = {
 		title: childResultTitle(child, elapsed),
 		// 失败/中止时显示错误证据（与块里的失败信息一致），不要只显示空结论。
-		body: cleanText(failureText(child) ?? childResultText(child)),
+		body: cleanText(failureText(child) ?? childLastTextOutput(child)),
 	};
 
 	let overlay: ChildResultOverlay | undefined;

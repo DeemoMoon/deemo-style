@@ -9,7 +9,7 @@
  *   │                 + 整体左移一列（USER_PAD_SHIFT）；h3~h6 标题改写也在这里
  *   ├ editor.ts       圆角输入框 + ❯/⌘/» 输入符号 + 工作中呼吸动画
  *   ├ infobar.ts      输入框上方信息条：tokens/速度/首字延迟/耗时
- *   ├ statusline.ts   输入框下方状态栏：模型(供应商)/缓存/费用/▣□ 上下文色条
+ *   ├ statusline.ts   输入框下方状态栏：模型(供应商)/缓存/费用/▣❑ 上下文色条
  *   ├ info-panel.ts  会话信息面板（`alt+i`）：模型/思考/会话名可改 + 时长/目录 + 已加载技能/扩展/MCP
  *   ├ session-stats.ts 会话统计口径（状态栏与信息面板共用）
  *   ├ startup.ts      启动页：logo + 上下文/技能/扩展资源清单（异步扫描）
@@ -45,7 +45,8 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { FEATURES } from "./core.ts";
+import { FEATURES, resetContextUsageCache } from "./core.ts";
+import { withPrototypePatch } from "./lifecycle.ts";
 import {
 	patchAssistantMessageStyle,
 	resetThinkingTimings,
@@ -73,31 +74,12 @@ import { setupStartupHeader } from "./startup.ts";
 import { setupJumpToReplyStart } from "./reading.ts";
 import { setupSessionInfoPanel } from "./info-panel.ts";
 
-/**
- * 原型补丁的注册套路（助手消息 / 技能横幅 / `!` 命令 / 用户消息共用）：
- *
- * 加载时先打一次补丁；`session_shutdown`（new / resume / fork / reload 都会触发）
- * 恢复原型——否则旧模块的闭包会一直被原型引用，既改不动行为也无法回收；
- * 每次 `session_start` 再重打一次（补丁内部幂等：先恢复再打）。
- */
-function withPrototypePatch(
-	pi: ExtensionAPI,
-	patch: () => void,
-	unpatch: () => void,
-	onShutdown?: () => void,
-): void {
-	// 工厂期就要上补丁（助手消息补丁必须最先，保证后续渲染走新逻辑）。
-	patch();
-	pi.on("session_start", () => {
-		patch();
-	});
-	pi.on("session_shutdown", () => {
-		unpatch();
-		onShutdown?.();
-	});
-}
-
 export default function (pi: ExtensionAPI): void {
+	// 只清「跨 feature 共享」的会话级缓存（上下文占用投影）。其余缓存各有归属：
+	// 思考计时/行号与压缩记录由各自 patch 的 shutdown 回调清（withPrototypePatch），
+	// 用户消息 padding 缓存在 unpatch 时换新 WeakMap；内容寻址的（色条/扫光/补丁槽）
+	// 与 WeakMap（messages/entry）本身不会跨会话错配，不需要集中清。
+	pi.on("session_shutdown", () => resetContextUsageCache());
 	if (FEATURES.assistantStyle) {
 		withPrototypePatch(
 			pi,

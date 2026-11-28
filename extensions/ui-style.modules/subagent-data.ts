@@ -14,6 +14,7 @@ import {
 	liveClockText,
 	formatTokens,
 	ICON_CLOCK,
+	contentFingerprint,
 	mixRgb,
 	normalizeNewlines,
 	RESET_FG,
@@ -176,31 +177,126 @@ export function displayItems(messages: SubagentMessageLike[]): DisplayItem[] {
 }
 
 /**
- * 执行内容文本的缓存（键 = messages 数组引用 + 长度 + 末条消息引用）。
+ * 执行内容文本的缓存（键 = messages 数组引用 + 长度 + 末条引用 + 内容指纹）。
  *
  * 每帧至少被问 3 次（块的 cacheKey、LiveTailView 的 cacheKey 与 renderLines），
  * 每次都全量遍历 messages 太贵。流式时数组是新对象、或末条消息被替换，于是缓存
  * 自然失效；历史回放时数组引用稳定，命中后几乎零成本。
+ *
+ * 只比长度/末条引用会漏掉“中间消息被原地等长改写”；这里在快路径上再比一次
+ * 轻量指纹（每条 text 的长度 + 首/中/尾片段），不扫描全文，也不分配完整文本。
  */
-const activityCache = new WeakMap<
-	SubagentMessageLike[],
-	{ length: number; last: SubagentMessageLike | undefined; text: string }
->();
+interface ActivityCacheEntry {
+	length: number;
+	last: SubagentMessageLike | undefined;
+	signature: string;
+	text: string;
+}
+
+const activityCache = new WeakMap<SubagentMessageLike[], ActivityCacheEntry>();
+
+/** 内容指纹：覆盖每条消息的 role / content 条数 / text 片段 / toolCall 名。 */
+function activitySignature(messages: SubagentMessageLike[]): string {
+	const parts: string[] = [];
+	for (const message of messages) {
+		const content = message.content ?? [];
+		parts.push(message.role ?? "", String(content.length));
+		for (const part of content) {
+			if (part.type === "text") parts.push("t", contentFingerprint(part.text ?? ""));
+			else if (part.type === "toolCall") parts.push("c", String(part.name ?? "tool"));
+		}
+	}
+	return parts.join("\u0000");
+}
 
 /** 执行内容文本：text 与 `→ 工具` 摘要拼成一段（滚动窗口用）。 */
 export function childActivityText(messages: SubagentMessageLike[]): string {
 	const cached = activityCache.get(messages);
 	const last = messages[messages.length - 1];
+	let signature: string | undefined;
 	if (cached !== undefined && cached.length === messages.length && cached.last === last) {
-		return cached.text;
+		signature = activitySignature(messages);
+		if (cached.signature === signature) return cached.text;
 	}
 	const parts: string[] = [];
 	for (const item of displayItems(messages)) {
 		parts.push(item.type === "text" ? item.text : `→ ${item.name}`);
 	}
 	const text = parts.join("\n");
-	activityCache.set(messages, { length: messages.length, last, text });
+	activityCache.set(messages, {
+		length: messages.length,
+		last,
+		signature: signature ?? activitySignature(messages),
+		text,
+	});
 	return text;
+}
+
+/** 子代理块/块缓存的统一签名参数。 */
+export interface ChildCacheSignatureOptions {
+	/** 块缓存要区分宽度；CachedView 自己按宽度缓存时可以省略。 */
+	width?: number;
+	/** 调用方的额外状态（展开态、模式等）。 */
+	extra?: string;
+	running: boolean;
+	expanded?: boolean;
+	showTitle?: boolean;
+	showTask?: boolean;
+	nest?: string;
+	tailLines?: number;
+	/** 完成态的结论文本（单个模式 / 结果视图）。 */
+	resultText?: string;
+}
+
+/**
+ * 子代理的「状态签名」：只含**便宜的标量字段**（不遍历 messages）。
+ *
+ * 这些字段都会出现在渲染里（状态标记、底行的 token/命中率/model、失败证据），
+ * 所以凡是缓存子代理块内容的地方都必须带上。以前各处手拼 `status:in:out`，
+ * 漏了 cacheRead / cacheWrite / stopReason / 错误信息，完成态的外层缓存会把
+ * 新结果挡在外面——内层签名再全也没机会跑。集中在这里，新增字段只改一处。
+ */
+export function childStateSignature(child: SubagentChildLike): string {
+	return [
+		child.status,
+		child.usage.input,
+		child.usage.output,
+		child.usage.cacheRead,
+		child.usage.cacheWrite,
+		child.model ?? "",
+		child.errorMessage ?? "",
+		child.stderr,
+		child.stopReason ?? "",
+	].join("\u0000");
+}
+
+/**
+ * 子代理块缓存签名：renderCachedBlocks 与 AgentBlockView.cacheKey 共用。
+ *
+ * 以前两处各拼一份 status/usage/activity/frame，改一处忘另一处就会冻屏；
+ * 现在字段顺序和指纹口径都只在这里定义。`running` 时带 50ms 帧号，保证耗时
+ * 和扫光继续动；内容用 `contentFingerprint`（采样指纹，能覆盖流式重写的
+ * 常见位置，不保证发现所有等长改写——见 text.ts 的说明）。
+ */
+export function childCacheSignature(
+	child: SubagentChildLike,
+	options: ChildCacheSignatureOptions,
+): string {
+	const activity = childActivityText(child.messages);
+	return [
+		options.width ?? "",
+		options.extra ?? "",
+		options.showTitle === undefined ? "" : options.showTitle ? 1 : 0,
+		options.showTask === undefined ? "" : options.showTask ? 1 : 0,
+		options.nest ?? "",
+		options.tailLines ?? "",
+		options.running ? 1 : 0,
+		options.expanded === undefined ? "" : options.expanded ? 1 : 0,
+		childStateSignature(child),
+		options.running ? Math.floor(Date.now() / 50) : 0,
+		contentFingerprint(activity, 16),
+		options.resultText === undefined ? "" : contentFingerprint(options.resultText, 16),
+	].join("\u0000");
 }
 
 /** 耗时后缀（` · ⏱ 2.4s`），没有可信计时时为空串。 */
@@ -372,12 +468,12 @@ export function titleFromArgs(
  * 语义与 pi 的 `getFinalOutput()` 完全一致（并行/链式的 `result.content` 就是用它
  * 拼的），这样"块里显示的结论"和"主 agent 实际收到的文本"不会打架。
  * 注意不是"最后一段 text"——一条消息里可能先有前言、再有工具调用、最后才是结论，
- * pi 取的是前言那一块，我们跟随。
+ * pi 取的是前言那一块，我们跟随；需要"只看结论"的弹窗用 `childLastTextOutput()`。
  *
  * 单个模式的权威来源仍是 `result.content`；这里提供从 messages 推导的版本，
  * 供并行/链式按块显示各自的结论。
  */
-export function childFinalOutput(messages: SubagentMessageLike[]): string {
+export function childFirstTextOutput(messages: SubagentMessageLike[]): string {
 	for (let i = messages.length - 1; i >= 0; i--) {
 		const message = messages[i];
 		if (message?.role !== "assistant") continue;

@@ -17,6 +17,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
 	BAD_RED,
+	breathIntensity,
 	CHROME_LEFT_PAD,
 	chromeLine,
 	contextUsageCached,
@@ -26,7 +27,6 @@ import {
 	formatTokens,
 	mixRgb,
 	promptTokens,
-	resetContextUsageCache,
 	RESET_FG,
 	sgr,
 	SKY_BLUE_RGB,
@@ -214,8 +214,7 @@ function tint(rgb: Rgb, intensity: number): string {
  */
 export function speedFrame(elapsedMs: number, speed: number | undefined): SpeedFrame {
 	const tier = speedTier(speed);
-	const phase = (((elapsedMs % tier.breathMs) + tier.breathMs) % tier.breathMs) / tier.breathMs;
-	const wave = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
+	const wave = breathIntensity(elapsedMs, tier.breathMs);
 	const intensity =
 		SPEED_INTENSITY_MIN + (SPEED_INTENSITY_MAX - SPEED_INTENSITY_MIN) * wave;
 	return {
@@ -571,6 +570,5 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 		tui = undefined;
 		refreshContextTokens = () => {};
 		resetStats();
-		resetContextUsageCache();
 	});
 }

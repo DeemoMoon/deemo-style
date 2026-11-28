@@ -5,7 +5,6 @@
 import {
 	MouseRegion,
 	truncateToWidth,
-	wrapTextWithAnsi,
 	type Component,
 	type TuiMouseEvent,
 	type TuiMouseEventResult,
@@ -19,6 +18,7 @@ import {
 	BOLD_ON,
 	CachedView,
 	collapsePreviewLines,
+	connectorLines,
 	headLinesOfTexts,
 	ICON_SKILL,
 	moreLinesNoun,
@@ -107,18 +107,32 @@ class SkillPreviewView extends CachedView {
 			contentWidth,
 			(line) => line,
 		);
-		body.lines.forEach((segment, index) => {
-			const prefix = index === 0 ? firstPrefix : nextPrefix;
-			lines.push(`${prefix}${MUTED}${segment}${RESET_FG}`);
+		const bodyLines = connectorLines(body.lines, {
+			width,
+			indent: "",
+			first: firstPrefix,
+			rest: nextPrefix,
+			wrap: false,
+			contentWidth,
+			styleSegment: (segment) => `${MUTED}${segment}${RESET_FG}`,
 		});
+		lines.push(...bodyLines);
 		if (body.remaining > 0) {
 			// 提示行也要按宽度换行：固定文本 + 中文字形在窄终端下会超宽（pi 会报错）。
-			for (const segment of wrapTextWithAnsi(
-				`${MUTED}... (${body.remaining} more ${moreLinesNoun(body.remaining)}, 点击展开)${RESET_FG}`,
-				contentWidth,
-			)) {
-				lines.push(`${nextPrefix}${segment}`);
-			}
+			lines.push(
+				...connectorLines(
+					`... (${body.remaining} more ${moreLinesNoun(body.remaining)}, 点击展开)`,
+					{
+						width,
+						indent: "",
+						first: nextPrefix,
+						rest: nextPrefix,
+						useFirst: false,
+						contentWidth,
+						style: (line) => `${MUTED}${line}${RESET_FG}`,
+					},
+				),
+			);
 		}
 		return lines;
 	}

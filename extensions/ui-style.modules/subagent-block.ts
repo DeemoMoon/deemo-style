@@ -3,7 +3,7 @@
  *
  * 从 `subagent-panel.ts` 拆出来的原因：那里 5 个 class + 一堆行拼装助手混在一起，
  * 有效代码超过 700 行；而块渲染是其中最大、且**与面板外壳无关**的一块（单个模式、
- * 并行块、链式块都用它）。拆开后外壳只负责"摆几个块"（窗口选择 / 轮播 / 入口注册）。
+ * 并行块、链式块都用它）。拆开后外壳只负责"摆几个块"（窗口选择 / 入口注册）。
  *
  * 依赖方向：`subagent-data.ts`（纯函数）→ 本文件（块渲染）→ `subagent-panel.ts`（外壳）。
  */
@@ -11,11 +11,11 @@
 import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import {
 	CachedView,
+	connectorLines,
 	DIM_GRAY,
 	LiveTailView,
 	newWindowSnapshot,
 	normalizeNewlines,
-	PREVIEW_CONNECTOR_FIRST,
 	PREVIEW_CONNECTOR_REST,
 	PREVIEW_CONNECTOR_WIDTH,
 	RESET_FG,
@@ -31,7 +31,8 @@ import type {
 } from "./core.ts";
 import {
 	childActivityText,
-	childFinalOutput,
+	childCacheSignature,
+	childFirstTextOutput,
 	childFooterText,
 	childKey,
 	childTitle,
@@ -125,9 +126,13 @@ export function taskLines(task: string | undefined, width: number, nest = ""): s
 	const hang = " ".repeat(openWidth);
 	// 任务描述**完整显示**（不截断）：链式的任务里含 `{previous}` 被替换后的上一步
 	// 输出，那是"这一步的输入"，截掉就看不到上下文了。只显示一个块时高度可控。
-	return wrapTextWithAnsi(wrapped, contentWidth).map((segment, index) => {
-		const prefix = index === 0 ? PREVIEW_CONNECTOR_FIRST : PREVIEW_CONNECTOR_REST + hang;
-		return `${UI_INDENT}${nest}${prefix}${sgr(TASK_TEXT_RGB)}${segment}${RESET_FG}`;
+	return connectorLines(wrapped, {
+		width,
+		indent: UI_INDENT,
+		nest,
+		hang,
+		contentWidth,
+		styleSegment: (segment) => `${sgr(TASK_TEXT_RGB)}${segment}${RESET_FG}`,
 	});
 }
 
@@ -156,7 +161,14 @@ export function conclusionLines(
 		width - UI_INDENT_WIDTH - visibleWidth(nest) - PREVIEW_CONNECTOR_WIDTH,
 	);
 	const wrapStyled = (line: string, token: string): string[] =>
-		wrapTextWithAnsi(theme.fg(token, line), contentWidth).map((segment) => `${body}${segment}`);
+		connectorLines(line, {
+			width,
+			indent: UI_INDENT,
+			nest,
+			useFirst: false,
+			contentWidth,
+			style: (source) => theme.fg(token, source),
+		});
 	if (!conclusion) {
 		return [`${body}${theme.fg("muted", "(无输出)")}`];
 	}
@@ -257,28 +269,16 @@ export class AgentBlockView extends CachedView {
 	}
 
 	protected override cacheKey(): string {
-		const activity = childActivityText(this.child.messages);
-		return [
-			this.showTitle ? 1 : 0,
-			this.showTask ? 1 : 0,
-			this.nest,
-			this.tailLines,
-			this.running ? 1 : 0,
-			this.expanded ? 1 : 0,
-			this.child.status,
-			this.running ? Math.floor(Date.now() / 50) : 0,
-			activity.length,
-			activity.slice(-24),
-			this.child.usage.input,
-			this.child.usage.output,
-			this.child.usage.cacheRead,
-			this.child.usage.cacheWrite,
-			this.child.model ?? "",
-			this.child.errorMessage ?? "",
-			this.child.stderr,
-			this.resultText?.length ?? 0,
-			this.resultText?.slice(-24) ?? "",
-		].join("\u0000");
+		// 与 renderCachedBlocks 共用同一份签名，避免以后只改一处造成缓存冻屏。
+		return childCacheSignature(this.child, {
+			running: this.running,
+			expanded: this.expanded,
+			showTitle: this.showTitle,
+			showTask: this.showTask,
+			nest: this.nest,
+			tailLines: this.tailLines,
+			resultText: this.resultText,
+		});
 	}
 
 	invalidate(): void {
@@ -326,7 +326,7 @@ export class AgentBlockView extends CachedView {
 			}
 		} else {
 			// 4b) 完成：结论（默认取该子代理自己的最后一条 assistant 文本）
-			const conclusion = (this.resultText ?? childFinalOutput(this.child.messages)).trim();
+			const conclusion = (this.resultText ?? childFirstTextOutput(this.child.messages)).trim();
 			lines.push(...conclusionLines(conclusion, this.expanded, theme, width, this.nest));
 			// 5) 过程：折叠态只留一行摘要；展开态铺完整工具调用列表
 			//    （text 片段已经作结论显示过，这里只取 toolCall，避免同一段文字出现两遍）。

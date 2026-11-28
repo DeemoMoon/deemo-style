@@ -51,6 +51,7 @@ import {
 	BOLD_ON,
 	CachedView,
 	clockText,
+	contentFingerprint,
 	formatTokens,
 	getTimerState,
 	OK_GREEN,
@@ -73,8 +74,9 @@ import type {
 } from "./core.ts";
 import {
 	cacheHitRate,
-	childActivityText,
+	childCacheSignature,
 	childKey,
+	childStateSignature,
 	isChildActive,
 	statusMark,
 	totalUsage,
@@ -198,24 +200,12 @@ function renderCachedBlocks(options: {
 
 	const renderOne = (index: number): string[] => {
 		const child = children[index]!;
-		const signature = [
+		// 与 AgentBlockView.cacheKey() 共用同一个签名函数，别再各拼一份。
+		const signature = childCacheSignature(child, {
 			width,
 			extra,
-			child.status,
-			child.usage.input,
-			child.usage.output,
-			child.usage.cacheRead,
-			child.usage.cacheWrite,
-			child.messages.length,
-			childActivityText(child.messages).length,
-			// 运行中的块要随时钟/扫光重画；否则子代理等长工具时签名不变，
-			// 块标题的耗时与扫光会冻在最后一次内容变化上。
-			child.status === "running" ? Math.floor(Date.now() / 50) : 0,
-			// model / 错误证据也进签名：底行和失败信息都依赖它们。
-			child.model ?? "",
-			child.errorMessage ?? "",
-			child.stderr,
-		].join("\u0000");
+			running: child.status === "running",
+		});
 		const cached = state.blockCache!.get(childKey(index));
 		if (cached !== undefined && cached.signature === signature) return cached.lines;
 		const lines = build(child, index);
@@ -386,11 +376,18 @@ class MultiAgentView extends CachedView {
 	}
 
 	protected override cacheKey(): string {
-		const sig = this.details.results
-			.map((child) => `${child.status}:${child.usage.input}:${child.usage.output}`)
-			.join(",");
+		// 状态行与每个块都从 results 里取数：用与块缓存同一个「状态签名」，
+		// 别在这里再手拼 status/in/out（以前漏了 cacheRead/cacheWrite，
+		// 命中率变了外层缓存不失效，块内签名根本没机会跑）。
+		const sig = this.details.results.map((child) => childStateSignature(child)).join("\u0000");
 		// 运行中带 50ms 帧号（扫光/耗时需要重画）；窗口已固定，不需要相位。
-		return `${this.details.mode}:${sig}:${this.expanded ? 1 : 0}:${this.running ? Math.floor(Date.now() / 50) : 0}`;
+		return [
+			this.details.mode,
+			String(this.expectedTotal ?? ""),
+			this.expanded ? 1 : 0,
+			sig,
+			this.running ? Math.floor(Date.now() / 50) : 0,
+		].join("\u0000");
 	}
 
 	protected renderLines(width: number): string[] {
@@ -481,17 +478,26 @@ class SubagentResultView extends CachedView {
 		return [
 			this.details.mode,
 			this.expanded ? 1 : 0,
-			this.details.results
-				.map((child) => `${child.status}:${child.usage.input}:${child.usage.output}`)
-				.join(","),
-			this.resultText.length,
-			// 结束态不轮播，相位恒为 0
-			0,
+			String(this.expectedTotal ?? ""),
+			// 每个子代理用同一个状态签名（cacheRead/cacheWrite/stopReason/错误信息都在内）。
+			// 以前只拼 status:in:out，缓存命中后内层 childCacheSignature 再全也跑不到。
+			this.details.results.map((child) => childStateSignature(child)).join("\u0000"),
+			// 等长改写也要失效：只比长度会让结果视图停在旧结论上。
+			// （采样指纹，能覆盖常见流式位置；未采样区的等长改写不保证命中。）
+			contentFingerprint(this.resultText, 16),
 		].join("\u0000");
 	}
 
 	protected renderLines(width: number): string[] {
-		return this.details.mode === "single" ? this.singleLines(width) : this.multiLines(width);
+		if (this.details.mode === "single") {
+			const lines = this.singleLines(width);
+			// 单个模式没有状态行，整块就是唯一可点目标。**必须记录行区间**：
+			// handleMouse 只查 blockRanges，不写的话点单个子代理永远不弹窗
+			// （以前只有多块分支写，单个模式静默地退化成 pi 的展开/收起）。
+			this.blockRanges = [{ index: 0, start: 0, end: lines.length }];
+			return lines;
+		}
+		return this.multiLines(width);
 	}
 
 	/**
@@ -719,7 +725,7 @@ export function subagentPanel(): {
 export function registerSubagentPanel(pi: ExtensionAPI): void {
 	// 结果弹窗要用 ctx.ui.custom，而渲染器里拿不到 ctx —— 在事件里存一份引用。
 	captureOverlayUi(pi);
-	// 拿 TUI 引用（借 0 高度 widget），会话结束/重载时停掉轮播。
+	// 只有 subagent 命中这个渲染器，其余工具交还 pi。
 	pi.registerToolRenderer((toolName, next) => {
 		if (toolName !== "subagent") return next();
 		return subagentPanel();

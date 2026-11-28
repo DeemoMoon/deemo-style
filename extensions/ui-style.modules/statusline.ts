@@ -1,5 +1,5 @@
 /**
- * 十一、输入框下方状态栏（模型(供应商) / 思考强度 / 缓存 / 费用 / Total + ▣□ 上下文色条）
+ * 十一、输入框下方状态栏（模型(供应商) / 思考强度 / 缓存 / 费用 / Total + ▣❑ 上下文色条）
  *
  * 统计口径 = 当前分支（getBranch）；每帧渲染只读缓存，重算只发生在
  * message_end / turn_end / session_* 等事件上。
@@ -19,17 +19,16 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { execFile } from "node:child_process";
 import {
-	BOLD_ON,
 	CHROME_LEFT_PAD,
 	chromeLine,
 	contextUsageCached,
 	fg24,
 	fitToWidth,
+	truncateBold,
 	formatCwd,
 	formatTokens,
 	MUTED,
 	ExtensionStatusText,
-	resetContextUsageCache,
 	RESET_FG,
 	shortenPathLine,
 } from "./core.ts";
@@ -83,7 +82,7 @@ function parseGitStatus(output: string): GitStatus {
 }
 
 /**
- * 组装 “Ctx 文案 + ▣▣□□ 连排色条”，宽度恰好填满 zone 列（右边缘严格对齐）。
+ * 组装 “Ctx 文案 + ▣▣❑❑ 连排色条”，宽度恰好填满 zone 列（右边缘严格对齐）。
  * 百分比数字按占用档位着色（与 Cache 一致）。文案放不下逐级丢信息，
  * 色条格子数按剩余宽度动态算（至少 MIN_BAR_CELLS 格），零头并进间隙。
  */
@@ -95,7 +94,7 @@ function ctxSegment(
 	windowText: string,
 	zone: number,
 ): string | undefined {
-	// ▣ / □ / █ / ░ 都是单列宽，无需 cellWidth 抽象。
+	// ▣ / ❑ 都是单列宽（当前字体实测；换字体时留意歧义宽度/墨迹大小）。
 	// 百分比已知时按档位上色（降饱和柔色）；未知（"?"）保持普通文字色。
 	const known = typeof percent === "number" && Number.isFinite(percent);
 	const pctText = known
@@ -108,10 +107,10 @@ function ctxSegment(
 	];
 
 	for (const label of candidates) {
-		const barBudget = zone - visibleWidth(label) - 1;
-		if (barBudget < MIN_BAR_CELLS) continue;
-		// 单列宽时 cells 恒等于 barBudget：右边缘对齐靠 zone 预算本身，gap 恒为 1。
-		const cells = barBudget;
+		// 色条右边缘与第一行严格对齐（未占用格子用默认前景色，不需要再留空白）。
+		const cells = zone - visibleWidth(label) - 1;
+		if (cells < MIN_BAR_CELLS) continue;
+		// 单列宽时右边缘对齐靠 zone 预算本身，gap 恒为 1。
 		const gap = 1;
 		return `${label}${" ".repeat(gap)}${renderContextBar(percent, cells, "box")}`;
 	}
@@ -160,6 +159,8 @@ class StatusLineFooter implements Component {
 	private gitStatusPending = false;
 	/** 上一次 git status 是否失败/超时：失败后用更长的重试间隔。 */
 	private gitStatusFailed = false;
+	/** footer 被 pi 移除后，异步 git 回调不能再写缓存或请求重绘。 */
+	private disposed = false;
 
 	constructor(
 		private readonly tui: TUI,
@@ -201,6 +202,8 @@ class StatusLineFooter implements Component {
 	}
 
 	dispose(): void {
+		this.disposed = true;
+		this.gitStatusPending = false;
 		this.unsubscribeBranch();
 	}
 
@@ -234,6 +237,8 @@ class StatusLineFooter implements Component {
 				["status", "--porcelain=v1", "-b"],
 				{ cwd, encoding: "utf8", timeout: 1500, windowsHide: true },
 				(error, stdout) => {
+					// footer 已被 pi 移除（/reload、换会话、退出）：回调只清理自己，不再重绘。
+					if (this.disposed) return;
 					// 写入前校验 cwd：git 回调回来时会话可能已切目录，
 					// 过期结果直接丢弃（也不重绘，新 cwd 会重新发起请求）。
 					if (this.gitStatusCwd !== requestCwd) {
@@ -406,17 +411,6 @@ class StatusLineFooter implements Component {
 	}
 }
 
-/**
- * 按宽度截断，且保证省略号之后仍然恢复加粗。
- * `truncateToWidth` 的 ANSI 路径会返回 `prefix + \x1b[0m + ... + \x1b[0m`，
- * 中间的 reset 会把 chromeLine 的 BOLD_ON 关掉。
- */
-function truncateBold(text: string, width: number): string {
-	if (visibleWidth(text) <= width) return text;
-	if (width <= 3) return truncateToWidth(text, width, "...");
-	return `${truncateToWidth(text, width - 3, "")}${BOLD_ON}...`;
-}
-
 export function setupStatusline(pi: ExtensionAPI): void {
 	let footer: StatusLineFooter | undefined;
 
@@ -446,7 +440,6 @@ export function setupStatusline(pi: ExtensionAPI): void {
 
 	pi.on("session_shutdown", () => {
 		footer = undefined;
-		resetContextUsageCache();
 	});
 }
 

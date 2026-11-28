@@ -177,9 +177,32 @@ function applyUserMessageTheme(ui: ExtensionContext["ui"]): void {
 	}
 }
 
-// CommonMark 规则：缩进超过 3 个空格的 ``` 属于缩进代码块而不是 fence。
-// 用户消息加粗与助手标题改写共用（两边都要跳过代码块内部）。
-const FENCE_LINE = /^ {0,3}(?:```|~~~)/;
+// CommonMark fence：缩进不超过 3 列，3 个以上的 ``` 或 ~~~ 开头。
+// 关闭必须同字符、长度不小于开头；单个 inFence 布尔会把 ``` 块里的 ~~~ 当成关闭。
+interface Fence {
+	char: "`" | "~";
+	length: number;
+}
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/;
+
+/** 这一行是 fence 开头时返回 fence 信息（区分字符与长度）。 */
+function fenceOpen(line: string): Fence | undefined {
+	const match = FENCE_OPEN.exec(line);
+	if (!match) return undefined;
+	const marker = match[1]!;
+	// ``` 的 info string 里不能再出现反引号，否则不是合法开头。
+	if (marker[0] === "`" && (match[2] ?? "").includes("`")) return undefined;
+	return { char: marker[0] as Fence["char"], length: marker.length };
+}
+
+/** 这一行能否关闭当前 fence：同字符、长度不小于开头、后面只有空白。 */
+function fenceClose(line: string, fence: Fence): boolean {
+	const match = FENCE_CLOSE.exec(line);
+	if (!match) return false;
+	const marker = match[1]!;
+	return marker[0] === fence.char && marker.length >= fence.length;
+}
 const USER_TABLE_ROW = /^\s*\|/;
 // 只有“形如标签”的行（< 或 </ 后跟字母）才按 HTML 处理。
 const USER_HTML_LINE = /^\s*<\/?[A-Za-z]/;
@@ -198,21 +221,38 @@ function userLeadingPrefix(line: string): string {
  * 与助手消息图标同列；插在前缀之后会被算进引用块/标题/列表项内容，
  * 悬挂缩进就会和「正文落到 GUTTER 列」的设计错位。
  */
-function transformUserMarkdown(markdown: string): string {
+export function transformUserMarkdown(markdown: string, rewriteHeadings = false): string {
 	const lines = markdown.split("\n");
 	const out: string[] = [];
-	let inFence = false;
+	let fence: Fence | undefined;
 	let sparkleAdded = false;
 
-	for (const line of lines) {
-		if (FENCE_LINE.test(line)) {
-			inFence = !inFence;
-			out.push(line);
+	for (const rawLine of lines) {
+		if (fence !== undefined) {
+			if (fenceClose(rawLine, fence)) fence = undefined;
+			out.push(rawLine);
 			continue;
 		}
-		if (inFence || !line.trim() || USER_TABLE_ROW.test(line) || USER_HTML_LINE.test(line) || USER_HR.test(line)) {
-			out.push(line);
+		const opened = fenceOpen(rawLine);
+		if (opened !== undefined) {
+			fence = opened;
+			out.push(rawLine);
 			continue;
+		}
+		if (!rawLine.trim() || USER_TABLE_ROW.test(rawLine) || USER_HTML_LINE.test(rawLine) || USER_HR.test(rawLine)) {
+			out.push(rawLine);
+			continue;
+		}
+
+		// 用户消息里的 h3~h6 也改写成 ▸；在加粗/图标之前做，避免把 "###" 一起加粗。
+		let line = rawLine;
+		if (rewriteHeadings) {
+			const heading = DEEP_HEADING.exec(line);
+			const text = heading?.[4] ?? "";
+			if (heading !== null && text.trim() !== "") {
+				const [, quote] = heading;
+				line = `${quote}${DEEP_HEADING_MARKER} ${text}`;
+			}
 		}
 
 		const prefix = userLeadingPrefix(line);
@@ -249,16 +289,19 @@ const DEEP_HEADING_MARKER = "\u25b8";
  * 只影响显示，会话里存的仍是原始 markdown。
  */
 function rewriteDeepHeadings(markdown: string, theme: ExtensionContext["ui"]["theme"]): string {
-	let inFence = false;
+	let fence: Fence | undefined;
 	return markdown
 		.split("\n")
 		.map((line) => {
-			// fence 内部的 "###"（Python 注释、shell 注释等）一律不动。
-			if (FENCE_LINE.test(line)) {
-				inFence = !inFence;
+			if (fence !== undefined) {
+				if (fenceClose(line, fence)) fence = undefined;
 				return line;
 			}
-			if (inFence) return line;
+			const opened = fenceOpen(line);
+			if (opened !== undefined) {
+				fence = opened;
+				return line;
+			}
 
 			const match = DEEP_HEADING.exec(line);
 			if (!match) return line;
@@ -296,10 +339,15 @@ export function setupMarkdownTransforms(pi: ExtensionAPI): void {
 		if (context.messageType === "assistant") {
 			return FEATURES.headingRewrite ? rewriteDeepHeadings(markdown, ui.theme) : markdown;
 		}
-		if (context.messageType !== "user" || !FEATURES.userMessage) return markdown;
+		if (context.messageType !== "user") return markdown;
+		// 用户消息的两个开关彼此独立：关掉上色（userMessage）不该连带关掉
+		// 标题改写（headingRewrite）——开关说明写的是“助手/用户消息都改写”。
+		if (!FEATURES.userMessage) {
+			return FEATURES.headingRewrite ? rewriteDeepHeadings(markdown, ui.theme) : markdown;
+		}
 		// 重新套用一次：pi 切换主题后 Theme 实例会变，这里保证仍是黄字无背景。
 		applyUserMessageTheme(ui);
-		return transformUserMarkdown(markdown);
+		return transformUserMarkdown(markdown, FEATURES.headingRewrite);
 	});
 }
 

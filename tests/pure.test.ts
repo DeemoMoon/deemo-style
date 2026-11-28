@@ -15,6 +15,7 @@ initTheme("dark");
 import {
 	cleanText,
 	chromeLine,
+	contentFingerprint,
 	clockElapsedMs,
 	collapsePreviewLines,
 	execClockText,
@@ -58,6 +59,8 @@ import {
 	panelViewport,
 } from "../extensions/ui-style.modules/info-panel.ts";
 import { computeSessionStats } from "../extensions/ui-style.modules/session-stats.ts";
+import { transformUserMarkdown } from "../extensions/ui-style.modules/user-message.ts";
+import { childActivityText } from "../extensions/ui-style.modules/subagent-data.ts";
 import {
 	renderContextBar,
 	levelOf,
@@ -384,9 +387,11 @@ test("renderContextBar：格子数正确、档位阈值一致（状态栏与面�
 	assert.equal(renderContextBar(50, 0), "");
 	assert.equal(visibleWidth(renderContextBar(50, 10)), 10);
 	assert.equal(visibleWidth(renderContextBar(undefined, 6)), 6);
-	// 只有一套字形（▣ 实心 / □ 空心）：生产里状态栏与信息面板共用
+	// 字形固定为 ▣（占用，档位色）/ ❑（未占用，默认前景色）
 	const box = renderContextBar(50, 10);
 	assert.equal((box.match(/\u25A3/g) ?? []).length, 5);
+	assert.equal((box.match(/\u2751/g) ?? []).length, 5);
+	assert.ok(!/\x1b\[38;2;[^m]*m\u2751/.test(box), "未占用格子不应带真彩色前景");
 	assert.equal(visibleWidth(box), 10);
 });
 
@@ -1105,4 +1110,50 @@ test("formatDateOnly / formatTimeOnly：拆成日期与时刻两行，窄宽度�
 		assert.equal(formatDateOnly(bad), "--");
 		assert.equal(formatTimeOnly(bad), "--");
 	}
+});
+
+test("用户消息：h3~h6 在代码块外改写成 ▸，代码块内保持原样", () => {
+	// 代码块外：### 被替换成 ▸，且不会残留 "###"。
+	const outside = stripAnsi(transformUserMarkdown("### 三级标题", true));
+	assert.ok(outside.includes("▸ 三级标题"), outside);
+	assert.ok(!outside.includes("### 三级标题"), outside);
+
+	// ``` 块里的 ~~~ 不能关闭 fence：后面的 ### 仍属于代码块。
+	const mixed = stripAnsi(transformUserMarkdown("```\n~~~\n### 代码里的标题\n```", true));
+	assert.ok(mixed.includes("### 代码里的标题"), mixed);
+	assert.ok(!mixed.includes("▸ 代码里的标题"), mixed);
+
+	// 关闭 fence 必须同字符、长度不小于开头：4 个反引号里的 3 个反引号不是关闭。
+	const longer = stripAnsi(transformUserMarkdown("````\n```\n### 仍是代码\n````", true));
+	assert.ok(longer.includes("### 仍是代码"), longer);
+	assert.ok(!longer.includes("▸ 仍是代码"), longer);
+});
+
+test("contentFingerprint：采样窗口内的等长改写产生不同指纹（未采样区会碰撞，如实钉住）", () => {
+	const base = "0123456789".repeat(5);
+	// 第 25 个字符在中间采样窗口里 → 必须失效
+	const changed = `${base.slice(0, 25)}X${base.slice(26)}`;
+	assert.equal(base.length, changed.length);
+	assert.notEqual(contentFingerprint(base, 8), contentFingerprint(changed, 8));
+	assert.equal(contentFingerprint(base, 8), contentFingerprint(base, 8));
+	// 第 13 个字符不在首/中/尾任何一个窗口里 → 指纹相同。
+	// 这是**已知上限**（采样指纹的取舍）：别把 contentFingerprint 当成全量哈希用，
+	// 需要 100% 失效的地方请用更强的哈希或版本号。
+	const unsampled = `${base.slice(0, 13)}Y${base.slice(14)}`;
+	assert.equal(
+		contentFingerprint(base, 8),
+		contentFingerprint(unsampled, 8),
+		"未采样区的等长改写不保证失效——如果这里变了，说明采样策略改了，请同步文档措辞",
+	);
+});
+
+test("childActivityText：中间消息等长原地改写后缓存必须失效", () => {
+	const messages = [
+		{ role: "assistant", content: [{ type: "text", text: "aaaa" }] },
+		{ role: "assistant", content: [{ type: "text", text: "bbbb" }] },
+	];
+	assert.equal(childActivityText(messages), "aaaa\nbbbb");
+	// 同一数组引用、同一长度、末条引用也不变，只改中间那条的内容。
+	messages[0].content[0].text = "cccc";
+	assert.equal(childActivityText(messages), "cccc\nbbbb");
 });

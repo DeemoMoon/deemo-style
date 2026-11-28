@@ -23,7 +23,6 @@
 
 import {
 	MouseRegion,
-	wrapTextWithAnsi,
 	type Component,
 	type TuiMouseEvent,
 	type TuiMouseEventResult,
@@ -39,6 +38,8 @@ import {
 	BOLD_ON,
 	CachedView,
 	compactionLabel,
+	connectorLines,
+	contentFingerprint,
 	formatPanelDuration,
 	liveTitle,
 	formatTokens,
@@ -192,7 +193,9 @@ export class SummaryBlockView extends CachedView {
 	}
 
 	protected override cacheKey(): string {
-		return `${this.expanded ? 1 : 0}\u0000${this.title}\u0000${this.text.length}`;
+		// 等长改写也要尽量失效：只比长度会让摘要停在旧内容上。
+		// （contentFingerprint 是采样指纹，未采样区的等长改写不保证命中。）
+		return `${this.expanded ? 1 : 0}\u0000${this.title}\u0000${contentFingerprint(this.text, 16)}`;
 	}
 
 	protected renderLines(width: number): string[] {
@@ -205,33 +208,27 @@ export class SummaryBlockView extends CachedView {
 			return lines;
 		}
 
+		const wrap = (source: string, useFirst: boolean, token: string): string[] =>
+			connectorLines(source, {
+				width,
+				indent: UI_INDENT,
+				useFirst,
+				contentWidth,
+				style: (line) => theme.fg(token, line),
+			});
+
 		if (this.expanded) {
-			let first = true;
-			for (const line of text.split("\n")) {
-				for (const segment of wrapTextWithAnsi(theme.fg("text", line), contentWidth)) {
-					const prefix = first ? PREVIEW_CONNECTOR_FIRST : PREVIEW_CONNECTOR_REST;
-					lines.push(`${UI_INDENT}${prefix}${segment}`);
-					first = false;
-				}
-			}
+			lines.push(...wrap(text, true, "text"));
 			return lines;
 		}
 
 		// 折叠态：固定 5 行窗口（看头部）+ 「还有 N 行」提示。
 		const head = conclusionHead(text, SUMMARY_WINDOW_LINES);
-		let first = true;
-		for (const line of head.lines) {
-			for (const segment of wrapTextWithAnsi(theme.fg("text", line), contentWidth)) {
-				const prefix = first ? PREVIEW_CONNECTOR_FIRST : PREVIEW_CONNECTOR_REST;
-				lines.push(`${UI_INDENT}${prefix}${segment}`);
-				first = false;
-			}
-		}
+		lines.push(...wrap(head.lines.join("\n"), true, "text"));
 		if (head.remaining > 0) {
-			const hint = theme.fg("muted", `... 还有 ${head.remaining} 行（Ctrl+O 展开）`);
-			for (const segment of wrapTextWithAnsi(hint, contentWidth)) {
-				lines.push(`${UI_INDENT}${PREVIEW_CONNECTOR_REST}${segment}`);
-			}
+			lines.push(
+				...wrap(`... 还有 ${head.remaining} 行（Ctrl+O 展开）`, false, "muted"),
+			);
 		}
 		return lines;
 	}

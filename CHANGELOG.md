@@ -1,5 +1,59 @@
 # Changelog
 
+## [1.3.29] - 2026-11-29
+
+### 按外部评审核对结果修完剩余项
+
+- `user-message.ts`：用户消息的 h3~h6 也改写成 `▸`（此前只有助手消息生效，
+  与 README / CHANGELOG / 文件头承诺不一致）；fence 状态机按 CommonMark
+  区分 ` ``` ` / `~~~` 与最小长度，代码块里的标题不会再被加粗或改写。
+- `subagent-*.ts`：缓存签名加入轻量内容指纹（长度 + 首/中/尾片段），
+  中间消息被原地等长改写时不再显示旧内容；`renderCachedBlocks` 与
+  `AgentBlockView.cacheKey` 统一走 `childCacheSignature()`。
+- `statusline.ts`：footer `dispose()` 后置 `disposed` 标志，异步 `git status`
+  回调不再写缓存或请求重绘。
+- `info-panel.ts`：`isIdle()` 加 typeof + try/catch 守卫（与 editor 一致），
+  旧版 pi / 测试桩不再从按键处理抛错。
+- `startup.ts`：`withFsSlot` 唤醒后 `while` 复检名额，修复释放/唤醒窗口里
+  新调用抢入导致瞬时超过 `MAX_CONCURRENT_FS` 的竞态。
+- 公共层：新增 `connectorLines()`（子代理 / 摘要 / 面板参数行）、
+  `perCharGradient()` + `cosWave()` / `breathIntensity()`、
+  `contentFingerprint()`、`truncateBold()`；`resetContextUsageCache()` 由
+  `extension.ts` 的 shutdown 直接调用（删掉只清这一项的 `resetSharedCaches()`，
+  名字不再暗示“统一清所有缓存”）。
+- 原型补丁生命周期：`withPrototypePatch()` 移到 `lifecycle.ts`，editor 的
+  Loader 补丁也改用它。
+- 命名：`childFinalOutput` → `childFirstTextOutput`，`childResultText` →
+  `childLastTextOutput`，把「第一个 text / 最后一个 text」的差异固化在名字里。
+- 文档：README / modules README 的测试数、FEATURES 开关、目录结构、轮播/
+  等高补齐描述、`/info` 说明全部与实现对齐。
+
+### 第二轮评审核对（P0/P1/P2）
+
+- `subagent-panel.ts`：单个模式的完成态也记录 `blockRanges`（整块可点）。
+  以前只有并行/链式写区间，点单个子代理永远不弹结果窗。
+- `subagent-data.ts`：新增 `childStateSignature()`（status / 四项 usage /
+  model / errorMessage / stderr / stopReason），`childCacheSignature()` 与
+  两个外层 `cacheKey()` 共用它。以前 `MultiAgentView` / `SubagentResultView`
+  只拼 `status:in:out`，cacheRead / cacheWrite / stopReason 变化被外层缓存
+  挡住，内层签名再全也跑不到。
+- `assistant.ts`：`joinedFor()` 增加 finished 逃生口：结束时同一 150ms slot
+  内的等长改写立即生效（以前可能永久停在旧拼接）。
+- `user-message.ts`：`headingRewrite` 与 `userMessage` 解耦——关掉上色后用户
+  消息的 h3~h6 仍会改写，与 README / theme.ts 的开关说明一致。
+- `text.ts`：`contentFingerprint()` 的注释改成“采样指纹，未采样区的等长改写
+  会碰撞”，并把这个上限钉进测试；不再宣称“等长改写一定失效”。
+- `context-bar.ts`：上下文色条字形改为 **`▣` 占用 / `❑` 未占用**（原来是 `▣`/`□`：
+  这个字体里 `▣` 占满一格、`□` 只有 5px 墨迹，看起来一格宽一格窄），并且
+  **未占用格子用默认前景色**（不再固定 `90,90,90`）。
+  状态栏行尾那一格如果是带颜色的方块字形，终端会把它画成默认前景色（米色）且
+  选区取不到（截图逐像素核对：色条长度/对齐都对，只有最后一格变成
+  `(235,219,178)`）。空槽与默认色一致后这个差异自然消失，色条也恢复与第一行
+  严格右对齐（不再需要留 1 列空白）。
+- 测试：162 → 167（单个模式点击弹窗、外层缓存失效（stopReason/cacheRead）、
+  headingRewrite 开关组合、思考块结束同拍等长改写、色条空槽不上色）。
+
+
 ## [1.3.28] - 2026-11-22
 
 ### 一轮外部评审的核对与修正（五项真问题 + 四项小问题）

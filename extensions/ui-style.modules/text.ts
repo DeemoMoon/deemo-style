@@ -21,6 +21,7 @@ import {
 	PREVIEW_CONNECTOR_FIRST,
 	PREVIEW_CONNECTOR_REST,
 	PREVIEW_CONNECTOR_WIDTH,
+	UI_INDENT,
 } from "./theme.ts";
 import { shimmerText } from "./theme.ts";
 import type { Rgb, ThemeLike } from "./theme.ts";
@@ -122,13 +123,6 @@ export function resetContextUsageCache(): void {
 // 重复请求，所以任务期间的帧率从“几个 timer 之和”降到“取最小间隔”（见 ANIMATION_TICK_MS）。
 
 /**
- * 节拍间隔（毫秒）：取各消费方需要的最小值。
- *
- * 这个值直接等于"任务期间每秒一次的全 transcript 重渲染次数"（pi 的
- * MIN_RENDER_INTERVAL_MS=16 不会帮你合并，ScrollView 也没有视口裁剪），
- * 所以别轻易调小：100ms = 10fps 已经够扫光/呼吸看着顺，200ms 会明显卡顿。
- */
-/**
  * 压缩的触发原因（pi 的 `session_before_compact` / `session_compact` 都带 `reason`）。
  *
  * 三条路径共用同一套渲染，但文案要区分：手动 / 阈值自动 / 溢出恢复。
@@ -154,6 +148,13 @@ export function compactionLabel(reason: CompactionReason | undefined, phase: "ru
 	return phase === "running" ? "压缩上下文中" : "压缩完成";
 }
 
+/**
+ * 节拍间隔（毫秒）：取各消费方需要的最小值。
+ *
+ * 这个值直接等于"任务期间每秒一次的全 transcript 重渲染次数"（pi 的
+ * MIN_RENDER_INTERVAL_MS=16 不会帮你合并，ScrollView 也没有视口裁剪），
+ * 所以别轻易调小：100ms = 10fps 已经够扫光/呼吸看着顺，200ms 会明显卡顿。
+ */
 export const ANIMATION_TICK_MS = 100;
 
 type TickListener = (now: number) => void;
@@ -426,6 +427,39 @@ export function hasVisibleText(line: string): boolean {
 	return /\S/.test(line.replace(ANSI_SEQUENCE, ""));
 }
 
+/**
+ * 轻量内容指纹：长度 + 首/中/尾片段，用于缓存键。
+ *
+ * 只比长度会漏掉“等长改写”（流式重写、回放历史被原地更新）；全量哈希又会
+ * 让缓存键本身变成 O(文本长度)。这里按固定窗口取样，兼顾正确性与每帧成本。
+ *
+ * **它是采样指纹，不是全量哈希**：改写落在三个窗口之外时指纹会相同。这个上限
+ * 是显式接受的（流式/回放的改动几乎都在首尾，且中间有窗口），
+ * 需要“任何等长改写都必须失效”的地方请用更强的哈希或版本号，而不是靠它。
+ */
+export function contentFingerprint(text: string, sample = 8): string {
+	const length = text.length;
+	if (length <= sample * 3) return `${length}:${text}`;
+	const middle = Math.floor(length / 2) - Math.floor(sample / 2);
+	return `${length}:${text.slice(0, sample)}:${text.slice(middle, middle + sample)}:${text.slice(-sample)}`;
+}
+
+/**
+ * 余弦波：0 → 1 → 0（输入相位 0~1）。
+ *
+ * 信息条速度档的呼吸和输入框呼吸文案都从同一个基元出发，避免两处各写一遍
+ * `0.5 - 0.5 * Math.cos(...)`。
+ */
+export function cosWave(phase: number): number {
+	return 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
+}
+
+/** 呼吸强度：按周期把 elapsed 归一化后走余弦波（0~1）。 */
+export function breathIntensity(elapsedMs: number, periodMs: number): number {
+	const phase = (((elapsedMs % periodMs) + periodMs) % periodMs) / periodMs;
+	return cosWave(phase);
+}
+
 /** “还有 N 行”提示的英文名词（单复数）。 */
 export function moreLinesNoun(remaining: number): string {
 	return remaining === 1 ? "line" : "lines";
@@ -620,6 +654,92 @@ export function fitToWidth(line: string, width: number): string {
 	const fitted = current > width ? truncateToWidth(line, width, "") : line;
 	const fittedWidth = visibleWidth(fitted);
 	return fittedWidth < width ? fitted + " ".repeat(width - fittedWidth) : fitted;
+}
+
+/**
+ * 按宽度截断，且保证省略号之后仍然恢复加粗。
+ * `truncateToWidth` 的 ANSI 路径会返回 `prefix + \x1b[0m + ... + \x1b[0m`，
+ * 中间的 reset 会把 chromeLine 的 BOLD_ON 关掉。
+ */
+export function truncateBold(text: string, width: number): string {
+	if (visibleWidth(text) <= width) return text;
+	if (width <= 3) return truncateToWidth(text, width, "...");
+	return `${truncateToWidth(text, width - 3, "")}${BOLD_ON}...`;
+}
+
+/** `⎿` 连接符行拼装的选项。 */
+export interface ConnectorLineOptions {
+	/** 终端可用宽度（外层组件的 width）。 */
+	width: number;
+	/** 块缩进，默认 UI_INDENT。 */
+	indent?: string;
+	/** 连接符前的额外嵌套前缀（子代理块用）。 */
+	nest?: string;
+	/** 首行前缀，默认 PREVIEW_CONNECTOR_FIRST。 */
+	first?: string;
+	/** 续行前缀，默认 PREVIEW_CONNECTOR_REST。 */
+	rest?: string;
+	/** 续行在 rest 之后额外挂的等宽前缀（任务引号 hang）。 */
+	hang?: string;
+	/** 显式内容宽度；默认 width - indent - nest - rest - hang。 */
+	contentWidth?: number;
+	/** true：按宽度换行；false：按宽度截断。默认换行。 */
+	wrap?: boolean;
+	/** 截断时的省略号，默认 "…"。 */
+	ellipsis?: string;
+	/** 首行是否使用 first；false 时所有行都用 rest。 */
+	useFirst?: boolean;
+	/** 在换行/截断前对整条源行着色。 */
+	style?: (line: string) => string;
+	/** 在换行/截断后对每个 segment 着色。 */
+	styleSegment?: (segment: string, first: boolean) => string;
+}
+
+/**
+ * 把一段文本铺成「首行 ⎿ / 续行等宽前缀」的行。
+ *
+ * 工具面板、思考块、技能横幅、子代理块、摘要块都在做同一件事：先扣掉缩进和
+ * 连接符宽度，再按剩余宽度 wrap/truncate，最后拼前缀。抽在这里，各处只传
+ * 自己的前缀、宽度预算和着色函数。
+ */
+export function connectorLines(
+	source: string | readonly string[],
+	options: ConnectorLineOptions,
+): string[] {
+	const {
+		width,
+		indent = UI_INDENT,
+		nest = "",
+		first = PREVIEW_CONNECTOR_FIRST,
+		rest = PREVIEW_CONNECTOR_REST,
+		hang = "",
+		wrap = true,
+		ellipsis = "…",
+		useFirst = true,
+		style,
+		styleSegment,
+	} = options;
+	const bodyPrefix = `${indent}${nest}`;
+	const contentWidth = options.contentWidth ?? Math.max(
+		1,
+		width - visibleWidth(bodyPrefix) - visibleWidth(rest) - visibleWidth(hang),
+	);
+	const sourceLines = typeof source === "string" ? source.split("\n") : source;
+	const lines: string[] = [];
+	let firstLine = true;
+	for (const sourceLine of sourceLines) {
+		const styled = style ? style(sourceLine) : sourceLine;
+		const segments = wrap
+			? wrapTextWithAnsi(styled, contentWidth)
+			: [truncateToWidth(styled, contentWidth, ellipsis)];
+		for (const segment of segments) {
+			const prefix = firstLine && useFirst ? first : rest + hang;
+			const text = styleSegment ? styleSegment(segment, firstLine) : segment;
+			lines.push(`${bodyPrefix}${prefix}${text}`);
+			firstLine = false;
+		}
+	}
+	return lines;
 }
 
 /** 执行中的第二行（各面板共用）。 */

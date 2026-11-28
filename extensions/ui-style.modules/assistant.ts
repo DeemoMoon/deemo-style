@@ -537,10 +537,13 @@ class ThinkingPreviewView extends CachedView {
 	private joinedKey = "";
 
 	/** 这一拍要显示的整段文本（按节拍缓存拼接结果）。 */
-	private joinedFor(parts: readonly string[]): string {
+	private joinedFor(parts: readonly string[], finished: boolean): string {
 		const key = `${parts.length}:${parts[0]?.length ?? 0}:${parts[1]?.length ?? 0}`;
 		const slot = Math.floor(Date.now() / THINKING_REFRESH_MS);
-		if (slot === this.joinedSlot && key === this.joinedKey) return this.joinedText;
+		// 结束时**立即**用最新内容拼：同 slot 内的等长改写不会再等下一拍。
+		// snapshot() 有同样的逃生口；这里以前没有，finished 时可能永远停在旧拼接
+		// （cacheKey 进 "done" 后不再变化，没人再调 renderLines）。
+		if (!finished && slot === this.joinedSlot && key === this.joinedKey) return this.joinedText;
 		this.joinedSlot = slot;
 		this.joinedKey = key;
 		this.joinedText = parts.join("\n\n");
@@ -616,7 +619,7 @@ class ThinkingPreviewView extends CachedView {
 			.map((text) => tailSlice(text, THINKING_TAIL_CHARS));
 		// 按**可视行**取窗口：思考链常常是一整段没有换行，按源行取窗口会被折成
 		// 几十行 → 高度一直变（那就是抖动）。内容按节拍取快照（见 snapshot()）。
-		const joined = this.snapshot(this.joinedFor(parts), finished);
+		const joined = this.snapshot(this.joinedFor(parts, finished), finished);
 		const { rows, more } = tailWindow(joined, THINKING_TAIL_LINES, contentWidth);
 		if (rows.length === 0 && !more) return lines;
 

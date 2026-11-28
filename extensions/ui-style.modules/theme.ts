@@ -13,7 +13,7 @@ export const FEATURES = {
 	assistantStyle: true,
 	/** 用户消息样式（黄色加粗 + \uE370 图标 + 左移一列）。 */
 	userMessage: true,
-	/** 助手消息的三级及更深标题改写成 ▸ 前缀，绕开 pi 原样保留 "###" 的规则。 */
+	/** 助手/用户消息的三级及更深标题改写成 ▸ 前缀，绕开 pi 原样保留 "###" 的规则。 */
 	headingRewrite: true,
 	/** 圆角输入框与输入符号。 */
 	roundedEditor: true,
@@ -37,7 +37,7 @@ export const FEATURES = {
 	jumpToReplyStart: true,
 	/** 运行中块的标题扫光（图标 + 工具名 / 思考中 / `!` 短命令）。 */
 	shimmerTitle: true,
-	/** 会话信息面板（`alt+i` / `/info`）：模型/token/费用/上下文/用时/目录。 */
+	/** 会话信息面板（`alt+i`，只注册快捷键，不注册 /info）：模型/token/费用/上下文/用时/目录。 */
 	sessionInfoPanel: true,
 } as const;
 
@@ -120,6 +120,24 @@ function shimmerSgr(base: Rgb, t: number): string {
 }
 
 /**
+ * 逐字符着色：`colorAt` 返回该字符的 SGR 前缀，返回连续字符串。
+ *
+ * 标题扫光与输入框呼吸文案都是“每个字符取一个颜色再拼起来”，抽在这里，
+ * 两边只保留各自的波形/配色函数。
+ */
+export function perCharGradient(
+	chars: readonly string[],
+	colorAt: (index: number, char: string) => string,
+): string {
+	let out = "";
+	for (let index = 0; index < chars.length; index++) {
+		const char = chars[index]!;
+		out += `${colorAt(index, char)}${char}`;
+	}
+	return out;
+}
+
+/**
  * 文本扫光：每个字符按到高亮带中心的距离从 base 混向白色，带中心左右往返。
  *
  * SGR 是零宽转义，因此 visibleWidth 与原文本一致，后面的 truncateToWidth 不受影响；
@@ -137,13 +155,12 @@ export function shimmerText(
 
 	const chars = Array.from(text);
 	const center = shimmerPosition(startedAt, now) * Math.max(0, chars.length - 1);
-	let out = "";
-	for (let index = 0; index < chars.length; index++) {
+	const out = perCharGradient(chars, (index) => {
 		const distance = Math.abs(index - center);
 		// 平滑衰减的高亮带：带中心最亮，带外回到原色。
 		const weight = distance >= SHIMMER_BAND ? 0 : (1 - distance / SHIMMER_BAND) ** 2;
-		out += `${shimmerSgr(base, weight * SHIMMER_MIX)}${chars[index]}`;
-	}
+		return shimmerSgr(base, weight * SHIMMER_MIX);
+	});
 	return `${out}${RESET_FG}`;
 }
 

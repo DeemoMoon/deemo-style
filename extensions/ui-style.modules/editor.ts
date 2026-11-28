@@ -23,9 +23,11 @@ import {
 	BOLD_ON,
 	compactionLabel,
 	CORAL,
+	cosWave,
 	getActiveCompactionReason,
 	mixRgb,
 	MUTED,
+	perCharGradient,
 	RESET_FG,
 	sgr,
 	SKY_BLUE,
@@ -34,6 +36,7 @@ import {
 	unpatchPrototypeSlots,
 } from "./core.ts";
 import type { Rgb } from "./core.ts";
+import { withPrototypePatch } from "./lifecycle.ts";
 
 /**
  * 输入框内左边距：输入符号占 1 列 + 其后 1 个空格，因此符号本身落在
@@ -92,13 +95,11 @@ export function workingMessage(elapsedMs: number, text = WORKING_TEXT): string {
 	const chars = Array.from(text);
 	const roll = breathRoll(elapsedMs);
 	const span = Math.max(1, chars.length - 1);
-	let out = BOLD_ON;
-	for (let index = 0; index < chars.length; index++) {
+	const body = perCharGradient(chars, (index) => {
 		const phase = roll + (index / span) * BREATH_TURNS;
-		const wave = (1 - Math.cos(phase * Math.PI * 2)) / 2;
-		out += `${sgr(mixRgb(BREATH_YELLOW, BREATH_PURPLE, wave))}${chars[index]}`;
-	}
-	return `${out}${BOLD_OFF}${RESET_FG}`;
+		return sgr(mixRgb(BREATH_YELLOW, BREATH_PURPLE, cosWave(phase)));
+	});
+	return `${BOLD_ON}${body}${BOLD_OFF}${RESET_FG}`;
 }
 
 /**
@@ -320,8 +321,9 @@ class RoundedEditor extends CustomEditor {
 }
 
 export function setupRoundedEditor(pi: ExtensionAPI): void {
-	// 工厂期就打上：/tree 的摘要指示器随时可能出现。
-	patchSummaryStatusIndicators();
+	// 工厂期就打上，session_start 重打、session_shutdown 恢复：和 extension.ts 的原型补丁
+	// 共用同一套生命周期（/tree 的摘要指示器随时可能出现）。
+	withPrototypePatch(pi, patchSummaryStatusIndicators, unpatchSummaryStatusIndicators);
 	/** 统一动画节拍的退订函数（见 core.subscribeAnimationTick）。 */
 	let unsubscribeBreath: (() => void) | undefined;
 	let breathingStartedAt = 0;
@@ -350,8 +352,6 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
-		// shutdown 时会恢复原型，所以每个新会话都要重打（幂等）。
-		patchSummaryStatusIndicators();
 		stopBreathing();
 		applyWorkingStyle(ctx);
 		// 生成/压缩中途切会话（/new、/fork、resize 重绑）不能把呼吸停在第 0 帧。
@@ -384,7 +384,5 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 
 	pi.on("session_shutdown", () => {
 		stopBreathing();
-		// 恢复 pi 自己的文案（/reload 时旧闭包不能留在 Loader 原型上）。
-		unpatchSummaryStatusIndicators();
 	});
 }

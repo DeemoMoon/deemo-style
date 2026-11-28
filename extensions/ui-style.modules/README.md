@@ -16,7 +16,8 @@
 | `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 结论折叠 / 过程摘要），可单测 |
 | `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 标题 + `⎿` 固定 5 行窗口（折叠）/ 全文（展开）；另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」） |
 | `subagent-block.ts` | **子代理块渲染**：`AgentBlockView`（块标题 → 黄色「任务」→ 滚动输出 / 结论头 4 行 → 过程摘要 → 底行）与行拼装助手；单个/并行/链式共用 |
-| `subagent-panel.ts` | **子代理面板外壳**：`HeaderView`（call 区标题+任务）、进度点与状态行、窗口选择（并行 3 块轮播 / 链式只看当前步）、等高补齐、块渲染缓存、渲染器注册 |
+| `subagent-result-overlay.ts` | 子代理结果弹窗（只读结论 + 鼠标/键盘/滚轮） |
+| `subagent-panel.ts` | **子代理面板外壳**：`HeaderView`（call 区标题+任务）、进度点与状态行、窗口选择（并行固定前 3 块 / 链式只看当前步）、块渲染缓存、渲染器注册 |
 | `edit-preview.ts` | edit 工具的**执行中 diff 预览**：参数归一、与 pi edit 同语义的精确/fuzzy 匹配、唯一命中/重叠检查、unified diff；独立成模块便于单测 |
 | `assistant.ts` | 助手消息原型补丁（悬挂缩进 / 去背景 / 思考块折叠预览 / 鼠标坐标换算） |
 | `skill-banner.ts` | 技能调用横幅原型补丁 |
@@ -26,19 +27,19 @@
 | `infobar.ts` | 输入框上方信息条 |
 | `statusline.ts` | 输入框下方状态栏 |
 | `levels.ts` | 思考档位（顺序 / 模型能力过滤 / 配色），状态栏与信息面板共用 |
-| `context-bar.ts` | 上下文色条与档位阈值（`renderContextBar` / `levelOf`），两处共用 |
+| `context-bar.ts` | 上下文色条（状态栏）+ 档位阈值 / 命中率文案（`renderContextBar` / `levelOf` / `hitRateText`，子代理底行也共用） |
 | `session-stats.ts` | **会话统计口径**（token / 费用 / 缓存命中率 / 轮次 / 用时），状态栏与信息面板共用 |
 | `info-panel.ts` | **会话信息面板**（`alt+i`）：带边框居中的 overlay；改会话名 / 模型（下拉 + fuzzy 过滤）/ 思考强度，支持鼠标点击（行聚焦、点模型/思考的值展开下拉、`‹ ›` 快切、双击改名、点选下拉项、滚轮），并显示会话总时长 / 分支 / 目录与已加载的技能 / 扩展 / MCP 清单（startup.ts 共享扫描）；模型与思考是内联下拉 |
 | `reading.ts` | 阅读辅助：整轮结束后把视口带回回复开头 |
 | `startup.ts` | 启动页（异步扫描上下文/技能/扩展，in-flight 去重 + 按 cwd 缓存）；也是信息面板「加载」区的数据来源（`collectSessionResources()`，含 mcp.json 扫描；`force` 支持面板 `r` 重扫） |
+| `lifecycle.ts` | 原型补丁生命周期（加载 / session_start / session_shutdown） |
 | `extension.ts` | 默认导出：按 `FEATURES` 注册一切 |
-| `tests/` | 单测 + 行为测试 |
 | `TODO-overlays.md` | **待做**：overlay（弹窗）面板候选清单与结论（#1 信息面板已完成） |
 | `DESIGN-new-session-wizard.md` | **设计稿**：新建会话向导（名称/模型/思考/首条消息，未实现） |
 
 ## 开关
 
-`core.ts` 顶部的 `FEATURES`：把一个块改成 `false` 就整块停用（不用删代码）。
+`theme.ts` 顶部的 `FEATURES`（`core.ts` 只做 re-export）：把一个块改成 `false` 就整块停用（不用删代码）。
 原型补丁类的块关闭后由 `extension.ts` 负责 `unpatch`，`/reload` 后不会残留旧闭包。
 
 ## 测试
@@ -89,7 +90,7 @@ bash tests/run.sh   # 在仓库根目录
   `toolResult.durationMs`）；`!` 回放时时钟只跨一帧，`execClockText` 会当成
   无数据（`MIN_EXEC_CLOCK_MS`）。
 - **运行时动画全是纯函数**：标题扫光、工作中月相/呼吸都按“时间戳 + 位置”现算，不新开定时器。
-  统一节拍是 `core.ts` 的 `ANIMATION_TICK_MS`（100ms）；月相帧间隔 `WORKING_INTERVAL_MS`
+  统一节拍是 `text.ts`（`core.ts` re-export）的 `ANIMATION_TICK_MS`（100ms）；月相帧间隔 `WORKING_INTERVAL_MS`
   与呼吸周期 `BREATH_PERIOD_MS` 在 `editor.ts` 顶部。**别把节拍调小**：它就是任务期间
   每秒全 transcript 重渲染的次数。
 - **每帧都要缓存**：pi 的 ScrollView 无视口裁剪，`requestRender` 会重渲染整个

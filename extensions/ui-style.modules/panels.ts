@@ -29,6 +29,7 @@ import {
 	CachedView,
 	cleanText,
 	clockText,
+	connectorLines,
 	formatPanelDuration,
 	getTimerState,
 	ICON_BASH,
@@ -44,7 +45,6 @@ import {
 	newWindowSnapshot,
 	normalizeNewlines,
 	PREVIEW_CONNECTOR_FIRST,
-	PREVIEW_CONNECTOR_REST,
 	PREVIEW_CONNECTOR_WIDTH,
 	RESET_FG,
 	resultOutput,
@@ -875,9 +875,14 @@ class ArgLineView extends CachedView {
 	}
 
 	protected renderLines(width: number): string[] {
-		const avail = Math.max(1, width - UI_INDENT_WIDTH - PREVIEW_CONNECTOR_WIDTH);
-		const line = truncateToWidth(this.theme.fg("text", this.text), avail, "…");
-		return [`${UI_INDENT}${PREVIEW_CONNECTOR_FIRST}${line}`];
+		return connectorLines(this.text, {
+			width,
+			indent: UI_INDENT,
+			wrap: false,
+			ellipsis: "…",
+			contentWidth: Math.max(1, width - UI_INDENT_WIDTH - PREVIEW_CONNECTOR_WIDTH),
+			style: (line) => this.theme.fg("text", line),
+		});
 	}
 }
 
@@ -928,7 +933,13 @@ class SearchWindowView extends CachedView {
 		}
 		const window = this.tail ? rows.slice(-SEARCH_WINDOW_LINES) : rows.slice(0, SEARCH_WINDOW_LINES);
 		// 第二行起没有 `⎿`：查询词已经用过一个，再套一个会出现两层连接符。
-		return window.map((row) => `${UI_INDENT}${PREVIEW_CONNECTOR_REST}${row}`);
+		return connectorLines(window, {
+			width,
+			indent: UI_INDENT,
+			useFirst: false,
+			wrap: false,
+			contentWidth,
+		});
 	}
 }
 

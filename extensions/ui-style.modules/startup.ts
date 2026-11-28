@@ -106,7 +106,11 @@ const MAX_CONCURRENT_FS = 32;
 let activeFs = 0;
 const fsWaiters: Array<() => void> = [];
 async function withFsSlot<T>(fn: () => Promise<T>): Promise<T> {
-	if (activeFs >= MAX_CONCURRENT_FS) await new Promise<void>((resolve) => fsWaiters.push(resolve));
+	// 用 while 而不是 if：唤醒后要重新抢一次名额。否则释放方先减 activeFs、
+	// 新调用可能在这个微任务窗口里抢进来，waiter 恢复后再自增就会超过上限。
+	while (activeFs >= MAX_CONCURRENT_FS) {
+		await new Promise<void>((resolve) => fsWaiters.push(resolve));
+	}
 	activeFs += 1;
 	try {
 		return await fn();

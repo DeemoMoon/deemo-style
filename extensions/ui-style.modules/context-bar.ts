@@ -75,15 +75,12 @@ export function hitRateText(rate: number | undefined): string {
 	return `${sgr(hitRateMuted(rate))}${rate.toFixed(1)}%${RESET_FG}`;
 }
 
-/** 色条字形：▣ 实心 / □ 空心（全部单列宽，不用 emoji）。 */
+/** 色条字形：▣ 实心（占用，按档位上色）/ ❑ 空心（未占用，默认前景色）。 */
 export type BarStyle = "box";
 
 const BAR_GLYPHS: Record<BarStyle, { filled: string; empty: string }> = {
-	box: { filled: "\u25A3", empty: "\u25A1" },
+	box: { filled: "\u25A3", empty: "\u2751" },
 };
-
-/** 未占用格子的颜色（统一暗灰）。 */
-const BAR_EMPTY_RGB: Rgb = [90, 90, 90];
 
 /** 已生成的色条缓存：key = `${cells}|${percent}`，填充/配色只随这两个值变。 */
 const barCache = new Map<string, string>();
@@ -92,7 +89,12 @@ const barCache = new Map<string, string>();
  * 渲染占用率色条：格子的填充判定与颜色统一按"格子中点"口径——
  * 中点 ≤ 占用率才算已占用，已占用格的颜色也按中点取档位，两者天然一致
  * （避免"四舍五入多填一格、但该格中点却落在另一档"的边界错位）。
- * 占用率未知（null/undefined/NaN）时所有格子都是暗灰空心。
+ *
+ * **未占用格子使用调用方的当前前景色（不单独上色）**：
+ *   - 没必要为一个空格子再固定一个颜色（`90,90,90` 在浅色主题下也不好看）；
+ *   - 也避开了一个渲染坑：状态栏行尾那一格如果是带颜色的字形，终端/pi 的行尾写入
+ *     会把它画成默认前景色，看起来"只有最后一格颜色不对"。空格子跟默认色一致，
+ *     这个差异就不存在了。
  * 全程只用前景色，不引入背景色。
  */
 export function renderContextBar(
@@ -113,8 +115,12 @@ export function renderContextBar(
 		// 填充判定与颜色同口径：都用格子中点对比占用率，不再单独四舍五入算格数
 		const midpoint = ((i + 0.5) / cells) * 100;
 		const isFilled = known && midpoint <= clamped;
-		const rgb = isFilled ? levelRgb(midpoint) : BAR_EMPTY_RGB;
-		parts.push(`${sgr(rgb)}${isFilled ? glyphs.filled : glyphs.empty}${RESET_FG}`);
+		if (!isFilled) {
+			// 未占用：只发射字形，颜色继承调用方（默认前景色）。
+			parts.push(glyphs.empty);
+			continue;
+		}
+		parts.push(`${sgr(levelRgb(midpoint))}${glyphs.filled}${RESET_FG}`);
 	}
 	const value = parts.join("");
 	if (barCache.size >= 64) barCache.clear();

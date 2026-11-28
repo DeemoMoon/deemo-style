@@ -8,7 +8,7 @@
 
 ## 要求
 
-- pi **1.5.x**（在 1.5.2 上开发和测试）
+- pi **1.5.x / 1.6.x**（当前在 1.6.0 上开发和测试）
 - 终端需支持 24-bit 颜色；图标用 Nerd Font（不装也能用，只是图标会显示成方框）
 - 鼠标点击只在 **fullscreen（alt-screen）模式**下有效
 
@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 154 个用例（约 3 秒）
+bash tests/run.sh                    # 静态检查 + 167 个用例（约 3 秒）
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -133,7 +133,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 
 ## 开关
 
-功能开关在 `extensions/ui-style.modules/core.ts` 顶部的 `FEATURES`，把某项改成 `false` 再 `/reload` 即可整块停用：
+功能开关在 `extensions/ui-style.modules/theme.ts` 顶部的 `FEATURES`（`core.ts` 只做 re-export），把某项改成 `false` 再 `/reload` 即可整块停用：
 
 ```ts
 export const FEATURES = {
@@ -147,6 +147,8 @@ export const FEATURES = {
   skillBanner: true,
   bashExecBox: true,
   toolPanels: true,
+  subagentPanel: true,
+  summaryBlocks: true,
   jumpToReplyStart: true,
   shimmerTitle: true,
   sessionInfoPanel: true,
@@ -185,9 +187,12 @@ git tag v1.2.0 && git push origin v1.2.0
 ## 目录结构
 
 ```
-extensions/ui-style.ts                入口（14 行）
+extensions/ui-style.ts                入口（21 行）
 extensions/ui-style.modules/
-  core.ts           共享层：FEATURES / 对齐 / 配色 / 块计时 / 预览格式化 / 缓存基类
+  core.ts           共享层 shim：export * theme / text / tail / path-text
+  theme.ts          FEATURES 开关 / 对齐 / 配色 / 图标 / 连接符 / 标题扫光
+  text.ts           格式化 / ANSI 清洗 / 折叠预览 / 上下文缓存 / 动画节拍 / 行拼装
+  tail.ts           CachedView / LiveTailView / IndentedPreviewView
   path-text.ts      路径显示（home 缩写、从左侧截断）
   levels.ts         思考档位（顺序 / 模型能力过滤 / 配色）
   context-bar.ts    上下文色条 + 档位阈值
@@ -198,18 +203,25 @@ extensions/ui-style.modules/
   user-message.ts   用户消息（原型补丁 + markdown 变换）
   skill-banner.ts   技能横幅（原型补丁）
   bash-exec.ts      `!` 命令框（原型补丁）
+  summary-blocks.ts 压缩 / 分支摘要块（原型补丁 + 压缩中指示）
+  subagent-data.ts  子代理数据层（纯函数，可单测）
+  subagent-block.ts 子代理块渲染
+  subagent-panel.ts 子代理面板外壳 / 渲染器注册
+  subagent-result-overlay.ts 子代理结果弹窗
   editor.ts         输入框 + 工作中动画
   infobar.ts        输入框上方信息条
   statusline.ts     输入框下方状态栏
   startup.ts        启动页
   info-panel.ts     会话信息面板（alt+i）
   reading.ts        长回复结束后跳回开头
+  lifecycle.ts      原型补丁的 session 生命周期
+  extension.ts      默认导出：按 FEATURES 注册一切
 ```
 
 仓库根目录还有：
 
 ```
-tests/                         154 个单测 + 行为测试 + static-check.mjs + run.sh
+tests/                         167 个单测 + 行为测试 + static-check.mjs + run.sh
 scripts/
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载
   sync-to-live.sh              仓库 → ~/.pi/agent/extensions/（默认 dry-run）
