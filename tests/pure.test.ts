@@ -15,7 +15,7 @@ initTheme("dark");
 import {
 	cleanText,
 	chromeLine,
-	contentFingerprint,
+	countTextLines,
 	clockElapsedMs,
 	collapsePreviewLines,
 	execClockText,
@@ -28,6 +28,7 @@ import {
 	moreLinesNoun,
 	mixRgb,
 	patchPrototypeSlots,
+	prototypeOriginal,
 	promptTokens,
 	shimmerFrame,
 	shimmerPosition,
@@ -39,6 +40,8 @@ import {
 	stripAnsi,
 	stripBom,
 	tailVisualRows,
+	takeTail,
+	textVersion,
 	touchClock,
 	trimZero,
 	unpatchPrototypeSlots,
@@ -60,7 +63,7 @@ import {
 } from "../extensions/ui-style.modules/info-panel.ts";
 import { collectUsageByKind, computeSessionStats } from "../extensions/ui-style.modules/session-stats.ts";
 import { transformUserMarkdown } from "../extensions/ui-style.modules/user-message.ts";
-import { childActivityText } from "../extensions/ui-style.modules/subagent-data.ts";
+import { childActivityText, childActivityVersion, childCacheSignature } from "../extensions/ui-style.modules/subagent-data.ts";
 import {
 	renderContextBar,
 	levelOf,
@@ -1602,33 +1605,133 @@ test("用户消息：h3~h6 在代码块外改写成 ▸，代码块内保持原�
 	assert.ok(!longer.includes("▸ 仍是代码"), longer);
 });
 
-test("contentFingerprint：采样窗口内的等长改写产生不同指纹（未采样区会碰撞，如实钉住）", () => {
-	const base = "0123456789".repeat(5);
-	// 第 25 个字符在中间采样窗口里 → 必须失效
-	const changed = `${base.slice(0, 25)}X${base.slice(26)}`;
-	assert.equal(base.length, changed.length);
-	assert.notEqual(contentFingerprint(base, 8), contentFingerprint(changed, 8));
-	assert.equal(contentFingerprint(base, 8), contentFingerprint(base, 8));
-	// 第 13 个字符不在首/中/尾任何一个窗口里 → 指纹相同。
-	// 这是**已知上限**（采样指纹的取舍）：别把 contentFingerprint 当成全量哈希用，
-	// 需要 100% 失效的地方请用更强的哈希或版本号。
-	const unsampled = `${base.slice(0, 13)}Y${base.slice(14)}`;
-	assert.equal(
-		contentFingerprint(base, 8),
-		contentFingerprint(unsampled, 8),
-		"未采样区的等长改写不保证失效——如果这里变了，说明采样策略改了，请同步文档措辞",
-	);
+test("textVersion：同一文本恒为同号，任何位置的等长改写都换号（采样指纹做不到）", () => {
+	const base = "0123456789".repeat(30); // 300 字符，超过任何采样窗口
+	const head = `${base.slice(0, 13)}Y${base.slice(14)}`;
+	const middle = `${base.slice(0, 142)}X${base.slice(143)}`;
+	const tail = `${base.slice(0, 299)}Z`;
+	assert.equal(base.length, head.length);
+	assert.equal(base.length, middle.length);
+	assert.equal(base.length, tail.length);
+	assert.equal(textVersion(base), textVersion(base), "同一文本必须同号（否则每帧都失效）");
+	assert.notEqual(textVersion(base), textVersion(head), "头部等长改写必须换号");
+	assert.notEqual(textVersion(base), textVersion(middle), "中间等长改写必须换号（采样指纹会漏）");
+	assert.notEqual(textVersion(base), textVersion(tail), "尾部等长改写必须换号");
+	// 不同的字符串对象、内容相同 → 也是同号（调用方每帧可能重新 normalize 出新对象）。
+	assert.equal(textVersion(`${base}`), textVersion(base));
 });
 
-test("childActivityText：中间消息等长原地改写后缓存必须失效", () => {
+test("childActivityText / childActivityVersion：中间消息等长原地改写后缓存必须失效", () => {
 	const messages = [
 		{ role: "assistant", content: [{ type: "text", text: "aaaa" }] },
 		{ role: "assistant", content: [{ type: "text", text: "bbbb" }] },
 	];
 	assert.equal(childActivityText(messages), "aaaa\nbbbb");
+	const v1 = childActivityVersion(messages);
+	// 内容没变：文本与版本号都不能动（否则每帧重拼）。
+	assert.equal(childActivityText(messages), "aaaa\nbbbb");
+	assert.equal(childActivityVersion(messages), v1);
 	// 同一数组引用、同一长度、末条引用也不变，只改中间那条的内容。
 	messages[0].content[0].text = "cccc";
 	assert.equal(childActivityText(messages), "cccc\nbbbb");
+	assert.notEqual(childActivityVersion(messages), v1, "内容变了版本号必须跟着变");
+});
+
+test("childActivityVersion：思考档位变化（正文不变）也必须换号（R4）", () => {
+	const messages = [{ role: "assistant", thinkingLevel: "low", content: [{ type: "text", text: "same" }] }];
+	const v1 = childActivityVersion(messages);
+	// 正文没变，只把「思考强度」改了：底行会变，签名必须跟着换号。
+	messages[0].thinkingLevel = "high";
+	assert.equal(childActivityText(messages), "same", "正文渲染不应受 thinkingLevel 影响");
+	assert.notEqual(childActivityVersion(messages), v1, "thinkingLevel 变了版本号必须跟着变");
+});
+
+test("textVersion：LRU 不抖动（同一文本反复查询恒同号）+ 大量文本不崩", () => {
+	// 同一文本多次查询恒同号（LRU 命中挪队尾不影响结果）。
+	const t = "content-version-lru-" + "x".repeat(200);
+	const id = textVersion(t);
+	for (let i = 0; i < 100; i++) assert.equal(textVersion(t), id);
+	// 灌入远超 LRU 容量的不同文本，不崩且新文本仍能拿到号。
+	for (let i = 0; i < 800; i++) assert.equal(typeof textVersion(`k${i}-${i}`), "number");
+	assert.equal(typeof textVersion("fresh-after-churn"), "number");
+});
+
+test("childCacheSignature：中间段等长改写必须让签名失效（N3 回归）", () => {
+	const child = {
+		agent: "scout",
+		task: "t",
+		status: "completed",
+		messages: [
+			{
+				role: "assistant",
+				content: [{ type: "text", text: "HEAD1234" + "x".repeat(100) + "MIDDLE_OLD_16CH" + "y".repeat(100) + "TAIL".repeat(16) }],
+			},
+		],
+		stderr: "",
+		usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, cost: 0 },
+	};
+	const options = { running: false, expanded: false, showTitle: true, showTask: false, nest: "", tailLines: 4 };
+	const before = childCacheSignature(child, options);
+	// 只改中间 16 个字符（长度不变）：采样指纹会撞车，版本号不会。
+	child.messages[0].content[0].text =
+		"HEAD1234" + "x".repeat(100) + "MIDDLE_NEW_16CH" + "y".repeat(100) + "TAIL".repeat(16);
+	const after = childCacheSignature(child, options);
+	assert.notEqual(before, after, "中间等长改写必须让块缓存签名失效");
+});
+
+test("takeTail：字符/字节两种口径 + line/sgr 对齐，切点不落代理对中间", () => {
+	// 未超限：原样返回，不做任何对齐。
+	assert.equal(takeTail("abc", { limit: 10 }), "abc");
+	assert.equal(takeTail("abc", { limit: 0 }), "");
+	// 字符模式 + 换行对齐：丢掉半截首行。
+	assert.equal(takeTail("old\nline1\nline2", { limit: 12, align: "line" }), "line1\nline2");
+	// 字符模式切点落在代理对低位 → 少取一个，保成对。
+	const pair = "ab\u{1F600}cd";
+	const tail = takeTail(pair, { limit: 3, unit: "chars" });
+	assert.ok(!/[\uDC00-\uDFFF]/.test(tail.slice(0, 1)), `不能以孤立低位代理开头：${JSON.stringify(tail)}`);
+	// 字节模式：CJK 3 字节、emoji 4 字节，上限按真实 UTF-8 字节算。
+	assert.equal(takeTail("中文字", { limit: 4, unit: "bytes" }), "字");
+	assert.equal(takeTail("ab\u{1F600}", { limit: 4, unit: "bytes" }), "\u{1F600}");
+	// sgr 对齐：切点落在未结束的 SGR 里 → 回退到 ESC 起点，不留半截参数。
+	const sgr = `\u001b[38;2;1;2;3mCOLORED\u001b[39m tail`;
+	const cut = takeTail(sgr, { limit: 12, align: "sgr" });
+	assert.ok(!cut.includes("[38;2;"), `不该留下半截 SGR 参数：${JSON.stringify(cut)}`);
+});
+
+test("countTextLines：与 split(\"\\n\").length 同口径，但空串为 0", () => {
+	assert.equal(countTextLines(""), 0);
+	assert.equal(countTextLines("a"), 1);
+	assert.equal(countTextLines("a\nb"), 2);
+	assert.equal(countTextLines("a\nb\n"), 3);
+	assert.equal(countTextLines("a\nb\n"), "a\nb\n".split("\n").length);
+});
+
+test("A1 回归：第二个模块实例 patch 同一槽位时，original 必须是 pi 的原方法（不能是上一个补丁）", () => {
+	const calls: string[] = [];
+	const proto = {
+		updateDisplay(this: unknown): void {
+			calls.push("pi");
+		},
+	};
+	type Proto = typeof proto;
+	const makePatched = (tag: string) => {
+		// editor.ts 的 Loader 补丁就是这么写的：必须走 prototypeOriginal。
+		const original = prototypeOriginal(proto, "ui-style:test", "updateDisplay");
+		return function (this: Proto): void {
+			calls.push(tag);
+			(original as () => void).call(this);
+		};
+	};
+	patchPrototypeSlots(proto as never, "ui-style:test", { updateDisplay: makePatched("m1") } as never);
+	patchPrototypeSlots(proto as never, "ui-style:test", { updateDisplay: makePatched("m2") } as never);
+	patchPrototypeSlots(proto as never, "ui-style:test", { updateDisplay: makePatched("m3") } as never);
+	proto.updateDisplay();
+	// 直读 proto.updateDisplay 的旧写法会得到 ["m3","m2","m1","pi"]（逐层叠加）。
+	assert.deepEqual(calls, ["m3", "pi"]);
+	unpatchPrototypeSlots(proto as never, "ui-style:test", ["updateDisplay"]);
+	calls.length = 0;
+	proto.updateDisplay();
+	assert.deepEqual(calls, ["pi"], "unpatch 后必须回到 pi 的原方法");
 });
 
 test("技能三态：只显示名字，完全加载绿 / 启用正常色 / 未启用灰", () => {
@@ -1690,4 +1793,27 @@ test("collectUsageByKind：只汇总 type:usage、按 kind 分组并按费用排
 	assert.ok(Math.abs(kinds[0].cost - 0.03) < 1e-9, `${kinds[0].cost}`);
 	assert.equal(kinds[1].kind, "cache_warm");
 	assert.equal(kinds[1].count, 1);
+});
+
+test("createUsageByKindComputer：增量累加 + 末条被就地改写立即生效（N5）", async () => {
+	const { createUsageByKindComputer, collectUsageByKind: full } = await import(
+		"../extensions/ui-style.modules/session-stats.ts"
+	);
+	const compute = createUsageByKindComputer();
+	const entries = [
+		{ type: "usage", kind: "subagent", usage: { input: 10, output: 5, cost: { total: 0.01 } } },
+		{ type: "usage", kind: "cache_warm", usage: { input: 3, output: 0, cost: { total: 0.001 } } },
+	];
+	assert.deepEqual(compute(entries), full(entries));
+	// 追加一条：只处理尾巴，结果与全量一致。
+	entries.push({ type: "usage", kind: "subagent", usage: { input: 7, output: 1, cost: { total: 0.02 } } });
+	assert.deepEqual(compute(entries), full(entries));
+	// 末条被**就地改写**（同一个对象、同一个数组）：必须立即生效，不能等 20 次全量重算。
+	entries[2].usage.cost.total = 0.5;
+	const after = compute(entries);
+	assert.deepEqual(after, full(entries), "末条成本被就地改写后必须立即反映");
+	assert.ok(Math.abs((after[0]?.cost ?? 0) - 0.51) < 1e-9, `${after[0]?.cost}`);
+	// kind 被就地改写也一样。
+	entries[2].kind = "cache_warm";
+	assert.deepEqual(compute(entries), full(entries));
 });

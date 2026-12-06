@@ -362,8 +362,12 @@ function resetOnArgsChange<S extends object>(state: S, args: unknown, fields: re
 }
 
 
-/** renderCall 的组合视图：标题（+ 执行中行）+ 可选的 diff 预览体。 */
-class EditCallView implements Component {
+/**
+ * renderCall 的组合视图：标题（+ 执行中行）+ 可选的正文体。
+ *
+ * write / edit / web 三个面板共用（原先叫 EditCallView，但只有 edit 用它，名不副实）。
+ */
+class HeaderBodyView implements Component {
 	private readonly header: Component;
 	private readonly body?: Component;
 
@@ -693,7 +697,7 @@ function writePanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 			if (!state.liveOutput) return header;
 			const text = liveText;
 			state.window ??= newWindowSnapshot();
-			return new EditCallView(
+			return new HeaderBodyView(
 				header,
 				new LiveTailView(
 					{ text: () => text, finished: () => false, window: state.window },
@@ -781,7 +785,7 @@ function editPanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 			// 有预览体时标题下面不再重复一行“执行中...”，否则会出现两个 ⎿。
 			state.liveOutput = previewBody !== undefined;
 
-			return new EditCallView(
+			return new HeaderBodyView(
 				panelHeader(spec, context, theme, getDuration, state),
 				previewBody,
 			);
@@ -963,7 +967,7 @@ function webToolPanel(
 			// 已经有参数了就别再打“执行中...”：标题在扫光、时钟在走，下面还有内容。
 			if (arg !== "") state.liveOutput = true;
 			const header = panelHeader(spec, context, theme, getDuration, state);
-			return arg === "" ? header : new EditCallView(header, new ArgLineView(arg, theme));
+			return arg === "" ? header : new HeaderBodyView(header, new ArgLineView(arg, theme));
 		},
 
 		renderResult(

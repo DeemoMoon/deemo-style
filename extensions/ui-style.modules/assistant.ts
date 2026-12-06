@@ -248,9 +248,12 @@ interface AssistantRenderCache {
 /**
  * 缓存能否直接复用：结构版本 + 渲染宽度 + 内容版本三者都要对上。
  *
- * 结构版本是给 /reload 兜底的：pi 不会重建已有的消息组件，实例上会残留旧
- * 代码写入的缓存对象（例如只有 width/version/lines 的旧形状），只比 width
- * 和 version 会误判为命中，接着读到不存在的字段就崩（rawLineOf[undefined]）。
+ * 结构版本是给“实例可能带着旧缓存活下来”的路径兜底的。pi 在 `/reload`、`/new`、
+ * `/resume`、`/fork` 时会 `rebuildChatFromMessages()` 重建全部消息组件（实例不会跨
+ * 这些路径存活），但 `pi -e` 热加载、主题/设置变更后的局部重建等路径不保证换实例。
+ * 一旦实例上残留旧代码写入的缓存对象（例如只有 width/version/lines 的旧形状），
+ * 只比 width 和 version 会误判为命中，接着读到不存在的字段就崩（rawLineOf[undefined]）。
+ * 宁可多一次形状自检，也不要把整条消息打没。
  */
 function isAssistantCacheValid(
 	cache: AssistantRenderCache | undefined,

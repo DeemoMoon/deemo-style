@@ -476,39 +476,6 @@ export function hasVisibleText(line: string): boolean {
 }
 
 /**
- * 轻量内容指纹：长度 + 首/中/尾片段，用于缓存键。
- *
- * 只比长度会漏掉“等长改写”（流式重写、回放历史被原地更新）；全量哈希又会
- * 让缓存键本身变成 O(文本长度)。这里按固定窗口取样，兼顾正确性与每帧成本。
- *
- * **它是采样指纹，不是全量哈希**：改写落在三个窗口之外时指纹会相同。这个上限
- * 是显式接受的（流式/回放的改动几乎都在首尾，且中间有窗口），
- * 需要“任何等长改写都必须失效”的地方请用更强的哈希或版本号，而不是靠它。
- */
-export function contentFingerprint(text: string, sample = 8): string {
-	const length = text.length;
-	if (length <= sample * 3) return `${length}:${text}`;
-	const middle = Math.floor(length / 2) - Math.floor(sample / 2);
-	return `${length}:${text.slice(0, sample)}:${text.slice(middle, middle + sample)}:${text.slice(-sample)}`;
-}
-
-/**
- * 尾部加权内容指纹：长度 + 首 `head` 段 + 末 `tail` 段。
- *
- * 用于"必须失效"的缓存键位置（子代理结论、摘要块）：这些视图的内容在流式/追加时
- * 几乎只在**末尾**增长或改写，所以把采样窗口重点放在尾部（默认末 64 字符），比
- * `contentFingerprint` 的中段采样更不容易错过"结论末尾被等长改写"。
- *
- * 仍是**采样**（不是全量哈希）：极端情况下中间被等长改写仍会碰撞。要绝对正确请用
- * 全量哈希/版本号，而不是靠它。
- */
-export function tailFingerprint(text: string, head = 8, tail = 64): string {
-	const length = text.length;
-	if (length <= head + tail) return `${length}:${text}`;
-	return `${length}:${text.slice(0, head)}:${text.slice(-tail)}`;
-}
-
-/**
  * 余弦波：0 → 1 → 0（输入相位 0~1）。
  *
  * 信息条速度档的呼吸和输入框呼吸文案都从同一个基元出发，避免两处各写一遍
@@ -516,12 +483,6 @@ export function tailFingerprint(text: string, head = 8, tail = 64): string {
  */
 export function cosWave(phase: number): number {
 	return 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
-}
-
-/** 呼吸强度：按周期把 elapsed 归一化后走余弦波（0~1）。 */
-export function breathIntensity(elapsedMs: number, periodMs: number): number {
-	const phase = (((elapsedMs % periodMs) + periodMs) % periodMs) / periodMs;
-	return cosWave(phase);
 }
 
 /** “还有 N 行”提示的英文名词（单复数）。 */

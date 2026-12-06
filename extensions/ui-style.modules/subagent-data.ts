@@ -14,7 +14,8 @@ import {
 	liveClockText,
 	formatTokens,
 	ICON_CLOCK,
-	tailFingerprint,
+	textVersion,
+	newContentVersion,
 	cacheHitRateFromTotals,
 	mixRgb,
 	normalizeNewlines,
@@ -178,27 +179,32 @@ export function displayItems(messages: SubagentMessageLike[]): DisplayItem[] {
  * 执行内容文本的缓存（键 = messages 数组引用 + 一份轻量结构快照）。
  *
  * 每帧至少被问 3 次（块的 cacheKey、LiveTailView 的 cacheKey 与 renderLines），
- * 长会话下每次全量拼一个 O(正文) 大字符串太贵。这里改成只存“结构快照”：
- * role / 每个 content part 的 text 引用或 toolCall 名，命中时逐项 `===` 比较——
- * **不复制正文、不做 contentFingerprint 切片、不 join 大字符串**，分配量从
- * O(正文字节) 降到 O(part 数)。
+ * 长会话下每次全量拼一个 O(正文) 大字符串太贵。这里只存“结构快照”：
+ * role / 思考档位 / 每个 content part 的 text 引用或 toolCall 名，命中时流式逐项
+ * `===` 比较（O2：命中路径零分配、不新建 parts 数组）——**不复制正文、不哈希、不 join**。
  *
  * 保留“中间消息被原地等长改写也要失效”的语义（不能只看长度/末条）：结构快照里
  * 存的是每段 text 本身，中间那条改了值就会在逐项比较里暴露（tests 有钉）。
+ * 思考档位（`thinkingLevel`）也纳入快照：底行显示“思考强度”，它变了要让签名失效（R4）。
+ *
+ * `version`：内容每变一次就换一个新号（共享 `newContentVersion()` 自增源）。缓存签名
+ * 用它而不是文本指纹——指纹是采样的，等长改写落在窗口外会撞车；版本号是精确的，
+ * 且不额外哈希正文。
  */
 interface ActivityCacheEntry {
 	parts: readonly (string | number)[];
 	text: string;
+	version: number;
 }
 
 const activityCache = new WeakMap<SubagentMessageLike[], ActivityCacheEntry>();
 
-/** 把 messages 压成一条“轻量结构”数组（只放引用/计数，不复制正文）。 */
+/** 把 messages 压成一条“轻量结构”数组（只放引用/计数/思考档位，不复制正文）。 */
 function activityParts(messages: readonly SubagentMessageLike[]): (string | number)[] {
 	const parts: (string | number)[] = [];
 	for (const message of messages) {
 		const content = message.content ?? [];
-		parts.push(message.role ?? "", content.length);
+		parts.push(message.role ?? "", message.thinkingLevel ?? "", content.length);
 		for (const part of content) {
 			if (part.type === "text") parts.push("t", part.text ?? "");
 			else if (part.type === "toolCall") parts.push("c", part.name ?? "tool");
@@ -207,27 +213,61 @@ function activityParts(messages: readonly SubagentMessageLike[]): (string | numb
 	return parts;
 }
 
-function sameActivityParts(
-	a: readonly (string | number)[],
-	b: readonly (string | number)[],
+/** 流式比对（命中路径零分配）：顺序必须与 activityParts 完全一致。 */
+function activityPartsMatch(
+	stored: readonly (string | number)[],
+	messages: readonly SubagentMessageLike[],
 ): boolean {
-	if (a.length !== b.length) return false;
-	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-	return true;
+	const n = stored.length;
+	let i = 0;
+	for (const message of messages) {
+		if (i >= n || stored[i++] !== (message.role ?? "")) return false;
+		if (i >= n || stored[i++] !== (message.thinkingLevel ?? "")) return false;
+		const content = message.content ?? [];
+		if (i >= n || stored[i++] !== content.length) return false;
+		for (const part of content) {
+			if (part.type === "text") {
+				if (i >= n || stored[i++] !== "t") return false;
+				if (i >= n || stored[i++] !== (part.text ?? "")) return false;
+			} else if (part.type === "toolCall") {
+				if (i >= n || stored[i++] !== "c") return false;
+				if (i >= n || stored[i++] !== (part.name ?? "tool")) return false;
+			}
+		}
+	}
+	return i === n;
 }
 
-/** 执行内容文本：text 与 `→ 工具` 摘要拼成一段（滚动窗口用）。 */
-export function childActivityText(messages: SubagentMessageLike[]): string {
+/** 取（或重建）activity 缓存条目：命中时零分配地返回旧条目，内容变了才重建。 */
+function activityEntry(messages: SubagentMessageLike[]): ActivityCacheEntry {
 	const cached = activityCache.get(messages);
-	const parts = activityParts(messages);
-	if (cached !== undefined && sameActivityParts(cached.parts, parts)) return cached.text;
+	// O2：命中路径用流式比对，不新建 parts 数组。
+	if (cached !== undefined && activityPartsMatch(cached.parts, messages)) return cached;
 	const out: string[] = [];
 	for (const item of displayItems(messages)) {
 		out.push(item.type === "text" ? item.text : `→ ${item.name}`);
 	}
-	const text = out.join("\n");
-	activityCache.set(messages, { parts, text });
-	return text;
+	const entry: ActivityCacheEntry = {
+		parts: activityParts(messages),
+		text: out.join("\n"),
+		version: newContentVersion(),
+	};
+	activityCache.set(messages, entry);
+	return entry;
+}
+
+/** 执行内容文本：text 与 `→ 工具` 摘要拼成一段（滚动窗口用）。 */
+export function childActivityText(messages: SubagentMessageLike[]): string {
+	return activityEntry(messages).text;
+}
+
+/**
+ * 执行内容的**精确版本号**：内容（含中间那条的等长改写、思考档位变化）每变一次就换号。
+ *
+ * 缓存签名用它代替文本指纹——指纹是采样的，等长改写落在窗口外会撞车导致冻屏。
+ */
+export function childActivityVersion(messages: SubagentMessageLike[]): number {
+	return activityEntry(messages).version;
 }
 
 /** 子代理块/块缓存的统一签名参数。 */
@@ -273,14 +313,13 @@ export function childStateSignature(child: SubagentChildLike): string {
  *
  * 以前两处各拼一份 status/usage/activity/frame，改一处忘另一处就会冻屏；
  * 现在字段顺序和指纹口径都只在这里定义。`running` 时带 50ms 帧号，保证耗时
- * 和扫光继续动；内容用 `tailFingerprint`（尾部加权指纹，重点覆盖末尾的流式改写），
- * 常见位置，不保证发现所有等长改写——见 text.ts 的说明）。
+ * 和扫光继续动；内容用**精确版本号**（`childActivityVersion` / `textVersion`），
+ * 任何等长改写都会失效——采样指纹做不到这一点。
  */
 export function childCacheSignature(
 	child: SubagentChildLike,
 	options: ChildCacheSignatureOptions,
 ): string {
-	const activity = childActivityText(child.messages);
 	return [
 		options.width ?? "",
 		options.extra ?? "",
@@ -292,8 +331,8 @@ export function childCacheSignature(
 		options.expanded === undefined ? "" : options.expanded ? 1 : 0,
 		childStateSignature(child),
 		options.running ? Math.floor(Date.now() / 50) : 0,
-		tailFingerprint(activity),
-		options.resultText === undefined ? "" : tailFingerprint(options.resultText),
+		childActivityVersion(child.messages),
+		options.resultText === undefined ? "" : textVersion(options.resultText),
 	].join("\u0000");
 }
 

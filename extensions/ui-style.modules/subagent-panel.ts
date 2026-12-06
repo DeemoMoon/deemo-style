@@ -51,7 +51,6 @@ import {
 	BOLD_ON,
 	CachedView,
 	clockText,
-	tailFingerprint,
 	formatTokens,
 	getTimerState,
 	OK_GREEN,
@@ -59,6 +58,7 @@ import {
 	RESET_FG,
 	resultOutput,
 	sgr,
+	textVersion,
 	touchClock,
 	UI_INDENT,
 	WARN_YELLOW,
@@ -408,7 +408,6 @@ class MultiAgentView extends CachedView {
 				? chainWindowChildren(this.details.results, this.expanded)
 				: windowedChildren(this.details.results, this.expanded);
 		const { hidden, indices } = selection;
-		const blockLines: string[] = [];
 		lines.push(
 			...renderCachedBlocks({
 				state: this.state,
@@ -491,8 +490,9 @@ class SubagentResultView extends CachedView {
 			// 每个子代理用同一个状态签名（cacheRead/cacheWrite/stopReason/错误信息都在内）。
 			// 以前只拼 status:in:out，缓存命中后内层 childCacheSignature 再全也跑不到。
 			this.details.results.map((child) => childStateSignature(child)).join("\u0000"),
-			// 等长改写也要失效：只比长度会让结果视图停在旧结论上。尾部加权，重点看末尾。
-			tailFingerprint(this.resultText),
+			// 等长改写也要失效：只比长度会让结果视图停在旧结论上。
+			// 用精确版本号（textVersion），任何位置的等长改写都会换号。
+			textVersion(this.resultText),
 		].join("\u0000");
 	}
 

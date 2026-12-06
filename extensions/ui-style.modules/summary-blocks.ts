@@ -37,7 +37,7 @@ import {
 	CachedView,
 	compactionLabel,
 	connectorLines,
-	tailFingerprint,
+	textVersion,
 	formatPanelDuration,
 	liveTitle,
 	formatTokens,
@@ -195,8 +195,9 @@ export class SummaryBlockView extends CachedView {
 	}
 
 	protected override cacheKey(): string {
-		// 等长改写也要尽量失效：只比长度会让摘要停在旧内容上。尾部加权（末尾 64 字符）。
-		return `${this.expanded ? 1 : 0}\u0000${this.title}\u0000${tailFingerprint(this.text)}`;
+		// 等长改写也要失效：只比长度会让摘要停在旧内容上。用精确版本号（textVersion），
+		// 任何位置的等长改写都会换号（采样指纹做不到）。
+		return `${this.expanded ? 1 : 0}\u0000${this.title}\u0000${textVersion(this.text)}`;
 	}
 
 	protected renderLines(width: number): string[] {

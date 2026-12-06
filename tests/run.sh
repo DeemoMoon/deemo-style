@@ -79,6 +79,12 @@ mkdir -p "$tmp/node_modules/@earendil-works"
 ln -s "$pkg" "$tmp/node_modules/@earendil-works/pi-coding-agent"
 ln -s "$pkg/node_modules/@earendil-works/pi-tui" "$tmp/node_modules/@earendil-works/pi-tui"
 ln -s "$pkg/node_modules/jiti" "$tmp/node_modules/jiti"
+# tsc 的 typeRoots 只看 node_modules/@types（不会穿过上面那个符号链接进 pi 包），
+# 不把 @types/node 链进来就会报一串 "Cannot find module 'node:fs/promises'" / process。
+if [ -d "$pkg/node_modules/@types/node" ]; then
+	mkdir -p "$tmp/node_modules/@types"
+	ln -s "$pkg/node_modules/@types/node" "$tmp/node_modules/@types/node"
+fi
 cp -r "$root/extensions" "$tmp/extensions"
 cp -r "$root/tests" "$tmp/tests"
 
@@ -87,16 +93,25 @@ node "$root/tests/static-check.mjs"
 
 # 可选类型检查：jiti 只剥类型、static-check 只查 import，字段名写错 / details 形状
 # 变了只能靠行为测试兜。装了 tsc 就在这里跑一次 --noEmit；没装就跳过（不阻塞）。
-# 默认“仅提示”（老代码可能积压类型告警）；设 UI_STYLE_TSC_FATAL=1 让类型错误阻塞。
+#   UI_STYLE_TSC_STRICT=1  额外开 --strict（存量告警可能很多，按需开）
+#   UI_STYLE_TSC_FATAL=1   类型错误直接失败（默认仅提示，不阻塞单测）
 if command -v tsc >/dev/null 2>&1; then
-	echo "---- 可选类型检查（tsc --noEmit）"
-	if ( cd "$tmp" && tsc --noEmit --skipLibCheck \
-		--module esnext --moduleResolution bundler --target esnext \
-		--allowImportingTsExtensions extensions/ui-style.modules/extension.ts ); then
+	tsc_flags=(
+		--noEmit --skipLibCheck
+		--module esnext --moduleResolution bundler --target esnext
+		--allowImportingTsExtensions
+	)
+	if [ "${UI_STYLE_TSC_STRICT:-0}" = "1" ]; then
+		tsc_flags+=(--strict)
+	fi
+	echo "---- 可选类型检查（tsc ${tsc_flags[*]}）"
+	if ( cd "$tmp" && tsc "${tsc_flags[@]}" extensions/ui-style.modules/extension.ts ); then
 		echo "tsc 通过"
 	else
 		echo "tsc 报告了类型问题（设 UI_STYLE_TSC_FATAL=1 可让它阻塞）" >&2
-		[ "${UI_STYLE_TSC_FATAL:-0}" = "1" ] && exit 1
+		if [ "${UI_STYLE_TSC_FATAL:-0}" = "1" ]; then
+			exit 1
+		fi
 	fi
 else
 	echo "---- 可选类型检查：未找到 tsc，跳过（安装 typescript 后自动启用）"

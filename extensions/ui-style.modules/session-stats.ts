@@ -211,7 +211,53 @@ function finalizeStats(stats: SessionStats, tracker: TurnTracker, now: number): 
 	stats.wallMs = tracker.first > 0 && tracker.last >= tracker.first ? tracker.last - tracker.first : 0;
 }
 
-/** 一次性算完（条目数量是会话规模，调用方按"分支锚点变了"缓存结果）。 */
+/** 增量聚合器的通用骨架（O1）：append-only 前缀续算 + 周期性全量重算 + 末条签名校验。 */
+interface IncrementalOptions<S, Out> {
+	init: () => S;
+	step: (state: S, entry: StatEntryLike) => void;
+	/** 从状态派生输出（不得修改 state）。 */
+	derive: (state: S, now: number, createdAt: number | undefined) => Out;
+	/** 末条廉价签名；不传表示不校验末条就地改写。 */
+	lastKey?: (entry: StatEntryLike | undefined) => string | number;
+	fullRecomputeEvery?: number;
+}
+
+function createIncremental<S, Out>(options: IncrementalOptions<S, Out>): (
+	entries: readonly StatEntryLike[],
+	now?: number,
+	createdAt?: number,
+) => Out {
+	const every = options.fullRecomputeEvery ?? 20;
+	const lastKey = options.lastKey ?? (() => "");
+	let computedLength = 0;
+	let lastEntry: StatEntryLike | undefined;
+	let lastEntryKey: string | number = "";
+	let state = options.init();
+	let since = 0;
+	return (entries, now = Date.now(), createdAt) => {
+		since += 1;
+		const forceFull = since >= every;
+		const lastObj = computedLength > 0 ? entries[computedLength - 1] : undefined;
+		const canExtend =
+			!forceFull &&
+			computedLength > 0 &&
+			entries.length >= computedLength &&
+			lastObj === lastEntry &&
+			lastKey(lastObj) === lastEntryKey;
+		if (!canExtend) {
+			state = options.init();
+			computedLength = 0;
+			lastEntryKey = "";
+			since = 0;
+		}
+		for (let i = computedLength; i < entries.length; i++) options.step(state, entries[i]!);
+		computedLength = entries.length;
+		lastEntry = entries.length > 0 ? entries[entries.length - 1] : undefined;
+		lastEntryKey = lastKey(lastEntry);
+		return options.derive(state, now, createdAt);
+	};
+}
+
 /**
  * 有状态的统计器：分支是 append-only 的，所以可以**只累加新增的条目**。
  *
@@ -229,60 +275,27 @@ export function createSessionStatsComputer(): (
 	/** 会话创建时间（毫秒）；给了就填 `sessionAgeMs`。 */
 	createdAt?: number,
 ) => SessionStats {
-	let computedLength = 0;
-	let lastEntry: StatEntryLike | undefined;
-	let base = emptyStats();
-	let tracker: TurnTracker = { first: 0, last: 0, turnStart: 0, turnEnd: 0 };
-	/** 上次已算末条的时间戳：末条被就地改写（如 `/tree` 后改时间）时要能立即发现。 */
-	let lastEntryTime = -1;
-	/** 距上次全量重算调用了几次（防止就地改写历史 entry 后一直按旧值累加）。 */
-	let sinceFullRecompute = 0;
-	/** 全量重算间隔（调用次数）。 */
-	const FULL_RECOMPUTE_EVERY = 20;
-
-	return (
-		entries: readonly StatEntryLike[],
-		now: number = Date.now(),
-		createdAt?: number,
-	): SessionStats => {
-		sinceFullRecompute += 1;
-		// 前缀续算只校验"最后一个已算条目还是同一个对象"，挡不住"历史条目被就地改写"
-		// （compaction/会话编辑会改 timestamp）。周期性全量重算兜底，成本摊薄后无感。
-		// 另外额外校验**末条时间戳**：末条被就地改写（信息面板按 r 改最后一条时间戳）
-		// 要立即生效，不能等到第 20 次。
-		const forceFull = sinceFullRecompute >= FULL_RECOMPUTE_EVERY;
-		const lastObj = computedLength > 0 ? entries[computedLength - 1] : undefined;
-		const canExtend =
-			!forceFull &&
-			computedLength > 0 &&
-			entries.length >= computedLength &&
-			lastObj === lastEntry &&
-			entryTime(lastObj!) === lastEntryTime;
-		if (!canExtend) {
-			base = emptyStats();
-			tracker = { first: 0, last: 0, turnStart: 0, turnEnd: 0 };
-			computedLength = 0;
-			lastEntryTime = -1;
-			sinceFullRecompute = 0;
-		}
-		for (let i = computedLength; i < entries.length; i++) {
-			const entry = entries[i]!;
-			addEntryStats(base, entry);
-			trackEntryTime(base, tracker, entry);
-		}
-		computedLength = entries.length;
-		lastEntry = entries.length > 0 ? entries[entries.length - 1] : undefined;
-		lastEntryTime = lastEntry !== undefined ? entryTime(lastEntry) : -1;
-
-		// finalize 会改 stats（补最后一轮 + 派生值），所以作用在副本上，
-		// 缓存里的 base 只保留"已完成条目"的累积。
-		const stats: SessionStats = { ...base };
-		finalizeStats(stats, tracker, now);
-		const valid = createdAt !== undefined && Number.isFinite(createdAt) && createdAt > 0;
-		stats.createdAt = valid ? createdAt : 0;
-		stats.sessionAgeMs = valid ? Math.max(0, now - createdAt) : 0;
-		return stats;
-	};
+	return createIncremental<{ base: SessionStats; tracker: TurnTracker }, SessionStats>({
+		init: () => ({
+			base: emptyStats(),
+			tracker: { first: 0, last: 0, turnStart: 0, turnEnd: 0 },
+		}),
+		step: (state, entry) => {
+			addEntryStats(state.base, entry);
+			trackEntryTime(state.base, state.tracker, entry);
+		},
+		// 末条被就地改写（如 /tree 后改时间戳）要立即生效：校验末条时间戳。
+		lastKey: (entry) => (entry !== undefined ? entryTime(entry) : -1),
+		derive: (state, now, createdAt) => {
+			// finalize 会改 stats（补最后一轮 + 派生值），作用在副本上，缓存里的 base 不变。
+			const stats: SessionStats = { ...state.base };
+			finalizeStats(stats, state.tracker, now);
+			const valid = createdAt !== undefined && Number.isFinite(createdAt) && createdAt > 0;
+			stats.createdAt = valid ? createdAt : 0;
+			stats.sessionAgeMs = valid ? Math.max(0, now - createdAt) : 0;
+			return stats;
+		},
+	});
 }
 
 /**
@@ -304,6 +317,7 @@ export function sessionCreatedAt(
 	}
 }
 
+/** 一次性全量计算（不做增量）：供测试/回放与"与全量结果比对"用。 */
 export function computeSessionStats(
 	entries: readonly StatEntryLike[],
 	now: number = Date.now(),
@@ -371,40 +385,38 @@ function sortUsageByKind(byKind: Map<string, UsageKindStat>): UsageKindStat[] {
 	);
 }
 
+/** 单条 `type:"usage"` 的廉价签名（只看 kind + usage 数值，O(1)）。 */
+function usageEntryKey(entry: StatEntryLike | undefined): string {
+	const usage = entry?.usage;
+	if (usage === undefined) return "";
+	return [
+		entry.kind ?? "",
+		usage.cost?.total ?? 0,
+		usage.input ?? 0,
+		usage.output ?? 0,
+		usage.cacheRead ?? 0,
+		usage.cacheWrite ?? 0,
+	].join("|");
+}
+
 /**
  * 有状态的 usage-by-kind 汇总器：分支 append-only，新分支只要是同一前缀
  * （`entries[已累加长度-1]` 还是同一个对象引用）就只处理尾巴，与
  * `createSessionStatsComputer()` 同构。信息面板每次刷新、每帧不再重扫全分支。
+ *
+ * 额外校验**末条 usage 数值**（`usageEntryKey`）：末条被就地改写（成本 / kind 变了）
+ * 要立即生效，不能等到第 20 次全量重算。
  *
  * 每次返回都是新数组（元素是新对象）：调用方可随意读，不污染缓存。
  */
 export function createUsageByKindComputer(): (
 	entries: readonly StatEntryLike[],
 ) => UsageKindStat[] {
-	let computedLength = 0;
-	let lastEntry: StatEntryLike | undefined;
-	let byKind = new Map<string, UsageKindStat>();
-	let sinceFullRecompute = 0;
-	const FULL_RECOMPUTE_EVERY = 20;
-
-	return (entries: readonly StatEntryLike[]): UsageKindStat[] => {
-		sinceFullRecompute += 1;
-		const forceFull = sinceFullRecompute >= FULL_RECOMPUTE_EVERY;
-		const canExtend =
-			!forceFull &&
-			computedLength > 0 &&
-			entries.length >= computedLength &&
-			entries[computedLength - 1] === lastEntry;
-		if (!canExtend) {
-			byKind = new Map();
-			computedLength = 0;
-			sinceFullRecompute = 0;
-		}
-		for (let i = computedLength; i < entries.length; i++) {
-			accumulateUsageByKind(byKind, entries[i]!);
-		}
-		computedLength = entries.length;
-		lastEntry = entries.length > 0 ? entries[entries.length - 1] : undefined;
-		return sortUsageByKind(byKind).map((record) => ({ ...record }));
-	};
+	return createIncremental<Map<string, UsageKindStat>, UsageKindStat[]>({
+		init: () => new Map<string, UsageKindStat>(),
+		step: (state, entry) => accumulateUsageByKind(state, entry),
+		// 末条 usage 数值被就地改写（成本 / kind 变了）要立即生效，不能等 20 次全量重算。
+		lastKey: (entry) => usageEntryKey(entry),
+		derive: (state) => sortUsageByKind(state).map((record) => ({ ...record })),
+	});
 }

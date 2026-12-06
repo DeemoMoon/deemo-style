@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 183 个用例（约 3 秒）
+bash tests/run.sh                    # 静态检查 + 192 个用例（约 3 秒）
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -190,15 +190,17 @@ git tag v1.2.0 && git push origin v1.2.0
 ```
 extensions/ui-style.ts                入口（21 行）
 extensions/ui-style.modules/
-  core.ts           共享层 shim：export * theme / text / tail / path-text
+  core.ts           共享层 shim：export * theme / text / content-version / tail / path-text
   theme.ts          FEATURES 开关 / 对齐 / 配色 / 图标 / 连接符 / 标题扫光
   text.ts           格式化 / ANSI 清洗 / 折叠预览 / 上下文缓存 / 动画节拍 / 行拼装
+  content-version.ts 内容版本号（缓存键用，有界 LRU + 内容哈希）
   tail.ts           CachedView / LiveTailView / IndentedPreviewView
   path-text.ts      路径显示（home 缩写、从左侧截断）
   levels.ts         思考档位（顺序 / 模型能力过滤）
   context-bar.ts    上下文色条 + 档位阈值
   context-breakdown.ts 上下文构成拆分（面板用：按来源估算 token）
   session-stats.ts  会话统计口径（token / 费用 / 缓存 / 用时）
+  skill-status.ts  技能加载三态（纯逻辑 + 着色）
   panels.ts         工具面板
   edit-preview.ts   edit 工具的执行中 diff 预览（与 pi edit 语义对齐）
   assistant.ts      助手消息（原型补丁）
@@ -214,7 +216,8 @@ extensions/ui-style.modules/
   infobar.ts        输入框上方信息条
   statusline.ts     输入框下方状态栏
   startup.ts        启动页
-  info-panel.ts     会话信息面板（alt+i）
+  info-panel.ts     会话信息面板（alt+i，组件与交互）
+  info-panel-view.ts 信息面板的数据与纯渲染层（采集 / 纯函数 / 增量统计器）
   reading.ts        长回复结束后跳回开头
   lifecycle.ts      原型补丁的 session 生命周期
   extension.ts      默认导出：按 FEATURES 注册一切
@@ -223,7 +226,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         183 个单测 + 行为测试 + static-check.mjs + run.sh
+tests/                         192 个单测 + 行为测试 + static-check.mjs + run.sh
 scripts/
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载
   sync-to-live.sh              仓库 → ~/.pi/agent/extensions/（默认 dry-run）

@@ -4600,3 +4600,80 @@ test("启动资源：目录形式的扩展名不带尾巴斜杠（subagent/index
 		`扩展名应只是 basename，不带 /：${scanned.extensions.join(", ")}`,
 	);
 });
+
+test("A2 回归：并行运行中的 pending 子代理块不能被块缓存冻住（签名与渲染的 running 同源）", async () => {
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
+	let resolver;
+	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
+	const panel = resolver("subagent", () => undefined);
+
+	const details = subagentDetails("parallel", [
+		subagentChild({ agent: "done", status: "completed" }),
+		subagentChild({ agent: "waiter", status: "pending" }),
+	]);
+	const result = { content: [{ type: "text", text: "" }], details };
+	// 关键：两次渲染共用同一个 state（blockCache / clocks 都在里面），
+	// 否则测不到"缓存永久命中"这条路径。
+	const ctx = panelContext({ isPartial: true, state: { startedAt: Date.now() - 5000 } });
+
+	const realNow = Date.now;
+	let base = 1_000_000;
+	Date.now = () => base;
+	try {
+		const first = panel.renderResult(result, { expanded: false, isPartial: true }, theme, ctx).render(100);
+		// 推进超过一帧（签名里的帧号粒度是 50ms）。
+		base += 400;
+		const second = panel.renderResult(result, { expanded: false, isPartial: true }, theme, ctx).render(100);
+
+		const pendingLine = (lines) => lines.map(strip).find((line) => line.includes("waiter")) ?? "";
+		assert.ok(pendingLine(first).includes("waiter"), `第一次渲染应包含 pending 块标题：${first.join("\n")}`);
+		assert.notEqual(
+			pendingLine(first),
+			pendingLine(second),
+			"pending 块的标题（扫光 / 耗时）必须随帧推进；冻住说明块缓存签名的 running 口径又和渲染分家了",
+		);
+	} finally {
+		Date.now = realNow;
+	}
+});
+
+test("A1 回归：Loader 补丁重复打（/reload）也只包一层，unpatch 回到 pi 原方法", async () => {
+	const { patchSummaryStatusIndicators, unpatchSummaryStatusIndicators } = await import(
+		"../extensions/ui-style.modules/editor.ts"
+	);
+	const { prototypeOriginal } = await import("../extensions/ui-style.modules/core.ts");
+	const { Loader } = await import("@earendil-works/pi-tui");
+
+	const pristine = Loader.prototype.updateDisplay;
+	try {
+		// 模拟三次模块实例先后打补丁（factory 期 + 每次 session_start）。
+		for (let i = 0; i < 3; i++) patchSummaryStatusIndicators();
+		assert.equal(
+			prototypeOriginal(Loader.prototype, "ui-style:loader-status", "updateDisplay"),
+			pristine,
+			"original 槽位里必须是 pi 的原方法，不是上一个补丁",
+		);
+
+		const loader = new Loader(undefined, (t) => t, (t) => t);
+		loader.kind = "compaction";
+		// 探针：每一层补丁都会读一次 `__uiStylePatched`。单层 → 只读 1 次；
+		// 逐层叠加（直读 proto.updateDisplay 的旧写法）→ 每多一层多读一次。
+		let reads = 0;
+		Object.defineProperty(loader, "__uiStylePatched", {
+			configurable: true,
+			get() {
+				reads += 1;
+				return reads > 1;
+			},
+			set() {},
+		});
+		loader.updateDisplay();
+		const text = strip(loader.render(72).join("\n"));
+		loader.stop();
+		assert.equal(reads, 1, `补丁只能包一层，实际读了 ${reads} 次 __uiStylePatched`);
+		assert.match(text, /压缩上下文中/, `补丁仍应生效：${text}`);
+	} finally {
+		unpatchSummaryStatusIndicators();
+	}
+	assert.equal(Loader.prototype.updateDisplay, pristine, "unpatch 后必须回到 pi 的原方法");
+});

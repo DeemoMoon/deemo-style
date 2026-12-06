@@ -2,6 +2,54 @@
 
 ## [未发布]
 
+### 外部评审第五轮：R1–R4 + O1–O4（内容版本号/去重/性能）
+
+- **R1–R3（`textVersion` 重建）**：新建 `content-version.ts`，把 `textVersion()` 从 `text.ts` 抽出并重写：
+  - 键改为 **`长度:内容哈希`（FNV-1a + djb2 混成 ~64 位）**，**不存全文**——内存不再随文本长度涨（R3）；
+  - 查询 O(1)、**不依赖“字符串对象跨帧是同一个”**（R2；计算 hash 是 O(n)，但只有摘要/结论这类非高频位点在用，活的高频路径走 `childActivityVersion`）；
+  - **LRU 逐条淘汰**（命中挪队尾、超容量删最旧一条），而不是“超限整表清空”——消掉“同文本在压力下每帧换号 → cacheKey 永不命中 → 每帧重渲染”的悬崖（R1）。
+  - `core.ts` 加 `export * from "./content-version.ts"`；`newContentVersion()` 作为 textVersion 与 activity 版本的共用自增源。
+- **R4**：`childActivityVersion` 的结构快照纳入 `thinkingLevel`（底行显示“思考强度”，变了要让签名失效）；正文渲染不受影响（`displayItems` 仍只取 text/toolCall）。
+- **O1（去重）**：`session-stats.ts` 抽出通用 `createIncremental()`（append-only 前缀续算 + 周期性全量重算 + 末条签名），`createSessionStatsComputer` / `createUsageByKindComputer` 都改成薄包装，消除两份几乎相同的增量骨架。
+- **O2（性能）**：`activityEntry` 命中路径改为**流式比对 `cached.parts`（零分配）**，不再每次新建 `activityParts` 数组。
+- **O3（架构）**：内容版本号从“纯工具” `text.ts` 移到独立 `content-version.ts`；textVersion 与 activity 版本统一用 `newContentVersion()` 自增。
+- **O4（文档）**：`text.ts` / `content-version.ts` / modules README / 根 README 同步说明新分层与“对象身份/哈希成本”取舍。
+- 测试：190 → 192（新增 R4 思考档位换号、textVersion LRU 不抖动/大量文本不崩）；全绿 + 静态检查通过。
+
+### 外部评审第四轮：N1–N8 修复 + 补回归测试
+
+- **N3（缓存键不再用采样指纹）** 删掉 `contentFingerprint` / `tailFingerprint`，换成精确的
+  `textVersion()`（同一文本恒为同号、任何位置的**等长改写**必换号，双闸门防增长）；
+  子代理 activity 另走 `childActivityVersion()`（复用 activity 缓存里的版本号，连哈希都不用算）。
+  受影响的三处“必须失效”位：`childCacheSignature`（activity + resultText）、
+  `SubagentResultView.cacheKey`、`SummaryBlockView.cacheKey`。
+  旧实现的采样指纹在 >72 字符的文本上会漏掉中段等长改写（实测 300 字符只改中间 16 字符时
+  `tailFingerprint` 相同），而 B1 刚把 `childActivityText` 改成逐项精确比较——签名层不该再把它
+  的精确性丢掉。
+- **N2（补回归测试，183 → 190）**
+  - `A1 回归`：`patchSummaryStatusIndicators()` 连打 3 次也只包一层（用 `__uiStylePatched`
+    读取次数当探针：单层读 1 次，逐层叠加每层多读一次），`unpatch` 后回到 pi 原方法。
+    回退 `editor.ts` 的 `prototypeOriginal` 后该用例会变红（已验证）。
+  - `A2 回归`：并行运行中的 **pending** 子代理块不能被 `state.blockCache` 冻住（两次渲染共用
+    同一个 state、推进一帧，pending 块标题必须变化）。回退 `runningOf` 后该用例会变红（已验证）。
+  - `childCacheSignature` 中段等长改写必须失效（N3 回归，回退指纹实现后会变红，已验证）。
+  - `textVersion` / `takeTail`（字符/字节 × line/sgr/代理对）/ `countTextLines` /
+    `childActivityVersion` / `createUsageByKindComputer`（末条就地改写立即生效）直接单测。
+- **N5** `createUsageByKindComputer()` 补上“末条 usage 数值”校验（`usageEntryKey`，O(1)）：
+  末条成本 / kind 被就地改写立即生效，不再等 20 次全量重算（与 stats 增量器同口径）。
+- **N1** `tests/run.sh` 的可选 `tsc` 步骤：把 `@types/node` 一起链进临时 `node_modules`
+  （TS 的 typeRoots 不会穿过 pi 包的符号链接，缺了会报一串 `Cannot find module 'node:fs/promises'`）；
+  `--strict` 改为 `UI_STYLE_TSC_STRICT=1` 可选；`UI_STYLE_TSC_FATAL=1` 用显式 `if` 阻塞。
+- **N4** 统一“`/reload` 会不会重建组件”的说法：pi 1.8.0 在 `/reload`、`/new`、`/resume`、`/fork`
+  都会 `rebuildChatFromMessages()` 重建全部消息组件。`assistant.ts` 里“pi 不会重建已有的消息组件”
+  是过期注释，已改成“这些路径会重建，但 `pi -e` 热加载 / 局部重建不保证换实例”，
+  缓存 schema 自检保留（便宜的保险）。
+- **N6** 删掉 `subagent-panel.ts` 里 `MultiAgentView.renderLines` 的死变量 `blockLines`。
+- **N7** 根 README「目录结构」补上 `skill-status.ts` 与 `info-panel-view.ts`。
+- **N8** 删掉死导出 `breathIntensity`（`speedFrame` 移除后已无调用者）。
+- **C6** `panels.ts` 的 `EditCallView` 改名 `HeaderBodyView`（write / edit / web 三个面板共用）。
+- modules README：`text.ts` / `session-stats.ts` 两行补上新原语与两个增量器的校验口径。
+
 ### 外部评审第三轮：A1–E 全项核对修复
 
 - **A1** `editor.ts`：Loader 补丁由直读 `proto.updateDisplay` 改为 `prototypeOriginal()`。
