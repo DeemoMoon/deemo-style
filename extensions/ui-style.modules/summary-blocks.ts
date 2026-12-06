@@ -558,7 +558,7 @@ export function setupCompactionIndicator(pi: ExtensionAPI): void {
 				try {
 					const projection = ctx.sessionManager?.buildSessionProjection();
 					if (projection !== undefined) {
-						tokensAfter = projection.messages.reduce(
+						tokensAfter = projection.messages.reduce<number>(
 							(sum, message) => sum + estimateTokens(message as never),
 							0,
 						);

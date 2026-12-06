@@ -202,6 +202,8 @@ interface RuntimePrototype {
 	__piAssistantStyleVersion?: number;
 	/** 最近一次 updateContent 看到的 pi-ai 消息时间戳（number，毫秒）。 */
 	__piAssistantStyleTimestamp?: number;
+	/** pi 组件自身的时间戳（运行时字段，用于跳回行数定位）。 */
+	timestamp?: number | string;
 	/** 变换结果缓存：pi 的 ScrollView 每帧全量重渲染，没缓存时逐行正则会反复执行。 */
 	__piAssistantStyleCache?: AssistantRenderCache;
 	[key: `ui-style:${string}`]: unknown;

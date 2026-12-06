@@ -319,8 +319,8 @@ export class ChildResultOverlay implements Component {
 		const page = Math.max(1, this.viewport() - 1);
 		if (matchesKey(data, "up") || data === "k") this.top = Math.max(0, this.top - 1);
 		else if (matchesKey(data, "down") || data === "j") this.top += 1;
-		else if (matchesKey(data, "pageup")) this.top = Math.max(0, this.top - page);
-		else if (matchesKey(data, "pagedown")) this.top += page;
+		else if (matchesKey(data, "pageup" as never)) this.top = Math.max(0, this.top - page);
+		else if (matchesKey(data, "pagedown" as never)) this.top += page;
 		else if (data === "g") this.top = 0;
 		else if (data === "G") this.top = Number.MAX_SAFE_INTEGER;
 	}
@@ -419,7 +419,7 @@ export async function showChildResultOverlay(
 	let overlay: ChildResultOverlay | undefined;
 	try {
 		await ui.custom(
-		(tui: TUI, theme: Theme, _keybindings: unknown, done: () => void) => {
+		(tui: TUI, theme: Theme, _keybindings: unknown, done: (result?: unknown) => void) => {
 			const terminal = (tui as unknown as { terminal?: { columns?: number; rows?: number } })
 				.terminal;
 			const cols = terminal?.columns ?? 80;

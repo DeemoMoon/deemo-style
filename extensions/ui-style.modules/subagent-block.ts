@@ -226,6 +226,8 @@ export class AgentBlockView extends CachedView {
 		index: number;
 		/** 只有单个模式需要外部结论（多块各自从 messages 取），不传就不显示结论。 */
 		resultText?: string;
+		/** 尾窗行数（并行块压到 2 行）；进缓存 key，变了要失效。 */
+		tailLines?: number;
 	}) {
 		super();
 		this.child = options.child;

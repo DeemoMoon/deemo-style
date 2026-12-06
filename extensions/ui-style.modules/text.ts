@@ -416,7 +416,8 @@ export function shouldHideEarlyMs(clock: BlockClock, ms: number): boolean {
  * "0ms" 再跳到真实值。子代理块与 `!` 命令框都走这一份，别各写一套。
  * 结束后照常显示（3ms 这种本机工具的真实耗时有意义）。
  */
-export function liveClockText(clock: BlockClock, now = Date.now()): string | undefined {
+export function liveClockText(clock: BlockClock | undefined, now = Date.now()): string | undefined {
+	if (clock === undefined) return undefined;
 	const ms = clockElapsedMs(clock, now);
 	if (ms === undefined) return undefined;
 	if (shouldHideEarlyMs(clock, ms)) return undefined;
@@ -924,7 +925,7 @@ export type KeyHintFn = (binding: string, description: string) => string;
 
 /** 优先用调用方给的 keyHint（来自渲染上下文），否则退回包里的实现。 */
 function resolveKeyHint(hint: KeyHintFn | undefined): KeyHintFn {
-	return hint ?? keyHint;
+	return hint ?? (keyHint as unknown as KeyHintFn);
 }
 
 export function formatIndentedPreview(

@@ -427,8 +427,8 @@ class SessionInfoPanel implements Component {
 		const isNav =
 			matchesKey(data, "up") ||
 			matchesKey(data, "down") ||
-			matchesKey(data, "pageup") ||
-			matchesKey(data, "pagedown") ||
+			matchesKey(data, "pageup" as never) ||
+			matchesKey(data, "pagedown" as never) ||
 			matchesKey(data, "return") ||
 			matchesKey(data, "escape") ||
 			data === "\x03";
@@ -838,7 +838,7 @@ class SessionInfoPanel implements Component {
 			this.requestRender();
 			return;
 		}
-		const current = levels.indexOf(this.view.thought);
+		const current = levels.indexOf(this.view.thought as (typeof levels)[number]);
 		const next = levels[(Math.max(0, current) + direction + levels.length) % levels.length]!;
 		await this.withBusy(() => {
 			this.pi.setThinkingLevel(next as Parameters<ExtensionAPI["setThinkingLevel"]>[0]);

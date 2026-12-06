@@ -260,7 +260,8 @@ export function chromeLine(content: string): string {
 //   - unpatchPrototypeSlots 只恢复"当前槽位上仍是我们的函数"的那些，且任何
 //     return 路径都会把 originals/patched 标志清干净，/reload 不会残留旧闭包。
 
-type ProtoRecord = Record<PropertyKey, unknown>;
+// 原型对象是普通 interface，没有全量索引签名；用 object 约束（内部再 cast 成 Record 访问）。
+type ProtoRecord = object;
 
 const slotKey = (prefix: string, name: string): string => `${prefix}:${name}`;
 const originalKey = (prefix: string, name: string): string => `${prefix}:original:${name}`;
@@ -271,7 +272,7 @@ export function patchPrototypeSlots<P extends ProtoRecord>(
 	prefix: string,
 	impls: Partial<Record<keyof P, (...args: never[]) => unknown>>,
 ): void {
-	const record = proto as Record<string, unknown>;
+	const record = proto as unknown as Record<string, unknown>;
 	const allOwned = Object.keys(impls).every(
 		(name) => record[slotKey(prefix, name)] === true &&
 			record[name] === record[patchedKey(prefix, name)],
@@ -281,7 +282,7 @@ export function patchPrototypeSlots<P extends ProtoRecord>(
 	const sameImpls = Object.entries(impls).every(([name, impl]) => record[name] === impl);
 	if (allOwned && sameImpls) return;
 	// 先完全恢复（不重打的话新旧闭包会混在同一原型上，互相吃掉对方的状态）
-	unpatchPrototypeSlots(proto, prefix, Object.keys(impls));
+	unpatchPrototypeSlots(proto, prefix, Object.keys(impls) as (keyof P & string)[]);
 	for (const [name, impl] of Object.entries(impls)) {
 		record[originalKey(prefix, name)] = proto[name as keyof P];
 		record[name] = impl;
@@ -296,7 +297,7 @@ export function unpatchPrototypeSlots<P extends ProtoRecord>(
 	prefix: string,
 	names: readonly (keyof P & string)[],
 ): boolean {
-	const record = proto as Record<string, unknown>;
+	const record = proto as unknown as Record<string, unknown>;
 	let restored = false;
 	for (const name of names) {
 		const patched = record[patchedKey(prefix, name)];
@@ -323,7 +324,7 @@ export function prototypeOriginal<P extends ProtoRecord, K extends keyof P & str
 	prefix: string,
 	name: K,
 ): P[K] {
-	const record = proto as Record<string, unknown>;
+	const record = proto as unknown as Record<string, unknown>;
 	const original = record[originalKey(prefix, name)];
 	return (original !== undefined ? original : proto[name]) as P[K];
 }

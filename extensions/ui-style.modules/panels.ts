@@ -962,7 +962,7 @@ function webToolPanel(
 		renderShell: "self" as const,
 
 		renderCall(args: unknown, theme: Theme, context: ToolRenderContextLike) {
-			const { state, getDuration } = usePanelClock(context);
+			const { state, getDuration } = usePanelClock<PanelState>(context);
 			const raw = (args as Record<string, unknown> | undefined)?.[config.argField];
 			const arg = typeof raw === "string" ? raw.trim() : "";
 			// 已经有参数了就别再打“执行中...”：标题在扫光、时钟在走，下面还有内容。

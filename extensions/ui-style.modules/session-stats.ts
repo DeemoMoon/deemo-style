@@ -388,7 +388,7 @@ function sortUsageByKind(byKind: Map<string, UsageKindStat>): UsageKindStat[] {
 /** 单条 `type:"usage"` 的廉价签名（只看 kind + usage 数值，O(1)）。 */
 function usageEntryKey(entry: StatEntryLike | undefined): string {
 	const usage = entry?.usage;
-	if (usage === undefined) return "";
+	if (entry === undefined || usage === undefined) return "";
 	return [
 		entry.kind ?? "",
 		usage.cost?.total ?? 0,
