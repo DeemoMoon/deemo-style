@@ -194,8 +194,10 @@ export async function computeEditPreview(
 	input: PreviewInput,
 	cwd: string,
 ): Promise<{ diff?: string } | { error: string }> {
-	const absolutePath = resolvePreviewPath(input.path, cwd);
 	try {
+		// 注意：resolvePreviewPath 也必须放进 try——它对畸形 file:// 调用 fileURLToPath()
+		// 会抛异常，在外面会让整个 async 函数 reject（调用方是 void ...then，无 catch → 崩进程）。
+		const absolutePath = resolvePreviewPath(input.path, cwd);
 		const info = await statAsync(absolutePath);
 		// FIFO/设备文件 size 为 0，readFileAsync 会一直等数据、永久阻塞，直接放弃。
 		if (!info.isFile()) return {};

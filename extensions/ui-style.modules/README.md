@@ -9,10 +9,10 @@
 | 文件 | 内容 |
 |---|---|
 | `core.ts` | **共享层入口（shim）**：只做 `export *`，把下面三层重新聚合成原来的出口，其它模块的 import 路径不用改 |
-| `theme.ts` | `FEATURES` 开关、对齐系统与配色/图标常量、`⎿` 连接符、标题扫光（纯函数） |
-| `text.ts` | 耗时/用量格式化、ANSI 清洗、折叠预览算法、上下文占用缓存、统一动画节拍；`blockTitle()`（块标题统一）/ `takeTail()`（安全取尾）/ `countTextLines()` |
+| `theme.ts` | `FEATURES` 开关、对齐系统与配色/图标常量、`⎿` 连接符、标题扫光（纯函数）；`contentWidthOf()`（块正文宽度唯一出处） |
+| `text.ts` | 耗时/用量格式化、ANSI 清洗、折叠预览算法、上下文占用缓存、统一动画节拍；`blockTitle()`（块标题统一）/ `takeTail()`（安全取尾）/ `countTextLines()` / `lruGet()`/`lruSet()`（有界 LRU，替代“满则全清”） |
 | `content-version.ts` | 内容版本号（缓存键用）：`textVersion()` 用 (长度 + 64 位内容哈希) 做键的**有界 LRU**，任意位置等长改写都换号、不依赖字符串对象身份、不存全文；`newContentVersion()` 与子代理 activity 版本共用自增源 |
-| `tail.ts` | `CachedView`（按宽度缓存 + 统一截宽）、`LiveTailView`（运行中的 tail -f 窗口）、`IndentedPreviewView` |
+| `tail.ts` | `CachedView`（按宽度缓存 + 统一截宽）、`WidthKeyCache`（宽度+签名→行 的通用缓存）、`LiveTailView`（运行中的 tail -f 窗口）、`IndentedPreviewView` |
 | `path-text.ts` | 路径显示（`shortenPathLine` 等）：目录太长时从左侧砍、保住末尾项目名；原本就单独成模块 |
 | `panels.ts` | 工具面板（bash / codemode / read / write / edit / grep / find / ls / powershell）；收起态统一 3 行尾窗，展开态 ls 用圆角框 |
 | `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 结论折叠 / 过程摘要），可单测 |

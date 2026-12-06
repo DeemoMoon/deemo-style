@@ -2377,7 +2377,7 @@ test("subagent 面板：状态/用量/结论等纯函数", async () => {
 		childFirstTextOutput,
 		conclusionHead,
 		processSummary,
-	} = await import("../extensions/ui-style.modules/subagent-panel.ts");
+	} = await import("../extensions/ui-style.modules/subagent-data.ts");
 
 	// 状态标记：running / ok / fail 三种 kind
 	assert.equal(statusMark([subagentChild({ status: "running" })], true).kind, "running");
@@ -2865,8 +2865,9 @@ test("subagent 面板：运行中的高光覆盖到状态标记 󰈑", async () 
 });
 
 test("subagent 面板：任务描述用「」包裹并着黄色", async () => {
-	const { registerSubagentPanel, TASK_TEXT_RGB, TASK_WRAP_OPEN, TASK_WRAP_CLOSE } = await import(
-		"../extensions/ui-style.modules/subagent-panel.ts"
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
+	const { TASK_TEXT_RGB, TASK_WRAP_OPEN, TASK_WRAP_CLOSE } = await import(
+		"../extensions/ui-style.modules/subagent-data.ts"
 	);
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
@@ -2926,8 +2927,9 @@ test("subagent 面板：任务描述用「」包裹并着黄色", async () => {
 });
 
 test("subagent 面板：任意终端宽度下任务描述都不会被兜底截断（一个字都不丢）", async () => {
-	const { registerSubagentPanel, TASK_WRAP_OPEN, TASK_WRAP_CLOSE } = await import(
-		"../extensions/ui-style.modules/subagent-panel.ts"
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
+	const { TASK_WRAP_OPEN, TASK_WRAP_CLOSE } = await import(
+		"../extensions/ui-style.modules/subagent-data.ts"
 	);
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
@@ -3354,8 +3356,9 @@ test("subagent 面板：任务区不显示空行（压掉段落分隔，块不�
 	assert.ok(joined.includes("用2行给结论"), "末段应在");
 });
 
-test("subagent 面板：并行同名 agent 的计时/尾窗不互相覆盖（按数组下标区分）", async () => {
-	const { registerSubagentPanel, AgentBlockView } = await import("../extensions/ui-style.modules/subagent-panel.ts");
+test("subagent 面板：并行同名 agent 的计时不互相覆盖（按数组下标区分）", async () => {
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
+	const { AgentBlockView } = await import("../extensions/ui-style.modules/subagent-block.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -3372,9 +3375,8 @@ test("subagent 面板：并行同名 agent 的计时/尾窗不互相覆盖（按
 	const l0 = block0.render(100).map(strip);
 	const l1 = block1.render(100).map(strip);
 
-	// 两份计时记录必须是独立的
+	// 两份计时记录必须是独立的（尾窗快照机制已移除，不再断言 windows）
 	assert.notEqual(state.clocks?.get("child:0"), state.clocks?.get("child:1"), "同名块应有各自的 BlockClock");
-	assert.notEqual(state.windows?.get("child:0"), state.windows?.get("child:1"), "同名块应有各自的尾窗快照");
 	// 内容不串：block1 不能显示 block0 的结论
 	assert.ok(l1.join("\n").includes("B 正在跑"), `运行中的块应显示自己的内容：\n${l1.join("\n")}`);
 	assert.ok(!l1.join("\n").includes("A 的结论"), `运行中的块不该显示另一个同名 agent 的结论：\n${l1.join("\n")}`);

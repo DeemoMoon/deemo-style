@@ -11,6 +11,7 @@
  */
 
 import {
+	ACCENT_BLUE,
 	liveClockText,
 	formatTokens,
 	ICON_CLOCK,
@@ -50,7 +51,7 @@ export const ICON_STATUS_RUNNING = "\uDB80\uDE11";
 /** 每个子代理块的滚动窗口行数。 */
 export const SUBAGENT_TAIL_LINES = 4;
 /** 子代理标题色（与 bash / 技能横幅同族蓝）。 */
-export const ACCENT_SUBAGENT: Rgb = [95, 135, 215];
+export const ACCENT_SUBAGENT: Rgb = ACCENT_BLUE;
 
 /** 完成态**结论**保留的行数（看头部）：超出用「还有 N 行」提示，Ctrl+O 展开。 */
 export const RESULT_CONCLUSION_LINES = 4;
@@ -118,8 +119,6 @@ export interface SubagentPanelState extends BlockClock {
 	 */
 	mark?: StatusMark;
 	clocks?: Map<string, BlockClock>;
-	/** 尾窗快照的存储形状由视图层填充（这里只声明键与容器的关系）。 */
-	windows?: Map<string, unknown>;
 	/** 块渲染结果缓存（面板层填充：签名 → 渲染好的行，避免每帧重渲全部块）。 */
 	blockCache?: Map<string, { signature: string; lines: string[] }>;
 }
@@ -284,6 +283,8 @@ export interface ChildCacheSignatureOptions {
 	tailLines?: number;
 	/** 完成态的结论文本（单个模式 / 结果视图）。 */
 	resultText?: string;
+	/** 预计算的 resultText 版本号（给了就不再每次 textVersion 哈希，P1）。 */
+	resultVersion?: number;
 }
 
 /**
@@ -332,7 +333,9 @@ export function childCacheSignature(
 		childStateSignature(child),
 		options.running ? Math.floor(Date.now() / 50) : 0,
 		childActivityVersion(child.messages),
-		options.resultText === undefined ? "" : textVersion(options.resultText),
+		options.resultText === undefined
+			? ""
+			: (options.resultVersion ?? textVersion(options.resultText)),
 	].join("\u0000");
 }
 

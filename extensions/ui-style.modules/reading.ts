@@ -13,6 +13,11 @@
  *
  * 只在 fullscreen 模式有效（regular 模式没有 scroll view，自动跳过）。
  * 关掉：`FEATURES.jumpToReplyStart = false`。
+ *
+ * ⚠️ 隐式依赖：本功能靠 `assistant.ts` 的 `lastAssistantRenderLines()` 拿“刚结束那条
+ * 回复渲染了多少行”，而那张表**只由 assistantStyle 的原型补丁写入**。因此
+ * `FEATURES.assistantStyle = false` 时必须同时关掉 `jumpToReplyStart`——否则行数恒为 0，
+ * 此处会静默不跳（不报错，但功能失效）。
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";

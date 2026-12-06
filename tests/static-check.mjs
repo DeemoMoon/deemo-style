@@ -114,12 +114,45 @@ for (const file of files) {
 	}
 }
 
-if (problems.length > 0 || unusedImports.length > 0) {
+// 循环依赖检测（三.10）：core.ts 的 `export *` shim 会让循环更隐蔽，这里直接对
+// 本地 import/reexport 图做 DFS（白/灰/黑三色），发现回边即报环。
+function localDeps(file) {
+	const src = stripComments(sources.get(file) ?? "");
+	const deps = new Set();
+	for (const m of src.matchAll(/from\s+"\.\/([^"]+)"/gu)) {
+		let dep = m[1];
+		if (!dep.endsWith(".ts")) dep += ".ts";
+		if (sources.has(dep)) deps.add(dep);
+	}
+	return deps;
+}
+const cycles = [];
+const color = new Map();
+const stack = [];
+function dfsCycle(file) {
+	color.set(file, 1);
+	stack.push(file);
+	for (const dep of localDeps(file)) {
+		const c = color.get(dep) ?? 0;
+		if (c === 1) {
+			const i = stack.lastIndexOf(dep);
+			cycles.push([...stack.slice(i), dep].join(" -> "));
+		} else if (c === 0) {
+			dfsCycle(dep);
+		}
+	}
+	stack.pop();
+	color.set(file, 2);
+}
+for (const f of files) if ((color.get(f) ?? 0) === 0) dfsCycle(f);
+
+if (problems.length > 0 || unusedImports.length > 0 || cycles.length > 0) {
 	console.error("静态检查失败：");
 	for (const problem of problems) console.error("  " + problem);
 	for (const problem of unusedImports) console.error("  " + problem);
+	for (const cycle of cycles) console.error("  循环依赖: " + cycle);
 	process.exit(1);
 }
 console.log(
-	`静态检查通过：${files.length} 个模块，没有「用了别的模块的导出却没 import」或未使用的 import`,
+	`静态检查通过：${files.length} 个模块，没有「用了别的模块的导出却没 import」、未使用的 import 或循环依赖`,
 );

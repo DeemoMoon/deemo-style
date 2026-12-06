@@ -9,9 +9,9 @@ import { truncateToWidth, wrapTextWithAnsi, type Component } from "@earendil-wor
 import {
 	PREVIEW_CONNECTOR_FIRST,
 	PREVIEW_CONNECTOR_REST,
-	PREVIEW_CONNECTOR_WIDTH,
 	UI_INDENT,
 	UI_INDENT_WIDTH,
+	contentWidthOf,
 } from "./theme.ts";
 import type { ThemeLike } from "./theme.ts";
 import { formatIndentedPreview } from "./text.ts";
@@ -67,30 +67,39 @@ export abstract class CachedView implements Component {
 	protected abstract renderLines(width: number): string[];
 }
 
+/**
+ * 宽度 + 内容签名 → 行 的缓存（三.3）。
+ *
+ * `StatusLineFooter` / `ExecBoxView` 原先各自手写 `cachedWidth/cachedKey/cachedLines`，
+ * 这里抽成一份。`get(width, key, compute)` 命中直接返回上次结果；`compute` 只在
+ * 宽度或签名变化时调用。
+ */
+export class WidthKeyCache {
+	private width = Number.NaN;
+	private key = "";
+	private lines: string[] | undefined;
+
+	get(width: number, key: string, compute: () => string[]): string[] {
+		if (this.lines !== undefined && this.width === width && this.key === key) return this.lines;
+		this.width = width;
+		this.key = key;
+		this.lines = compute();
+		return this.lines;
+	}
+
+	invalidate(): void {
+		this.lines = undefined;
+		this.key = "";
+		this.width = Number.NaN;
+	}
+}
+
 // ---- 运行中实时尾窗（tail -f）----------------------------------------------
 //
 // 运行中的块只显示"最新 N 行"的尾窗：固定高度 → transcript 不抖、不跳屏，
 // 每帧成本只跟窗口大小有关（不随输出总量增长）。
 // 没有打字机：终端 ~20fps 下"逐字"本来就看不见，反而会让末行闪烁/窗口频繁重排。
 // 只保留行渐变（顶 dim → 底正常色）与末尾静态光标（▍）。
-
-/**
- * 尾窗内容的快照状态（跨视图实例保存）。
- *
- * pi 每帧都会重建组件，所以快照不能放在视图实例上；按固定节拍取一次文本快照，
- * 小窗口就不会每一帧都往上顶（那是最明显的"抖"）。
- */
-export interface WindowSnapshot {
-	/** 上次取快照的时间槽（按 refreshMs 量化）。 */
-	slot?: number;
-	/** 快照文本。 */
-	text?: string;
-}
-
-/** 新建一个空的窗口快照。 */
-export function newWindowSnapshot(): WindowSnapshot {
-	return {};
-}
 
 /**
  * 取文本最后 `maxLines` 行（反向扫描，O(窗口) 而不是 O(全文)）。
@@ -183,8 +192,6 @@ export interface LiveTailSource {
 	text(): string;
 	/** 块是否已结束（结束时立刻全显示）。 */
 	finished(): boolean;
-	/** 窗口内容快照（跨帧/跨组件实例保存）。 */
-	window: WindowSnapshot;
 }
 
 /** 实时尾窗的渲染选项。 */
@@ -207,13 +214,6 @@ export interface LiveTailOptions {
 	firstConnector?: boolean;
 	/** 顶部"上面还有内容"提示；给 undefined 表示不显示。 */
 	moreHint?: string;
-	/**
-	 * 窗口内容的刷新节拍（毫秒）。
-	 *
-	 * 不按每一帧重算：高速流式时内容每帧都在变，小窗口会被"疯狂上顶"，
-	 * 看起来就是抖。按 tick 量级（见 ANIMATION_TICK_MS）取一次快照，滚动变成稳定的步进。
-	 */
-	refreshMs?: number;
 	/** 行着色（默认按"上暗下亮"渐变）。 */
 	colorize?: (line: string, index: number, total: number) => string;
 }
@@ -223,7 +223,7 @@ export interface LiveTailOptions {
  *
  * 视觉：上一行 dim、中间 muted、最后一行正常色（终端做不了纵向渐变，按行分档
  * 就能读出"内容在往上流"）；末行追一个静态 `▍` 表示还在输出。
- * 只做行渐变 + 末行静态光标；内容按节拍取快照（见 WindowSnapshot）。
+ * 只做行渐变 + 末行静态光标；内容直接读实时文本（每帧按内容指纹缓存，不需额外快照）。
  */
 export class LiveTailView extends CachedView {
 	private readonly source: LiveTailSource;
@@ -238,37 +238,14 @@ export class LiveTailView extends CachedView {
 	}
 
 	/**
-	 * 取"这一拍"应该显示的文本快照。
-	 *
-	 * 高速流式时文本每帧都在长；如果每帧都重排尾窗，窗口会一直在往上顶。
-	 * 固定节拍取快照后，滚动变成 10Hz 左右的稳定步进。
-	 *
-	 * 快照存在 `source.window` 上（而不是视图实例）：pi 每次 updateDisplay 都会
-	 * 新建组件，实例字段活不过一帧。
-	 */
-	private snapshot(text: string, finished: boolean): string {
-		const state = this.source.window;
-		// 面板的文本本来就按 partial 结果更新（~10Hz），不需要额外快照；
-		// 传了 refreshMs > 0 才启用。
-		const refreshMs = this.options.refreshMs ?? 0;
-		if (refreshMs <= 0) return text;
-		const slot = Math.floor(Date.now() / Math.max(16, refreshMs));
-		if (finished || slot !== state.slot || !state.text) {
-			state.slot = slot;
-			state.text = text;
-		}
-		return state.text;
-	}
-
-	/**
-	 * 缓存键：快照文本的**内容指纹** + 是否结束。
+	 * 缓存键：实时文本的**内容指纹** + 是否结束。（cacheKey 必须是纯的：只读 source.text()。）
 	 *
 	 * 只看长度是不够的：尾窗源（`LIVE_TAIL_CHARS` 切片）长度恒定内容却一直在变，
 	 * 那样会命中旧帧、面板冻住。这里取首/中/尾各一小段字符当指纹——
 	 * 对"窗口内容整体平移"最敏感，成本 O(1)，不必整串比对。
 	 */
 	protected override cacheKey(): string {
-		const text = this.snapshot(this.source.text(), this.source.finished());
+		const text = this.source.text();
 		const mid = text.length >> 1;
 		return [
 			text.length,
@@ -280,16 +257,13 @@ export class LiveTailView extends CachedView {
 	}
 
 	protected renderLines(width: number): string[] {
-		const text = this.snapshot(this.source.text(), this.source.finished());
+		const text = this.source.text();
 		const finished = this.source.finished();
 		const indent = this.options.indent ?? "";
 		// 光标要占 1 列：不预留的话，满宽的最后一行会被 CachedView 截成 "…"，
 		// 正好把最新的一个字和光标一起吃掉。
 		const reserveCursor = !finished && this.options.cursor !== false ? 1 : 0;
-		const contentWidth = Math.max(
-			1,
-			width - UI_INDENT_WIDTH - indent.length - PREVIEW_CONNECTOR_WIDTH - reserveCursor,
-		);
+		const contentWidth = contentWidthOf(width, { nest: indent, extra: reserveCursor });
 		const { rows, more } = tailWindow(
 			text,
 			this.options.maxLines,

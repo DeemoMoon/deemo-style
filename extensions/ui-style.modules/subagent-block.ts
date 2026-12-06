@@ -14,20 +14,19 @@ import {
 	connectorLines,
 	DIM_GRAY,
 	LiveTailView,
-	newWindowSnapshot,
 	normalizeNewlines,
 	PREVIEW_CONNECTOR_REST,
 	PREVIEW_CONNECTOR_WIDTH,
 	RESET_FG,
 	sgr,
+	textVersion,
 	touchClock,
 	UI_INDENT,
-	UI_INDENT_WIDTH,
+	contentWidthOf,
 } from "./core.ts";
 import type {
 	BlockClock,
 	ThemeLike,
-	WindowSnapshot,
 } from "./core.ts";
 import {
 	childActivityText,
@@ -75,18 +74,6 @@ export function childClock(
 	return clock;
 }
 
-/** 每个子代理的尾窗快照（跨帧/跨组件实例复用，避免每帧往上顶）。 */
-function childWindow(state: SubagentPanelState, child: SubagentChildLike, index: number): WindowSnapshot {
-	state.windows ??= new Map();
-	const key = childKey(index);
-	let window = state.windows.get(key) as WindowSnapshot | undefined;
-	if (!window) {
-		window = newWindowSnapshot();
-		state.windows.set(key, window);
-	}
-	return window;
-}
-
 // ---- 共享块：任务行 / 结论行 / 过程摘要（单个与并行/链式共用同一套） --------
 
 /**
@@ -117,7 +104,7 @@ export function taskLines(task: string | undefined, width: number, nest = ""): s
 	const openWidth = Math.max(1, visibleWidth(TASK_WRAP_OPEN));
 	const contentWidth = Math.max(
 		1,
-		width - UI_INDENT_WIDTH - visibleWidth(nest) - PREVIEW_CONNECTOR_WIDTH - openWidth,
+		contentWidthOf(width, { nest, hang: openWidth }),
 	);
 	// 压掉空行：链式的任务里是上一步的完整输出，常带段落分隔（\n\n）。
 	// 任务区是"这一步要做什么"的连续说明，中间夹空行只会把块撑高、读起来断断续续。
@@ -158,7 +145,7 @@ export function conclusionLines(
 	const body = `${UI_INDENT}${nest}${PREVIEW_CONNECTOR_REST}`;
 	const contentWidth = Math.max(
 		1,
-		width - UI_INDENT_WIDTH - visibleWidth(nest) - PREVIEW_CONNECTOR_WIDTH,
+		contentWidthOf(width, { nest }),
 	);
 	const wrapStyled = (line: string, token: string): string[] =>
 		connectorLines(line, {
@@ -218,6 +205,8 @@ export class AgentBlockView extends CachedView {
 
 	/** 完成态的结论文本（单个模式来自 result.content，多块模式来自各自 messages）。 */
 	private readonly resultText: string | undefined;
+	/** resultText 的版本号：构造时算一次（P1）。 */
+	private readonly resultVersion: number;
 	/** 尾窗行数：进缓存 key（否则调用方改 tailLines 时缓存不会失效）。 */
 	private readonly tailLines: number;
 	private readonly tail: LiveTailView;
@@ -250,12 +239,12 @@ export class AgentBlockView extends CachedView {
 		this.index = options.index;
 
 		this.resultText = options.resultText;
+		this.resultVersion = options.resultText === undefined ? 0 : textVersion(options.resultText);
 		this.tailLines = options.tailLines ?? SUBAGENT_TAIL_LINES;
 		this.tail = new LiveTailView(
 			{
 				text: () => childActivityText(this.child.messages),
 				finished: () => !this.running,
-				window: childWindow(options.state, options.child, options.index),
 			},
 			options.theme,
 			// 任务行已经占了 ⎿，窗口内容全部走等宽续行前缀（一层里不要两个 ⎿）。
@@ -277,7 +266,7 @@ export class AgentBlockView extends CachedView {
 			showTask: this.showTask,
 			nest: this.nest,
 			tailLines: this.tailLines,
-			resultText: this.resultText,
+			resultVersion: this.resultVersion,
 		});
 	}
 
@@ -306,7 +295,7 @@ export class AgentBlockView extends CachedView {
 		if (failure) {
 			const contentWidth = Math.max(
 				1,
-				width - UI_INDENT_WIDTH - visibleWidth(this.nest) - PREVIEW_CONNECTOR_WIDTH,
+				contentWidthOf(width, { nest: this.nest }),
 			);
 			for (const segment of wrapTextWithAnsi(theme.fg("error", failure), contentWidth)) {
 				lines.push(`${UI_INDENT}${this.nest}${PREVIEW_CONNECTOR_REST}${segment}`);

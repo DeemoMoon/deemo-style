@@ -43,10 +43,8 @@ import {
 	IndentedPreviewView,
 	LiveTailView,
 	MIN_EXEC_CLOCK_MS,
-	newWindowSnapshot,
 	normalizeNewlines,
 	PREVIEW_CONNECTOR_FIRST,
-	PREVIEW_CONNECTOR_WIDTH,
 	RESET_FG,
 	resultOutput,
 	runningLine,
@@ -56,11 +54,11 @@ import {
 	touchClock,
 	UI_INDENT,
 	UI_INDENT_WIDTH,
+	contentWidthOf,
 } from "./core.ts";
 import type {
 	KeyHintFn,
 	RenderResultOptionsLike,
-	WindowSnapshot,
 	Rgb,
 	ThemeLike,
 	TimerState,
@@ -94,10 +92,8 @@ const SHOW_LINE_COUNT = true;
  */
 const LIVE_TAIL_CHARS = 8 * 1024;
 
-/** 面板渲染状态：计时 + 尾窗快照 + 完成后的行数。 */
+/** 面板渲染状态：计时 + 完成后的行数。 */
 type PanelState = TimerState & {
-	/** 尾窗内容快照（跨帧保存；面板默认不启用节流快照）。 */
-	window?: WindowSnapshot;
 	/** 完成后结果体的行数（给标题行的 “· N 行”）。 */
 	resultLines?: number;
 	/** 运行中是否已经有实时内容（有的话标题下方就不再打“执行中...”）。 */
@@ -292,8 +288,9 @@ export class PanelHeaderView extends CachedView {
  * 结束时突然蹦出一个 "17ms"；结束后就地定格，不会从 "12.4s" 跳回去。
  * 代价是 write/edit 大文件时耗时会包含模型生成参数的时间。
  *
- * 历史回放的块一直是结束态（startedAt 永远为 undefined），走 pi 持久化的
- * durationMs 兜底。
+ * 历史回放时 pi 会先用 isPartial=true 构造一次（此刻 touchClock 会写入 startedAt），
+ * 随后立刻置为结束态——本地时钟只跨 0~1ms；getDuration 对“一帧内跑完”优先用 pi
+ * 持久化的 durationMs 兜底，不会显示假的 0ms。
  */
 function usePanelClock<T extends TimerState = TimerState>(
 	context: ToolRenderContextLike,
@@ -622,9 +619,8 @@ function panelResultBody(
 		return emptyResult(context, theme, label);
 	}
 	state.liveOutput = true;
-	state.window ??= newWindowSnapshot();
 	return new LiveTailView(
-		{ text: () => text, finished: () => !options.isPartial, window: state.window },
+		{ text: () => text, finished: () => !options.isPartial },
 		theme,
 		// 工具框不额外打“上面还有内容”：标题行已经有 “· N 行”，省下一行给正文。
 		// 失败结果的正文整体转红：去掉背景色后，这是唯一还能一眼看出的错误信号。
@@ -696,11 +692,10 @@ function writePanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 			state.liveOutput = liveText.trim().length > 0;
 			if (!state.liveOutput) return header;
 			const text = liveText;
-			state.window ??= newWindowSnapshot();
 			return new HeaderBodyView(
 				header,
 				new LiveTailView(
-					{ text: () => text, finished: () => false, window: state.window },
+					{ text: () => text, finished: () => false },
 					theme,
 					{ maxLines: LIVE_PANEL_LINES, cursor: true },
 				),
@@ -759,6 +754,12 @@ function editPanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 						// 赋值时就归一化换行：renderCall 是高频路径，不能每帧重新 replace。
 						else state.previewDiff = outcome.diff === undefined ? undefined : normalizeNewlines(outcome.diff);
 						context.invalidate();
+					}).catch(() => {
+						// 兜底：resolvePreviewPath 已挪进 try，理论上不再 reject；但万一将来
+						// 有会抛的步骤，绝不让未处理拒绝终止 pi 进程。
+						if (state.previewArgsRef !== requestArgs) return;
+						state.previewPending = false;
+						state.previewDone = true;
 					});
 				}
 			}
@@ -873,7 +874,7 @@ class ArgLineView extends CachedView {
 			indent: UI_INDENT,
 			wrap: false,
 			ellipsis: "…",
-			contentWidth: Math.max(1, width - UI_INDENT_WIDTH - PREVIEW_CONNECTOR_WIDTH),
+			contentWidth: contentWidthOf(width),
 			style: (line) => this.theme.fg("text", line),
 		});
 	}
@@ -910,7 +911,7 @@ class SearchWindowView extends CachedView {
 	}
 
 	protected renderLines(width: number): string[] {
-		const contentWidth = Math.max(1, width - UI_INDENT_WIDTH - PREVIEW_CONNECTOR_WIDTH);
+		const contentWidth = contentWidthOf(width);
 		const style = this.isError
 			? (line: string) => this.theme.fg("error", line)
 			: (line: string) => this.theme.fg("text", line);

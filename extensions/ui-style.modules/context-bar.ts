@@ -6,6 +6,7 @@
  */
 
 import { LEVEL_CYAN, LEVEL_RED, LEVEL_YELLOW, sgr, RESET_FG } from "./theme.ts";
+import { lruGet, lruSet } from "./text.ts";
 import type { Rgb } from "./theme.ts";
 
 /** 占用率/命中率的三档。 */
@@ -113,7 +114,7 @@ export function renderContextBar(
 ): string {
 	if (cells <= 0) return "";
 	const cacheKey = `${cells}|${percent ?? ""}`;
-	const cached = barCache.get(cacheKey);
+	const cached = lruGet(barCache, cacheKey);
 	if (cached !== undefined) return cached;
 	const glyphs = BAR_GLYPHS[style];
 	const known = typeof percent === "number" && Number.isFinite(percent);
@@ -133,7 +134,6 @@ export function renderContextBar(
 	const value =
 		(filled > 0 ? `${sgr(fillRgb)}${glyphs.filled.repeat(filled)}${RESET_FG}` : "") +
 		glyphs.empty.repeat(cells - filled);
-	if (barCache.size >= 64) barCache.clear();
-	barCache.set(cacheKey, value);
+	lruSet(barCache, cacheKey, value, 64);
 	return value;
 }

@@ -50,6 +50,7 @@ import {
 	BOLD_OFF,
 	BOLD_ON,
 	CachedView,
+	DIM_GRAY_RGB,
 	clockText,
 	formatTokens,
 	getTimerState,
@@ -89,8 +90,9 @@ import type {
 } from "./subagent-data.ts";
 
 // 纯函数与形状对外统一从本模块转发，调用方只认一个入口（与 core → path-text 同做法）。
-export * from "./subagent-data.ts";
-export * from "./subagent-block.ts";
+// 三.9：不再 `export *` 转发 data/block（避免“两套入口”让依赖方向模糊）。
+// 外部要数据层请直接 import "./subagent-data.ts"，块组件请 import "./subagent-block.ts"；
+// 本模块只导出自己的 registerSubagentPanel。
 
 import {
 	AgentBlockView,
@@ -117,7 +119,7 @@ const DOT_HOLLOW = "○";
 /** 每个进度点占的列数（取最宽字形的宽度；当前两种字形都是 1 列）。 */
 const DOT_CELL_WIDTH = 1;
 /** 未开始点的颜色（暗灰，别和绿/黄抢视线）。 */
-const DOT_PENDING_RGB: Rgb = [110, 110, 110];
+const DOT_PENDING_RGB: Rgb = DIM_GRAY_RGB;
 
 /**
  * 固定窗口：一次最多显示几个子代理块，其余折叠成「还有 N 个」。
@@ -456,6 +458,8 @@ class SubagentResultView extends CachedView {
 	private readonly state: SubagentPanelState;
 	/** 返回给主 agent 的结论（`result.content`，单个模式的权威来源）。 */
 	private readonly resultText: string;
+	/** 内容版本号：构造时算一次（P1：避免每帧 cacheKey 里对全文做 O(n) 哈希）。 */
+	private readonly resultVersion: number;
 	private readonly expectedTotal: number | undefined;
 	/**
 	 * 上一次 render 时每个子代理块占的行区间（相对本组件的 y）。
@@ -479,6 +483,7 @@ class SubagentResultView extends CachedView {
 		this.expanded = expanded;
 		this.state = state;
 		this.resultText = resultText;
+		this.resultVersion = textVersion(resultText);
 		this.expectedTotal = expectedTotal;
 	}
 
@@ -491,8 +496,8 @@ class SubagentResultView extends CachedView {
 			// 以前只拼 status:in:out，缓存命中后内层 childCacheSignature 再全也跑不到。
 			this.details.results.map((child) => childStateSignature(child)).join("\u0000"),
 			// 等长改写也要失效：只比长度会让结果视图停在旧结论上。
-			// 用精确版本号（textVersion），任何位置的等长改写都会换号。
-			textVersion(this.resultText),
+			// 版本号构造时算一次（this.resultVersion），每帧不再 O(n) 哈希。
+			this.resultVersion,
 		].join("\u0000");
 	}
 

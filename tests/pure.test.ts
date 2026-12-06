@@ -42,6 +42,10 @@ import {
 	tailVisualRows,
 	takeTail,
 	textVersion,
+	resultOutput,
+	lruGet,
+	lruSet,
+	contentWidthOf,
 	touchClock,
 	trimZero,
 	unpatchPrototypeSlots,
@@ -1816,4 +1820,31 @@ test("createUsageByKindComputer：增量累加 + 末条被就地改写立即生�
 	// kind 被就地改写也一样。
 	entries[2].kind = "cache_warm";
 	assert.deepEqual(compute(entries), full(entries));
+});
+
+test("resultOutput：同一 content 数组原地追加文本后缓存失效（partial 不冻屏）", () => {
+	const content: Array<{ type: string; text?: string }> = [{ type: "text", text: "A" }];
+	const result = { content };
+	assert.equal(resultOutput(result), "A");
+	content.push({ type: "text", text: "B" }); // 原地追加、数组引用不变
+	assert.equal(resultOutput(result), "A\nB", "追加后必须重算，不能命中旧缓存");
+});
+
+test("lruGet / lruSet：有界 LRU 淘汰最旧、命中挪队尾", () => {
+	const m = new Map<string, number>();
+	lruSet(m, "a", 1, 2);
+	lruSet(m, "b", 2, 2);
+	lruGet(m, "a"); // 命中把 a 挪到队尾
+	lruSet(m, "c", 3, 2); // 应淘汰 b（此时最旧）
+	assert.deepEqual([...m.keys()], ["a", "c"]);
+	assert.equal(m.get("b"), undefined);
+});
+
+test("contentWidthOf：宽 - 缩进/连接符 - hang/extra（统一口径）", () => {
+	const base = contentWidthOf(100);
+	assert.equal(contentWidthOf(100, { nest: "  " }), base - 2);
+	assert.equal(contentWidthOf(100, { hang: 3 }), base - 3);
+	assert.equal(contentWidthOf(100, { extra: 2 }), base - 2);
+	assert.equal(contentWidthOf(100, { nest: "  ", hang: 3, extra: 2 }), base - 7);
+	assert.equal(contentWidthOf(1, { extra: 99 }), 1, "最小为 1");
 });

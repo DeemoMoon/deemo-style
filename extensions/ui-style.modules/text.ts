@@ -715,22 +715,31 @@ function tailStartByBytes(text: string, maxBytes: number): number {
 	return index;
 }
 
-/** resultOutput 的按对象缓存：key 用 content 数组（pi 每次 render 都会包一个
- * 新对象，但 content 数组引用在多次渲染间稳定），同一结果不重复清洗。 */
-export const outputCache = new WeakMap<object, string>();
+/** resultOutput 的按对象缓存：key 用 content 数组。除了引用，还校验**文本总长度**
+ * ——partial 流式时 pi 可能在同一个数组上原地追加文本，只按引用命中会永久停在第 1 帧。 */
+export const outputCache = new WeakMap<object, { len: number; text: string }>();
+
+/** content 里所有 text 部分的字符数之和（O(part)，不复制正文）。 */
+function contentTextLength(content: Array<{ type: string; text?: string }>): number {
+	let len = 0;
+	for (const part of content) if (part.type === "text") len += (part.text?.length ?? 0) + 1;
+	return len;
+}
 
 /** 工具结果的文本输出（合并 text 部分 + 清洗）。 */
 export function resultOutput(result: { content: Array<{ type: string; text?: string }> }): string {
 	const cacheKey = result.content;
+	const len = contentTextLength(result.content);
 	const cached = outputCache.get(cacheKey);
-	if (cached !== undefined) return cached;
+	// 长度对不上说明同一数组被原地追加/改写（partial 流式）→ 重算，避免冻屏。
+	if (cached !== undefined && cached.len === len) return cached.text;
 	const text = cleanText(
 		result.content
 			.filter((part) => part.type === "text")
 			.map((part) => part.text ?? "")
 			.join("\n"),
 	).trim();
-	outputCache.set(cacheKey, text);
+	outputCache.set(cacheKey, { len, text });
 	return text;
 }
 
@@ -764,6 +773,25 @@ export function fitToWidth(line: string, width: number): string {
 	const fitted = current > width ? truncateToWidth(line, width, "") : line;
 	const fittedWidth = visibleWidth(fitted);
 	return fittedWidth < width ? fitted + " ".repeat(width - fittedWidth) : fitted;
+}
+
+/** 有界 Map 的 LRU 读取：命中就把该键挪到队尾（最近使用）。 */
+export function lruGet<K, V>(map: Map<K, V>, key: K): V | undefined {
+	if (!map.has(key)) return undefined;
+	const value = map.get(key) as V;
+	map.delete(key);
+	map.set(key, value);
+	return value;
+}
+
+/** 有界 Map 的 LRU 写入：超容量删最旧一条（真 LRU），而不是整表清空。 */
+export function lruSet<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+	map.set(key, value);
+	while (map.size > max) {
+		const oldest = map.keys().next().value;
+		if (oldest === undefined) break;
+		map.delete(oldest as K);
+	}
 }
 
 /**

@@ -156,6 +156,8 @@ export function unpatchUserMessagePad(): void {
 	unpatchPrototypeSlots(proto, "ui-style:user-pad", ["render", "invalidate"]);
 	// 缓存里藏着旧代码的行结果；换一张新表，旧实例的行随旧表一起被回收。
 	userPadCache = new WeakMap();
+	// 还原主题 token（否则关功能后用户消息仍是黄字无背景）。
+	restoreUserMessageTheme();
 }
 /** Theme 的 fg/bg 使用构造时缓存的 ANSI Map，这里只改用户消息用到的两个 token。 */
 interface ThemeInternals {
@@ -165,9 +167,22 @@ interface ThemeInternals {
 	appearance?: "dark" | "light";
 }
 
+/** 改主题前先记下这两个 token 的原值（可能是 undefined = 原本没有），unpatch 时还原。 */
+let savedUserTheme:
+	| { theme: ThemeInternals; text: string | undefined; bg: string | undefined }
+	| undefined;
+
 function applyUserMessageTheme(ui: ExtensionContext["ui"]): void {
 	try {
 		const theme = ui.theme as unknown as ThemeInternals;
+		// 只在第一次（或换了 Theme 实例时）记录原值，避免把“已经改成黄字”当成原值。
+		if (savedUserTheme === undefined || savedUserTheme.theme !== theme) {
+			savedUserTheme = {
+				theme,
+				text: theme.fgAnsi?.get("userMessageText"),
+				bg: theme.bgAnsi?.get("userMessageBg"),
+			};
+		}
 		const mode = theme.getColorMode?.() ?? "truecolor";
 		const yellow = theme.appearance === "light" ? USER_YELLOW_ON_LIGHT : USER_YELLOW_ON_DARK;
 		theme.fgAnsi?.set("userMessageText", foregroundAnsi(yellow, mode));
@@ -175,6 +190,26 @@ function applyUserMessageTheme(ui: ExtensionContext["ui"]): void {
 	} catch {
 		// 主题尚未初始化，或 pi 内部结构变化：只保留加粗和图标。
 	}
+}
+
+/** 还原被 applyUserMessageTheme 改写的主题 token（关功能 / 卸载 / 会话结束）。 */
+function restoreUserMessageTheme(): void {
+	const saved = savedUserTheme;
+	if (saved === undefined) return;
+	const { theme, text, bg } = saved;
+	try {
+		if (theme.fgAnsi) {
+			if (text === undefined) theme.fgAnsi.delete("userMessageText");
+			else theme.fgAnsi.set("userMessageText", text);
+		}
+		if (theme.bgAnsi) {
+			if (bg === undefined) theme.bgAnsi.delete("userMessageBg");
+			else theme.bgAnsi.set("userMessageBg", bg);
+		}
+	} catch {
+		// pi 内部结构变化：尽力而为。
+	}
+	savedUserTheme = undefined;
 }
 
 // CommonMark fence：缩进不超过 3 列，3 个以上的 ``` 或 ~~~ 开头。

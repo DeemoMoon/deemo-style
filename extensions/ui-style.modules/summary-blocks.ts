@@ -39,7 +39,11 @@ import {
 	connectorLines,
 	textVersion,
 	formatPanelDuration,
+	ACCENT_VIOLET,
 	liveTitle,
+	contentWidthOf,
+	lruGet,
+	lruSet,
 	formatTokens,
 	ICON_CLOCK,
 	MUTED,
@@ -78,7 +82,7 @@ export const SUMMARY_SCROLL_MS = 350;
  * 标题色：压缩与分支统一用紫（`ACCENT_VIOLET` 同族），与工具面板/子代理的蓝色区分开
  * ——这两个块都是"上下文被改写"的元事件，用同一色相更能表达"同类"。
  */
-const SUMMARY_ACCENT: Rgb = [177, 142, 250];
+const SUMMARY_ACCENT: Rgb = ACCENT_VIOLET;
 const COMPACTION_ACCENT = SUMMARY_ACCENT;
 const BRANCH_ACCENT = SUMMARY_ACCENT;
 
@@ -183,6 +187,8 @@ export function summaryTitle(options: {
 export class SummaryBlockView extends CachedView {
 	private readonly title: string;
 	private readonly text: string;
+	/** 内容版本号：构造时算一次（P1：避免每帧 cacheKey 里对全文做 O(n) 哈希）。 */
+	private readonly version: number;
 	private readonly expanded: boolean;
 	private readonly theme: ThemeLike;
 
@@ -190,6 +196,7 @@ export class SummaryBlockView extends CachedView {
 		super();
 		this.title = title;
 		this.text = normalizeNewlines(summary).trim();
+		this.version = textVersion(this.text);
 		this.expanded = expanded;
 		this.theme = theme;
 	}
@@ -197,13 +204,13 @@ export class SummaryBlockView extends CachedView {
 	protected override cacheKey(): string {
 		// 等长改写也要失效：只比长度会让摘要停在旧内容上。用精确版本号（textVersion），
 		// 任何位置的等长改写都会换号（采样指纹做不到）。
-		return `${this.expanded ? 1 : 0}\u0000${this.title}\u0000${textVersion(this.text)}`;
+		return `${this.expanded ? 1 : 0}\u0000${this.title}\u0000${this.version}`;
 	}
 
 	protected renderLines(width: number): string[] {
 		const theme = this.theme;
 		const lines = [`${UI_INDENT}${this.title}`];
-		const contentWidth = Math.max(1, width - UI_INDENT.length - PREVIEW_CONNECTOR_REST.length);
+		const contentWidth = contentWidthOf(width);
 		const text = this.text;
 		if (!text) {
 			lines.push(`${UI_INDENT}${PREVIEW_CONNECTOR_FIRST}${theme.fg("muted", "(空摘要)")}`);
@@ -343,14 +350,13 @@ export function summaryTokens(summary: string): number | undefined {
 	const text = summary.trim();
 	if (!text) return undefined;
 	const key = text;
-	const cached = summaryTokensCache.get(key);
+	const cached = lruGet(summaryTokensCache, key);
 	if (cached !== undefined) return cached;
 	const value = estimateTokens({
 		role: "assistant",
 		content: [{ type: "text", text }],
 	} as never);
-	if (summaryTokensCache.size >= 64) summaryTokensCache.clear();
-	summaryTokensCache.set(key, value);
+	lruSet(summaryTokensCache, key, value, 64);
 	return value;
 }
 
@@ -437,7 +443,9 @@ export function textsFromPreparation(preparation: unknown): string {
 }
 
 /**
- * 压缩中指示视图：标题（扫光 + 耗时）+ **固定 5 行窗口**显示被压缩的原文尾部。
+ * 压缩中指示视图：标题（扫光 + 耗时）+ **固定 5 行原文内容窗口**显示被压缩的原文尾部。
+ * 说明：内容窗口恒为 5 行；窗口上方/下方可能各多一行「… 还有 N 行」提示，故总高
+ * 最多 7 行。这是有意的（提示滚动了多少），并非“高度恒定 5 行”的承诺。
  *
  * pi 不暴露压缩过程生成的摘要流，但 `session_before_compact` 会给出
  * `preparation.messagesToSummarize`——那正是"正在被压缩的原文"，用它填窗口，
@@ -474,7 +482,7 @@ export class CompactionIndicatorView extends CachedView {
 		);
 		const lines = [`${UI_INDENT}${title}`];
 
-		const contentWidth = Math.max(1, width - UI_INDENT.length - PREVIEW_CONNECTOR_REST.length);
+		const contentWidth = contentWidthOf(width);
 		const sourceLines = this.sourceLines;
 		if (sourceLines.length === 0) {
 			lines.push(`${UI_INDENT}${PREVIEW_CONNECTOR_FIRST}${WARN_YELLOW}正在生成摘要…${RESET_FG}`);

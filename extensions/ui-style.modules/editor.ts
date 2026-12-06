@@ -21,6 +21,7 @@ import {
 import {
 	BOLD_OFF,
 	BOLD_ON,
+	ACCENT_VIOLET,
 	compactionLabel,
 	CORAL,
 	cosWave,
@@ -134,7 +135,7 @@ export const BRANCH_SUMMARY_TEXT = "摘要生成中";
 export const COMPACTION_TEXT = "压缩上下文中";
 
 /** 指示器标题色：与压缩/分支摘要块同一支紫色。 */
-const STATUS_ACCENT: Rgb = [177, 142, 250];
+const STATUS_ACCENT: Rgb = ACCENT_VIOLET;
 
 /**
  * 指示器文案。
@@ -234,18 +235,20 @@ class RoundedEditor extends CustomEditor {
 		// 命令菜单的选中箭头 → 用天青色；后面的命令名保持主题原来的强调色。
 		// 打标记只包一次：同一个主题实例下反复 /new、/resume 会反复构造
 		// RoundedEditor，不标记就会一层层累积闭包。
+		// 命令菜单的选中箭头 → 天青色；后面的命令名保持主题原来的强调色。
+		// 记下**原始** selectedText 并每次都用它重建包装：pi 同一主题实例下反复 /new、
+		// /resume 会反复构造 RoundedEditor，若在“已包装过”的上面再包会层层叠加；
+		// 用 `??=` 存原函数 + 恒定重建，既不会叠加、也能跟随后续代码变化重新打补丁
+		// （旧实现用 __piUiStylePatched 标记，一旦打上就再也无法重打/还原）。
 		const listTheme = theme.selectList as {
 			selectedText: (text: string) => string;
-			__piUiStylePatched?: boolean;
+			__piUiStyleOriginalSelectedText?: (text: string) => string;
 		};
-		if (!listTheme.__piUiStylePatched) {
-			const selectedText = listTheme.selectedText;
-			listTheme.selectedText = (text: string): string =>
-				text.startsWith("→ ")
-					? `${SKY_BLUE}→ ${RESET_FG}` + selectedText(text.slice(2))
-					: selectedText(text);
-			listTheme.__piUiStylePatched = true;
-		}
+		const originalSelectedText = (listTheme.__piUiStyleOriginalSelectedText ??= listTheme.selectedText);
+		listTheme.selectedText = (text: string): string =>
+			text.startsWith("→ ")
+				? `${SKY_BLUE}→ ${RESET_FG}` + originalSelectedText(text.slice(2))
+				: originalSelectedText(text);
 	}
 
 	/** 防御性覆盖：pi-tui 当前直接读写 paddingX 字段、不经过这个方法；

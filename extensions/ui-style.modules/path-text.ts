@@ -6,6 +6,7 @@
 
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
+import { CASE_INSENSITIVE_FS } from "./theme.ts";
 
 /**
  * home 目录：只解析一次。Windows 上 Node 的 homedir() 每次调用都要读环境变量，
@@ -18,7 +19,7 @@ export const HOME = homedir();
  *
  * Linux 上 `/HOME/x` 是**另一个真实目录**，按 home 缩写会显示成 `~/x` 骗人。
  */
-const CASE_INSENSITIVE_HOME = process.platform === "win32" || process.platform === "darwin";
+const CASE_INSENSITIVE_HOME = CASE_INSENSITIVE_FS;
 
 /**
  * 去掉 home 前缀：命中返回 rest（可能为空串），不命中返回 undefined。

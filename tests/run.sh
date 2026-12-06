@@ -92,29 +92,41 @@ echo "---- 静态检查（用了别的模块的导出却没 import）"
 node "$root/tests/static-check.mjs"
 
 # 可选类型检查：jiti 只剥类型、static-check 只查 import，字段名写错 / details 形状
-# 变了只能靠行为测试兜。装了 tsc 就在这里跑一次 --noEmit；没装就跳过（不阻塞）。
-#   UI_STYLE_TSC_STRICT=1  额外开 --strict（存量告警可能很多，按需开）
-#   UI_STYLE_TSC_FATAL=1   类型错误直接失败（默认仅提示，不阻塞单测）
-if command -v tsc >/dev/null 2>&1; then
-	tsc_flags=(
-		--noEmit --skipLibCheck
-		--module esnext --moduleResolution bundler --target esnext
-		--allowImportingTsExtensions
-	)
-	if [ "${UI_STYLE_TSC_STRICT:-0}" = "1" ]; then
-		tsc_flags+=(--strict)
-	fi
-	echo "---- 可选类型检查（tsc ${tsc_flags[*]}）"
-	if ( cd "$tmp" && tsc "${tsc_flags[@]}" extensions/ui-style.modules/extension.ts ); then
+# 变了只能靠行为测试兜。找得到 tsc 就跑一次 --noEmit；找不到就跳过（不阻塞）。
+#   TSC_BIN               显式指定 tsc（可执行，或 .../typescript/bin/tsc）
+#   UI_STYLE_TSC_STRICT=1 额外开 --strict
+#   UI_STYLE_TSC_FATAL=1  类型错误直接失败（默认仅提示，不阻塞单测）
+find_tsc() {
+	if [ -n "${TSC_BIN:-}" ] && [ -e "$TSC_BIN" ]; then printf '%s\n' "$TSC_BIN"; return 0; fi
+	if command -v tsc >/dev/null 2>&1; then command -v tsc; return 0; fi
+	if [ -f "$pkg/node_modules/typescript/bin/tsc" ]; then printf '%s\n' "$pkg/node_modules/typescript/bin/tsc"; return 0; fi
+	# 退而求其次：本机其它项目 / npx 缓存里已装的 typescript（取第一个）
+	local cand
+	cand="$(ls -1 "$HOME"/Pi开发/*/node_modules/typescript/bin/tsc "$HOME"/.npm/_npx/*/node_modules/typescript/bin/tsc 2>/dev/null | head -1 || true)"
+	[ -n "$cand" ] && printf '%s\n' "$cand"
+	return 0
+}
+tsc_bin="$(find_tsc)"
+if [ -n "$tsc_bin" ]; then
+	tsc_flags=(--noEmit --skipLibCheck --module esnext --moduleResolution bundler --target esnext --allowImportingTsExtensions)
+	if [ "${UI_STYLE_TSC_STRICT:-0}" = "1" ]; then tsc_flags+=(--strict); fi
+	case "$tsc_bin" in
+		*/typescript/bin/tsc) TSC_RUN=(node "$tsc_bin") ;;
+		*) TSC_RUN=("$tsc_bin") ;;
+	esac
+	echo "---- 可选类型检查（${TSC_RUN[*]} ${tsc_flags[*]}）"
+	tsc_log="$(mktemp)"
+	if ( cd "$tmp" && "${TSC_RUN[@]}" "${tsc_flags[@]}" extensions/ui-style.modules/extension.ts ) >"$tsc_log" 2>&1; then
 		echo "tsc 通过"
+		rm -f "$tsc_log"
 	else
-		echo "tsc 报告了类型问题（设 UI_STYLE_TSC_FATAL=1 可让它阻塞）" >&2
-		if [ "${UI_STYLE_TSC_FATAL:-0}" = "1" ]; then
-			exit 1
-		fi
+		errs="$(grep -c 'error TS' "$tsc_log" 2>/dev/null || true)"
+		echo "tsc: ${errs:-?} 个类型问题（存量类型债；完整日志见 $tsc_log）" >&2
+		if [ "${UI_STYLE_TSC_VERBOSE:-0}" = "1" ]; then cat "$tsc_log" >&2; fi
+		if [ "${UI_STYLE_TSC_FATAL:-0}" = "1" ]; then cat "$tsc_log" >&2; exit 1; fi
 	fi
 else
-	echo "---- 可选类型检查：未找到 tsc，跳过（安装 typescript 后自动启用）"
+	echo "---- 可选类型检查：未找到 tsc，跳过（装 typescript 或设 TSC_BIN 后自动启用）"
 fi
 
 echo "pi 包目录: $pkg"

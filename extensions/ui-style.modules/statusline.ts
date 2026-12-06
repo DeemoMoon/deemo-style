@@ -29,6 +29,7 @@ import {
 	formatCwd,
 	formatTokens,
 	ExtensionStatusText,
+	WidthKeyCache,
 	shortenPathLine,
 } from "./core.ts";
 import {
@@ -426,10 +427,8 @@ class StatusLineFooter implements Component {
 	 */
 	private readonly statuses = new ExtensionStatusText();
 
-	/** 渲染缓存：数据只在 refresh / git 返回 / 4s TTL 时变。 */
-	private cachedWidth = -1;
-	private cachedKey = "";
-	private cachedLines: string[] | undefined;
+	/** 渲染缓存（宽度 + 内容签名；数据只在 refresh / git 返回 / 4s TTL 时变）。 */
+	private readonly renderCache = new WidthKeyCache();
 	/** 数据版本：refresh / git 状态变化时 +1。 */
 	private revision = 0;
 
@@ -438,7 +437,7 @@ class StatusLineFooter implements Component {
 	}
 
 	invalidate(): void {
-		this.cachedLines = undefined;
+		this.renderCache.invalidate();
 	}
 
 	render(width: number): string[] {
@@ -460,10 +459,7 @@ class StatusLineFooter implements Component {
 			statusText,
 			gitBucket,
 		].join("\u0000");
-		if (this.cachedLines !== undefined && this.cachedKey === cacheKey && this.cachedWidth === width) {
-			return this.cachedLines;
-		}
-
+		return this.renderCache.get(width, cacheKey, () => {
 		// 内容文字用 text 色；分隔符用固定灰色（不用 theme dim 色——SGR 22 会关掉加粗）。
 		const text = (value: string) => theme.fg("text", value);
 		// 分隔符走主题的 muted（system 主题下就是终端自己的次要色），不再写死灰阶。
@@ -541,10 +537,8 @@ class StatusLineFooter implements Component {
 			const fitted = fitToWidth(entry, index < 2 ? target : innerWidth);
 			return chromeLine(fitted);
 		});
-		this.cachedWidth = width;
-		this.cachedKey = cacheKey;
-		this.cachedLines = result;
 		return result;
+		});
 	}
 }
 
@@ -576,6 +570,9 @@ export function setupStatusline(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_shutdown", () => {
+		// 释放 onBranchChange 订阅与 git 回调：否则 disposed 永远 false，旧回调仍会对
+		// 已销毁的 TUI requestRender，切会话 / reload 越积越多。
+		footer?.dispose();
 		footer = undefined;
 	});
 }

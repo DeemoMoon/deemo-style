@@ -10,7 +10,7 @@
  * 用户级/项目级 mcp.json 得到 MCP 名单。
  */
 
-import { readFile as readFileAsync, readdir, stat } from "node:fs/promises";
+import { readFile as readFileAsync, readdir, realpath, stat } from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { VERSION } from "@earendil-works/pi-coding-agent";
@@ -19,7 +19,10 @@ import { truncateToWidth, visibleWidth, wrapTextWithAnsi, type TUI } from "@eare
 import {
 	BOLD_OFF,
 	BOLD_ON,
+	CASE_INSENSITIVE_FS,
 	CachedView,
+	lruGet,
+	lruSet,
 	HOME,
 	RESET_FG,
 	shortenHome,
@@ -198,7 +201,7 @@ function normalizeSlashes(value: string): string {
 }
 
 /** 路径大小写是否不敏感（Windows / macOS 默认卷）；Linux 上区分大小写。 */
-const CASE_INSENSITIVE_PATHS = process.platform === "win32" || process.platform === "darwin";
+const CASE_INSENSITIVE_PATHS = CASE_INSENSITIVE_FS;
 
 /** 去重用的键：大小写不敏感的平台统一小写化，避免把两个不同路径并成一个。 */
 function pathKey(path: string): string {
@@ -254,7 +257,7 @@ const wildcardCache = new Map<string, RegExp>();
 
 /** 把 `*` / `**` / `?` 通配符转成正则，大小写不敏感（Windows 友好）。 */
 function wildcardRegExp(pattern: string): RegExp {
-	const cached = wildcardCache.get(pattern);
+	const cached = lruGet(wildcardCache, pattern);
 	if (cached) return cached;
 
 	const escaped = normalizeSlashes(pattern).replace(/[.+^${}()|[\]\\]/g, "\\$&");
@@ -264,8 +267,7 @@ function wildcardRegExp(pattern: string): RegExp {
 		.replace(/\?/g, "[^/]")
 		.replace(/\u0000/g, ".*");
 	const regex = new RegExp(`^${body}$`, "i");
-	if (wildcardCache.size >= 128) wildcardCache.clear();
-	wildcardCache.set(pattern, regex);
+	lruSet(wildcardCache, pattern, regex, 128);
 	return regex;
 }
 
@@ -421,8 +423,18 @@ async function findGitRoot(start: string): Promise<string | undefined> {
  * 递归查找 SKILL.md（与 pi 一致）：一个目录里有 SKILL.md 就当成技能目录、
  * 不再往下钻；否则只往子目录里找（隐藏项与 node_modules 已被 readEntries 过滤）。
  */
-async function collectSkillFilesIn(dir: string, out: string[], depth = 0): Promise<void> {
+async function collectSkillFilesIn(
+	dir: string,
+	out: string[],
+	depth = 0,
+	visited: Set<string> = new Set(),
+): Promise<void> {
 	if (depth >= MAX_SKILL_SCAN_DEPTH) return;
+	// 用 realpath 去重：多个重叠 root（祖先级/用户级/project 的 .agents/skills）指向同一
+	// 目录、或经符号链接绕回同一处时，只扫一次（P4；之前没有 visited，重复 syscall 偏多）。
+	const real = await realpath(dir).catch(() => dir);
+	if (visited.has(real)) return;
+	visited.add(real);
 	if ((await statKindAsync(dir)) !== "dir") return;
 
 	const entries = await readEntries(dir);
@@ -438,7 +450,7 @@ async function collectSkillFilesIn(dir: string, out: string[], depth = 0): Promi
 	await mapLimit(entries, 8, async (entry) => {
 		const full = join(dir, entry.name);
 		if ((await entryKind(entry, full)) === "dir") {
-			await collectSkillFilesIn(full, out, depth + 1);
+			await collectSkillFilesIn(full, out, depth + 1, visited);
 		}
 	});
 }
@@ -469,6 +481,8 @@ async function collectSkillFiles(cwd: string, settings: SettingsPair): Promise<s
 	roots.push(...resolveConfiguredPaths(settings.project.skills, join(cwd, ".pi")));
 
 	// 各 root 的 stat/递归互不依赖：并行跑（大 home / 多 root 时启动更快）。
+	// 所有 root 共享一个 visited（realpath）集合，避免重叠目录被重复遍历。
+	const visited = new Set<string>();
 	const perRoot = await Promise.all(
 		uniquePaths(roots).map(async (root) => {
 			const found: string[] = [];
@@ -476,7 +490,7 @@ async function collectSkillFiles(cwd: string, settings: SettingsPair): Promise<s
 			if (kind === "file") {
 				if (basename(root) === "SKILL.md") found.push(root);
 			} else if (kind === "dir") {
-				await collectSkillFilesIn(root, found);
+				await collectSkillFilesIn(root, found, 0, visited);
 			}
 			return found;
 		}),
@@ -943,7 +957,12 @@ async function getStartupData(cwd: string, force = false): Promise<StartupData> 
 	const key = pathKey(cwd);
 	if (!force) {
 		const cached = dataCache.get(key);
-		if (cached) return cached;
+		if (cached) {
+			// 真 LRU：命中后挪到队尾，避免正在用的 cwd 反被当成“最早插入”淘汰。
+			dataCache.delete(key);
+			dataCache.set(key, cached);
+			return cached;
+		}
 		const pending = dataPromiseCache.get(key);
 		if (pending) return pending;
 	}

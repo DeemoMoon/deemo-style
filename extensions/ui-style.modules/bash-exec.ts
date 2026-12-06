@@ -22,6 +22,7 @@ import {
 	BAD_RED,
 	BOLD_OFF,
 	BOLD_ON,
+	WidthKeyCache,
 	DIM_GRAY,
 	execClockText,
 	liveClockText,
@@ -152,18 +153,16 @@ function composeLoaderLine(line: string, clock: string, inner: number): string {
  */
 class ExecBoxView {
 	private readonly inst: BashExecLike;
-	private cacheKey?: string;
-	private cachedFull?: string[];
-	private cachedHead?: string[];
+	private readonly fullCache = new WidthKeyCache();
+	private readonly headCache = new WidthKeyCache();
 
 	constructor(inst: BashExecLike) {
 		this.inst = inst;
 	}
 
 	invalidate(): void {
-		this.cacheKey = undefined;
-		this.cachedFull = undefined;
-		this.cachedHead = undefined;
+		this.fullCache.invalidate();
+		this.headCache.invalidate();
 	}
 
 	/** 内容签名：任何一个字段变化都应重建整框。 */
@@ -192,29 +191,23 @@ class ExecBoxView {
 		const key = this.signature(width);
 		const inner = Math.max(1, Math.max(6, width - UI_INDENT_WIDTH) - 2);
 		if (this.inst.status !== "running") {
-			if (this.cachedFull !== undefined && this.cacheKey === key) {
-				return this.cachedFull;
-			}
-			this.cachedFull = this.assemble(width, inner, this.contentLines(inner, true));
-			this.cacheKey = key;
-			return this.cachedFull;
+			return this.fullCache.get(width, key, () =>
+				this.assemble(width, inner, this.contentLines(inner, true)),
+			);
 		}
 
 		// 只有“真在扫光”时才把命令行放到每帧路径；否则把它一起缓起来。
 		// 长命令（挤不进一行）本来就不扫光，却每帧重新 wrap 一次 2KB 文本是浪费
 		// （实测 ~350µs/帧）。
 		const animate = this.shimmers(inner);
-		if (this.cachedHead === undefined || this.cacheKey !== key) {
+		const head = this.headCache.get(width, key, () => {
 			const borderColor = this.borderColor();
 			const top = this.frameLine(borderColor, inner, "╭", "╮");
-			const body = animate
-				? this.outputSegments(inner)
-				: this.contentLines(inner, false);
-			this.cachedHead = [top, ...this.borderize(borderColor, inner, body)].map((line) =>
+			const body = animate ? this.outputSegments(inner) : this.contentLines(inner, false);
+			return [top, ...this.borderize(borderColor, inner, body)].map((line) =>
 				truncateToWidth(line, width, "…"),
 			);
-			this.cacheKey = key;
-		}
+		});
 
 		// loader 转圈行每帧新算，拼在静态部分与底边框之间；计时右对齐跟着每帧跳。
 		const borderColor = this.borderColor();
@@ -234,13 +227,13 @@ class ExecBoxView {
 					);
 		const loaderLines = this.borderize(borderColor, inner, loaderWithClock);
 		const bottom = this.frameLine(borderColor, inner, "╰", "╯");
-		// cachedHead 里的行在生成时已经 truncate 过、borderize 也会补到精确宽度；
+		// head 里的行在生成时已经 truncate 过、borderize 也会补到精确宽度；
 		// 每帧只需要处理这一帧新生成的那几行（loader / 命令行 / 底边框）。
 		const fit = (line: string) => truncateToWidth(line, width, "…");
 		return [
-			...(this.cachedHead[0] !== undefined ? [this.cachedHead[0]] : []),
+			...(head[0] !== undefined ? [head[0]] : []),
 			...commandLines.map(fit),
-			...this.cachedHead.slice(1),
+			...head.slice(1),
 			...loaderLines.map(fit),
 			fit(bottom),
 		];

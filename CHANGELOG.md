@@ -2,6 +2,14 @@
 
 ## [未发布]
 
+### 外部评审第六轮：正确性 + 性能 + 复用重构
+
+- **正确性**：`edit-preview` 把 `resolvePreviewPath` 挪进 try、调用链补 `.catch`（畸形 `file://` 不再让未处理拒绝崩进程）；`statusline` 的 `session_shutdown` 调 `footer.dispose()`（释放分支订阅/git 回调）；`user-message` 记录并还原被改写的主题 token；`editor` 给 `selectList.selectedText` 保存原函数、恒定重建（不叠加、可重打）；`LiveTailView.cacheKey` 恢复纯函数并删除 `refreshMs`/`WindowSnapshot` 死节流；`startup` 的 `dataCache` 改真 LRU；`resultOutput` 缓存加“文本总长度”校验（partial 原地追加不冻屏）；`panels`（历史回放计时）/`reading`（依赖 assistantStyle）注释修正。
+- **性能**：`textVersion` 版本号改为**构造时算一次**（`SummaryBlockView`/`SubagentResultView`/`AgentBlockView`，不再每帧 O(n) 哈希）；`recordRenderedLines` 只在缓存 miss 时记录；`collectSkillFiles` 加 realpath `visited` 去重。`statusline` render 触发 git（4s TTL）与 `CachedView` 截断经核实为可接受/非每帧成本，保持。
+- **复用/重构**：颜色字面量统一到 `theme` 常量；大小写不敏感判断单一出处（`CASE_INSENSITIVE_FS`）；抽出 `lruGet`/`lruSet` 把三处“满则全清”缓存改真 LRU；抽出 `contentWidthOf()` 统一块正文宽度口径；抽出 `WidthKeyCache` 供 `StatusLineFooter`/`ExecBoxView` 复用（`SessionInfoPanel` 的 rebuild 带鼠标命中副作用、形状不同，保留并注释）；`subagent-panel` 去掉双 `export *`（测试改从源模块 import）；`static-check.mjs` 增加**循环依赖检测**（补上 core barrel 让环更难查的缺口）。`三.6`（startup 固定金色小函数）与主题 token 用途不同，合理保留。
+- **工程**：`tests/run.sh` 能自动发现本机 `tsc`（PATH / pi 包内 / npx 缓存 / `TSC_BIN`）并打印类型债**摘要**（默认不阻塞，`UI_STYLE_TSC_FATAL=1` 才阻塞）；现存约 50 条为历史类型债。
+- 测试：192 → 195（resultOutput 追加失效 / LRU / contentWidthOf）；全绿。
+
 ### 外部评审第五轮：R1–R4 + O1–O4（内容版本号/去重/性能）
 
 - **R1–R3（`textVersion` 重建）**：新建 `content-version.ts`，把 `textVersion()` 从 `text.ts` 抽出并重写：

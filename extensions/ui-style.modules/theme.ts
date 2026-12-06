@@ -5,6 +5,8 @@
  * `core.ts` 仍原样 re-export，外部 import 不用改。
  */
 
+import { visibleWidth } from "@earendil-works/pi-tui";
+
 // ---- 一、功能开关 ------------------------------------------------------------
 
 /** 想临时停用某个功能块，把对应项改成 false（或注释掉）即可。 */
@@ -352,6 +354,23 @@ export const PREVIEW_CONNECTOR_LEAD = "  ";
 export const PREVIEW_CONNECTOR_GAP = "  ";
 /** 连接符占用的总列数（前导空格 + ⎿ + 后置空格）。 */
 export const PREVIEW_CONNECTOR_WIDTH = PREVIEW_CONNECTOR_LEAD.length + 1 + PREVIEW_CONNECTOR_GAP.length;
+
+/**
+ * 块正文可用宽度 = 宽 - 块缩进 - nest 缩进 - `⎿` 连接符 - hang（续行前缀多缩进）- extra。
+ *
+ * 全项目唯一出处（三.1）：以前 `width - UI_INDENT_WIDTH - nest - PREVIEW_CONNECTOR_WIDTH`
+ * 在 tail/panels/subagent-block/summary-blocks 各写一遍、还漂移过。改宽度口径只改这里。
+ */
+export function contentWidthOf(
+	width: number,
+	opts: { nest?: string; hang?: number; extra?: number } = {},
+): number {
+	const nestWidth = opts.nest ? visibleWidth(opts.nest) : 0;
+	return Math.max(
+		1,
+		width - UI_INDENT_WIDTH - nestWidth - PREVIEW_CONNECTOR_WIDTH - (opts.hang ?? 0) - (opts.extra ?? 0),
+	);
+}
 export const PREVIEW_CONNECTOR_FIRST = `${PREVIEW_CONNECTOR_LEAD}⎿${PREVIEW_CONNECTOR_GAP}`;
 export const PREVIEW_CONNECTOR_REST = " ".repeat(PREVIEW_CONNECTOR_WIDTH);
 
@@ -359,3 +378,9 @@ export const PREVIEW_CONNECTOR_REST = " ".repeat(PREVIEW_CONNECTOR_WIDTH);
 export interface ThemeLike {
 	fg(token: string, text: string): string;
 }
+
+/**
+ * 文件系统路径是否大小写不敏感（Windows / macOS）。
+ * 统一出处：path-text.ts 的 home 缩写与 startup.ts 的路径归一都用它，避免两份 drift。
+ */
+export const CASE_INSENSITIVE_FS = process.platform === "win32" || process.platform === "darwin";

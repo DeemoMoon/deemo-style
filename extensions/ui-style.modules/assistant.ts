@@ -807,7 +807,8 @@ export function patchAssistantMessageStyle(): void {
 		const frame = this.isStreaming === true ? Math.floor(Date.now() / ASSISTANT_STREAM_FRAME_MS) : 0;
 		const cache = this.__piAssistantStyleCache;
 		if (isAssistantCacheValid(cache, width, version, frame)) {
-			recordRenderedLines(renderedLinesKey(this), cache.lines.length);
+			// P2：命中即内容/宽度/帧都未变，行数也不变——不必每帧重写两张 Map。
+			// 只在 miss（下方）记录；agent_settled 时最后一条回复必然刚 miss 过。
 			return cache.lines;
 		}
 
