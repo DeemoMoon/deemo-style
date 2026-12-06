@@ -91,11 +91,12 @@ cp -r "$root/tests" "$tmp/tests"
 echo "---- 静态检查（用了别的模块的导出却没 import）"
 node "$root/tests/static-check.mjs"
 
-# 可选类型检查：jiti 只剥类型、static-check 只查 import，字段名写错 / details 形状
-# 变了只能靠行为测试兜。找得到 tsc 就跑一次 --noEmit；找不到就跳过（不阻塞）。
+# 类型检查：jiti 只剥类型、static-check 只查 import，字段名写错 / details 形状
+# 变了只能靠 tsc。找得到 tsc 就跑 --noEmit；**默认类型错误阻塞**（防债回归）；
+# 找不到 tsc 就跳过（不报错，装了/设 TSC_BIN 后自动生效）。
 #   TSC_BIN               显式指定 tsc（可执行，或 .../typescript/bin/tsc）
-#   UI_STYLE_TSC_STRICT=1 额外开 --strict
-#   UI_STYLE_TSC_FATAL=1  类型错误直接失败（默认仅提示，不阻塞单测）
+#   UI_STYLE_TSC_STRICT=1 额外开 --strict（当前也已是 0 错，可放心开）
+#   UI_STYLE_TSC_FATAL=0  放宽为“仅提示不阻塞”（默认 =1：类型错误阻塞）
 find_tsc() {
 	if [ -n "${TSC_BIN:-}" ] && [ -e "$TSC_BIN" ]; then printf '%s\n' "$TSC_BIN"; return 0; fi
 	if command -v tsc >/dev/null 2>&1; then command -v tsc; return 0; fi
@@ -121,9 +122,10 @@ if [ -n "$tsc_bin" ]; then
 		rm -f "$tsc_log"
 	else
 		errs="$(grep -c 'error TS' "$tsc_log" 2>/dev/null || true)"
-		echo "tsc: ${errs:-?} 个类型问题（存量类型债；完整日志见 $tsc_log）" >&2
+		echo "tsc: ${errs:-?} 个类型问题（完整日志见 $tsc_log）" >&2
 		if [ "${UI_STYLE_TSC_VERBOSE:-0}" = "1" ]; then cat "$tsc_log" >&2; fi
-		if [ "${UI_STYLE_TSC_FATAL:-0}" = "1" ]; then cat "$tsc_log" >&2; exit 1; fi
+		# 默认失败即阻塞（防类型债回归）；UI_STYLE_TSC_FATAL=0 可放宽为仅提示。
+		if [ "${UI_STYLE_TSC_FATAL:-1}" != "0" ]; then cat "$tsc_log" >&2; exit 1; fi
 	fi
 else
 	echo "---- 可选类型检查：未找到 tsc，跳过（装 typescript 或设 TSC_BIN 后自动启用）"
