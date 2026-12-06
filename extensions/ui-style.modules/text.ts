@@ -18,6 +18,7 @@ import {
 	ICON_CLOCK,
 	PANEL_PREVIEW_LINES,
 	RESET_FG,
+	sgr,
 	PREVIEW_CONNECTOR_FIRST,
 	PREVIEW_CONNECTOR_REST,
 	PREVIEW_CONNECTOR_WIDTH,
@@ -212,6 +213,23 @@ export function promptTokens(usage: UsageLike | undefined): number {
 	return usage ? (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0) : 0;
 }
 
+/**
+ * 缓存命中率（%）：`cacheRead / (input + cacheRead + cacheWrite)`。
+ *
+ * 没有缓存读写（cacheRead/cacheWrite 都为 0）或 prompt 为 0 时返回 undefined
+ * （显示 `--`，不误报 0%）。session-stats 与 subagent-data 共用同一口径，
+ * 别在两处各写一遍公式。
+ */
+export function cacheHitRateFromTotals(
+	input: number,
+	cacheRead: number,
+	cacheWrite: number,
+): number | undefined {
+	const prompt = input + cacheRead + cacheWrite;
+	if (prompt <= 0 || (cacheRead === 0 && cacheWrite === 0)) return undefined;
+	return (cacheRead / prompt) * 100;
+}
+
 /** 消息内容里的一个 thinking 块（pi-ai 的形状，只取这里用到的字段）。 */
 export interface ThinkingContentLike {
 	type?: string;
@@ -343,11 +361,41 @@ export function liveTitle(
 	elapsedMs: number,
 ): string {
 	// 首帧（<MIN_EXEC_CLOCK_MS）不拼耗时，与 liveClockText 同一阈值。
-	const timer =
-		elapsedMs < MIN_EXEC_CLOCK_MS ? "" : ` · ${ICON_CLOCK} ${formatPanelDuration(elapsedMs)}`;
-	const prefix = icon === "" ? "" : `${icon} `;
-	const plain = `${prefix}${label}${timer}`;
-	return `${BOLD_ON}${shimmerText(plain, accent, startedAt)}${BOLD_OFF}${RESET_FG}`;
+	return blockTitle({
+		icon,
+		label,
+		accent,
+		running: true,
+		startedAt,
+		extras: [elapsedMs < MIN_EXEC_CLOCK_MS ? undefined : `${ICON_CLOCK} ${formatPanelDuration(elapsedMs)}`],
+	});
+}
+
+/**
+ * 统一的块标题：`图标 文案 · extra1 · extra2`。
+ *
+ * C1：以前压缩指示 / 工具面板 / 思考块 / 摘要块 / 子代理块各写一份"图标+标题+时钟+扫光"，
+ * 视觉一致性靠人工同步。这里统一成一份：running 时整行扫光（需 startedAt），否则 accent 平色。
+ * 状态标记等特殊尾部由调用方拼在返回值后面（见 subagent-data 的 titleWithMark）。
+ */
+export interface BlockTitleSpec {
+	/** 前缀图标；"" 或 undefined 表示不带。 */
+	icon?: string;
+	label: string;
+	accent: Rgb;
+	/** 追加在 label 后的 ` · X` 片段；undefined/"" 跳过。 */
+	extras?: (string | undefined)[];
+	/** running 时整行扫光；否则 accent 平色。 */
+	running: boolean;
+	startedAt?: number;
+}
+export function blockTitle(spec: BlockTitleSpec): string {
+	const prefix = spec.icon ? `${spec.icon} ` : "";
+	const extras = (spec.extras ?? []).filter((x): x is string => x !== undefined && x !== "");
+	const plain = `${prefix}${spec.label}${extras.map((x) => ` · ${x}`).join("")}`;
+	return spec.running
+		? `${BOLD_ON}${shimmerText(plain, spec.accent, spec.startedAt)}${BOLD_OFF}${RESET_FG}`
+		: `${sgr(spec.accent)}${BOLD_ON}${plain}${BOLD_OFF}${RESET_FG}`;
 }
 
 /**
@@ -442,6 +490,22 @@ export function contentFingerprint(text: string, sample = 8): string {
 	if (length <= sample * 3) return `${length}:${text}`;
 	const middle = Math.floor(length / 2) - Math.floor(sample / 2);
 	return `${length}:${text.slice(0, sample)}:${text.slice(middle, middle + sample)}:${text.slice(-sample)}`;
+}
+
+/**
+ * 尾部加权内容指纹：长度 + 首 `head` 段 + 末 `tail` 段。
+ *
+ * 用于"必须失效"的缓存键位置（子代理结论、摘要块）：这些视图的内容在流式/追加时
+ * 几乎只在**末尾**增长或改写，所以把采样窗口重点放在尾部（默认末 64 字符），比
+ * `contentFingerprint` 的中段采样更不容易错过"结论末尾被等长改写"。
+ *
+ * 仍是**采样**（不是全量哈希）：极端情况下中间被等长改写仍会碰撞。要绝对正确请用
+ * 全量哈希/版本号，而不是靠它。
+ */
+export function tailFingerprint(text: string, head = 8, tail = 64): string {
+	const length = text.length;
+	if (length <= head + tail) return `${length}:${text}`;
+	return `${length}:${text.slice(0, head)}:${text.slice(-tail)}`;
 }
 
 /**
@@ -614,6 +678,82 @@ export function shortenTail(text: string, maxWidth: number): string {
 /** 纯可打印 ASCII（每个码位 1 列）。 */
 export const ASCII_ONLY = /^[\x20-\x7e]*$/;
 
+/**
+ * 安全取尾部（统一的底层原语，C2）：从 text 末尾截取，切点绝不落在代理对中间。
+ *
+ * - `unit: "chars"` 按 UTF-16 码元；`unit: "bytes"` 按 UTF-8 字节（切点保成对）。
+ * - `align`：截断后切点的吸附方式：
+ *   - `"none"` / `"surrogate"`：只保证不切断代理对；
+ *   - `"line"`：从切点起找下一个换行，从该行开始（丢掉半截首行）；
+ *   - `"sgr"`：先按 `"line"` 对齐；单行超长时若切点落在未结束的 SGR 里，
+ *     回退到 ESC 起点（避免留下 `[38;2;…m` 半截参数）。
+ *
+ * 内容本就未超限时原样返回（不做任何对齐）——这点与旧的 `tailSlice`/
+ * `cleanedTailText` 的"先判长再对齐"一致。返回子串不做 cleanText，调用方自行处理。
+ */
+export function takeTail(
+	text: string,
+	options: { limit: number; unit?: "chars" | "bytes"; align?: "none" | "line" | "sgr" | "surrogate" },
+): string {
+	const limit = options.limit;
+	const unit = options.unit ?? "chars";
+	const align = options.align ?? "none";
+	if (limit <= 0) return "";
+
+	let start: number;
+	if (unit === "bytes") {
+		start = tailStartByBytes(text, limit);
+	} else {
+		start = Math.max(0, text.length - limit);
+	}
+	// 未截断（整段都装得下）→ 原样返回，不对齐。
+	if (start <= 0) return text;
+	// 字符模式：切点落在代理对低位则少取一个，保成对。
+	if (unit === "chars") {
+		const c = text.charCodeAt(start);
+		if (c >= 0xdc00 && c <= 0xdfff) start -= 1;
+	}
+
+	if (align === "line" || align === "sgr") {
+		const newline = text.indexOf("\n", start);
+		if (newline !== -1 && (align === "line" || newline + 1 < text.length)) {
+			start = newline + 1;
+		} else if (align === "sgr") {
+			// 单行超长：若切点落在未结束的 SGR 序列中间，回退到 ESC 起点（最多回扫 40）。
+			const escape = text.lastIndexOf("\x1b", start);
+			if (escape !== -1 && escape >= start - 40) {
+				const end = text.indexOf("m", escape);
+				if (end === -1 || end - escape > 40) start = text.length;
+				else if (end >= start) start = escape;
+			}
+		}
+	}
+	return text.slice(start);
+}
+
+/** 按 UTF-8 字节从尾部返回 start 下标（不超 maxBytes，且不切断代理对）。 */
+function tailStartByBytes(text: string, maxBytes: number): number {
+	let bytes = 0;
+	let index = text.length;
+	while (index > 0) {
+		let width = 1;
+		let size = 0;
+		const low = text.charCodeAt(index - 1);
+		if (low >= 0xdc00 && low <= 0xdfff && index >= 2) {
+			const high = text.charCodeAt(index - 2);
+			if (high >= 0xd800 && high <= 0xdbff) {
+				width = 2;
+				size = 4;
+			}
+		}
+		if (size === 0) size = low < 0x80 ? 1 : low < 0x800 ? 2 : 3;
+		if (bytes + size > maxBytes) break;
+		bytes += size;
+		index -= width;
+	}
+	return index;
+}
+
 /** resultOutput 的按对象缓存：key 用 content 数组（pi 每次 render 都会包一个
  * 新对象，但 content 数组引用在多次渲染间稳定），同一结果不重复清洗。 */
 export const outputCache = new WeakMap<object, string>();
@@ -631,6 +771,15 @@ export function resultOutput(result: { content: Array<{ type: string; text?: str
 	).trim();
 	outputCache.set(cacheKey, text);
 	return text;
+}
+
+/** 数行数但**不** split 成数组：`split("\n")` 会为每行建子串（50KB 输出每帧白跑一趟 O(n) 分配），
+ * 这里只数换行符，O(n) 扫描、零数组分配。空串返回 0。 */
+export function countTextLines(text: string): number {
+	if (text === "") return 0;
+	let lines = 1;
+	for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) lines += 1;
+	return lines;
 }
 
 export function getTextComponent(context: { lastComponent: unknown }): Text {

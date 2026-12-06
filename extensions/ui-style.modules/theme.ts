@@ -21,6 +21,8 @@ export const FEATURES = {
 	infoBar: true,
 	/** 输入框下方状态栏。 */
 	statusline: true,
+	/** 状态栏第三行目录后面追加「技能加载三态」（未启用 / 启用 / 完全加载）。 */
+	statuslineSkills: true,
 	/** 启动页资源清单。 */
 	startupHeader: true,
 	/** 技能调用横幅样式。 */
@@ -45,7 +47,14 @@ export const FEATURES = {
 
 export type Rgb = readonly [number, number, number];
 
-/** 24-bit 前景色转义前缀。 */
+/**
+ * 前景色 SGR：发给终端的是 `ESC[38;2;R;G;B m`（**十进制**三个通道）。
+ *
+ * 代码里的颜色一律写成 `[r, g, b]` 元组（`mixRgb()` / `fg24()` / 色板都吃这个形状）；
+ * 文档/聊天里为了方便会写成十六进制 `#RRGGBB`，两者是同一个颜色的两种写法，
+ * `0x81` = 129 这种逐通道对应关系，但**代码里别混用**：十六进制要先 parseInt 拆成
+ * 三个通道，多一层转换 + 少了类型检查。
+ */
 export const sgr = (rgb: Rgb): string => `\x1b[38;2;${rgb[0]};${rgb[1]};${rgb[2]}m`;
 /** 用 24-bit 前景色渲染一段文字。 */
 export const fg24 = (rgb: Rgb, text: string): string => `${sgr(rgb)}${text}\x1b[39m`;
@@ -208,6 +217,20 @@ export const ACCENT_VIOLET: Rgb = [177, 142, 250]; // edit / grep / find
 export const OK_GREEN: Rgb = [63, 185, 80];
 export const WARN_YELLOW: Rgb = [227, 179, 65];
 export const BAD_RED: Rgb = [248, 81, 73];
+
+/**
+ * 状态栏的「危险距离」三色：ok = 青、warn = 黄、bad = 红。
+ *
+ * 只给"上下文占用（色条 + 百分比）"和"速度档"用；缓存命中率只在 ≥90% 时用青色
+ * 高亮一次（其余中性）；思考档位的**文字不上色**，只有输入框边框按档位取这三色
+ * （见 `levels.ts` 的 `thinkingBorderRgb()`）。
+ *
+ * 黄用工具面板那个 `WARN_YELLOW`：黄与红拉开 ~36° 色相、亮度也拉开，
+ * 小字号/单格色条下才分得清（原来的橙与红只差 13°、亮度差 0.2%）。
+ */
+export const LEVEL_CYAN: Rgb = [99, 187, 208];
+export const LEVEL_YELLOW: Rgb = WARN_YELLOW;
+export const LEVEL_RED: Rgb = [240, 63, 36];
 /** 预览内容 / 分隔符的暗灰。 */
 export const MUTED = "\x1b[38;2;128;128;128m";
 /** 更暗一档的灰：未占用格子 / `!!` 边框。 */

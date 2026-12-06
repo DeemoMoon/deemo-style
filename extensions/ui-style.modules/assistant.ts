@@ -15,8 +15,6 @@ import {
 	AssistantMessageComponent,
 } from "@earendil-works/pi-coding-agent";
 import {
-	BOLD_OFF,
-	BOLD_ON,
 	CachedView,
 	clockText,
 	DIM_GRAY,
@@ -34,13 +32,13 @@ import {
 	RESET_FG,
 	SKY_BLUE,
 	shimmerFrame,
-	shimmerText,
 	patchPrototypeSlots,
 	prototypeOriginal,
 	unpatchPrototypeSlots,
 	tailWindow,
+	takeTail,
+	blockTitle,
 	stripAnsi,
-	THINKING_YELLOW,
 	THINKING_YELLOW_RGB,
 	touchClock,
 	UI_INDENT,
@@ -183,6 +181,17 @@ interface RuntimePrototype {
 	isStreaming?: boolean;
 	contentContainer?: {
 		children?: RuntimeChild[];
+		/**
+		 * pi-tui `Container` 的运行时布局缓存（1.6+）：`parts[i]` 是第 i 个子组件
+		 * 刚渲染出的行数组，`parts[i].length` 就是它的高度。Container.render 每帧
+		 * 填好它，直接读就不必再把每个子组件渲染一遍来量高。
+		 */
+		childLines?: {
+			width: number;
+			children?: readonly RuntimeChild[];
+			parts?: ReadonlyArray<readonly string[]>;
+		};
+		/** 更早 pi-tui 的旧字段名（已废弃，仅兼容）：直接带每块高度。 */
 		mouseLayout?: {
 			width: number;
 			children?: Array<{ component: RuntimeChild; height: number }>;
@@ -382,26 +391,51 @@ export function stripBackgroundSgr(line: string): string {
  * - `textLine`：第一条“正文”行的行号。正文是第一个未被 MouseRegion 包裹的
  *   Markdown/Text。`-1` 表示没有正文（不显示图标），`undefined` 表示读不到内部结构。
  *
- * Container.render 会把每个子组件的高度记录在 mouseLayout 里，直接复用，避免
- * streaming 时把 thinking 内容重复渲染一遍。
+ * Container.render 会把每个子组件刚渲染出的行记录在 `childLines.parts` 里，
+ * 直接复用其长度即可，避免 streaming 时把 thinking 内容重复渲染一遍。
  */
 interface AssistantContentLayout {
 	mask: boolean[];
 	textLine: number | undefined;
 }
 
+/**
+ * 取 contentContainer 的“子块 + 高度”布局。
+ *
+ * 优先用 pi-tui 刚渲染完的布局缓存（`childLines.parts`），直接拿每块行数；
+ * 没有时才退到旧字段 `mouseLayout`，最后才兜底逐块 `render` 量高（成本最高）。
+ */
+function contentChildLayout(
+	container: NonNullable<RuntimePrototype["contentContainer"]>,
+	width: number,
+): Array<{ component: RuntimeChild; height: number }> | undefined {
+	const lines = container.childLines;
+	if (lines && lines.width === width && Array.isArray(lines.parts)) {
+		const components = Array.isArray(lines.children)
+			? lines.children
+			: (container.children ?? []);
+		return components.map((component, index) => ({
+			component,
+			height: lines.parts?.[index]?.length ?? 0,
+		}));
+	}
+
+	const layout = container.mouseLayout;
+	if (layout?.width === width && Array.isArray(layout.children)) {
+		return layout.children;
+	}
+
+	return container.children?.map((child) => ({
+		component: child,
+		height: child.render(width).length,
+	}));
+}
+
 function analyzeContentLayout(instance: RuntimePrototype, width: number): AssistantContentLayout {
 	const container = instance.contentContainer;
 	if (!container) return { mask: [], textLine: undefined };
 
-	const layout = container.mouseLayout;
-	const children =
-		layout?.width === width && Array.isArray(layout.children)
-			? layout.children
-			: container.children?.map((child) => ({
-					component: child,
-					height: child.render(width).length,
-				}));
+	const children = contentChildLayout(container, width);
 	if (!children) return { mask: [], textLine: undefined };
 
 	const mask: boolean[] = [];
@@ -506,16 +540,10 @@ const THINKING_REFRESH_MS = 150;
 const THINKING_TAIL_TEXTS = 2;
 const THINKING_TAIL_CHARS = 8 * 1024;
 
-/** 取 text 的末尾 limit 个字符，并对齐到行首（丢掉半截的第一行）。 */
+/** 取 text 的末尾 limit 个字符，并对齐到行首（丢掉半截的第一行）。
+ * 底层用统一的 takeTail（C2）：字符模式 + 换行对齐。 */
 function tailSlice(text: string, limit: number): string {
-	if (text.length <= limit) return text;
-	let start = text.length - limit;
-	// 不要从代理对的低位开始切，否则会留下孤立 surrogate。
-	const code = text.charCodeAt(start);
-	if (code >= 0xdc00 && code <= 0xdfff) start -= 1;
-	const slice = text.slice(start);
-	const newline = slice.indexOf("\n");
-	return newline === -1 ? slice : slice.slice(newline + 1);
+	return takeTail(text, { limit, unit: "chars", align: "line" });
 }
 
 class ThinkingPreviewView extends CachedView {
@@ -640,10 +668,15 @@ class ThinkingPreviewView extends CachedView {
 			const styled = index === 0 && total > 1 ? `${DIM_GRAY}${row}${RESET_FG}` : `${MUTED}${row}${RESET_FG}`;
 			emit([styled]);
 		});
-		// 静态光标（不闪）表示还在输出；完成后定格，不再有光标
+		// 静态光标（不闪）表示还在输出；完成后定格，不再有光标。
+		//
+		// 光标占 1 列：满宽的最后一行要先截掉 1 列再拼，否则整行变成 width+1，
+		// `CachedView.render()` 的统一截断会把它连同正文末字一起换成 "…"
+		// （`LiveTailView` 用 reserveCursor 预留列宽，这里按行截更省事、不改排版）。
 		if (!finished) {
 			const last = lines.length - 1;
-			lines[last] = `${lines[last]}${DIM_GRAY}▍${RESET_FG}`;
+			const body = truncateToWidth(lines[last] ?? "", Math.max(0, width - 1), "");
+			lines[last] = `${body}${DIM_GRAY}▍${RESET_FG}`;
 		}
 		return lines;
 	}
@@ -658,16 +691,17 @@ const ITALIC_OFF = "\x1b[23m";
 function thinkingHeader(record: ThinkingTiming): string {
 	const finished = record.unknown || record.endedAt !== undefined;
 	const elapsed = record.unknown ? undefined : clockText(record);
-	// 标题行：图标 + 「思考/思考中...」+ 时钟 + 耗时。
-	// 思考中时**整行一起扫光**（与工具面板一致：亮带从图标一路扫到耗时），
-	// 结束后恢复平色。
-	const plain = `${ICON_THINKING} ${finished ? "思考" : "思考中..."}${
-		elapsed === undefined ? "" : ` · ${ICON_CLOCK} ${elapsed}`
-	}`;
-	const body = finished
-		? `${THINKING_YELLOW}${BOLD_ON}${plain}${BOLD_OFF}`
-		: `${BOLD_ON}${shimmerText(plain, THINKING_YELLOW_RGB, record.startedAt)}${BOLD_OFF}`;
-	return `${ITALIC_OFF}${body}${RESET_FG}`;
+	// 图标 + 「思考/思考中...」+ 时钟 + 耗时；思考中整行扫光。统一走 blockTitle（C1）。
+	const title = blockTitle({
+		icon: ICON_THINKING,
+		label: finished ? "思考" : "思考中...",
+		accent: THINKING_YELLOW_RGB,
+		running: !finished,
+		startedAt: record.startedAt,
+		extras: [elapsed === undefined ? undefined : `${ICON_CLOCK} ${elapsed}`],
+	});
+	// 思考标签前面带斜体复位，抵消 pi 对 thinking 文本的斜体设置。
+	return `${ITALIC_OFF}${title}`;
 }
 
 /** 字符串数组逐项相等（思考链预览的复用判定，不拼字符串、不 join）。 */

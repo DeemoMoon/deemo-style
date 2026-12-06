@@ -203,6 +203,33 @@ function fenceClose(line: string, fence: Fence): boolean {
 	const marker = match[1]!;
 	return marker[0] === fence.char && marker.length >= fence.length;
 }
+/**
+ * 逐行遍历，fence 开/关行原样输出、fence 内部的行也原样输出，只把**代码块外**的
+ * 行交给 `fn`。
+ *
+ * 用户消息加粗与助手标题改写都需要"只改代码块外"，以前两处各写一份 fence 循环
+ * （`fenceOpen/fenceClose` 共享、但遍历各一份），改一处很容易漏另一处。
+ */
+function mapOutsideFences(lines: readonly string[], fn: (line: string) => string): string[] {
+	const out: string[] = [];
+	let fence: Fence | undefined;
+	for (const line of lines) {
+		if (fence !== undefined) {
+			if (fenceClose(line, fence)) fence = undefined;
+			out.push(line);
+			continue;
+		}
+		const opened = fenceOpen(line);
+		if (opened !== undefined) {
+			fence = opened;
+			out.push(line);
+			continue;
+		}
+		out.push(fn(line));
+	}
+	return out;
+}
+
 const USER_TABLE_ROW = /^\s*\|/;
 // 只有“形如标签”的行（< 或 </ 后跟字母）才按 HTML 处理。
 const USER_HTML_LINE = /^\s*<\/?[A-Za-z]/;
@@ -222,26 +249,11 @@ function userLeadingPrefix(line: string): string {
  * 悬挂缩进就会和「正文落到 GUTTER 列」的设计错位。
  */
 export function transformUserMarkdown(markdown: string, rewriteHeadings = false): string {
-	const lines = markdown.split("\n");
-	const out: string[] = [];
-	let fence: Fence | undefined;
 	let sparkleAdded = false;
 
-	for (const rawLine of lines) {
-		if (fence !== undefined) {
-			if (fenceClose(rawLine, fence)) fence = undefined;
-			out.push(rawLine);
-			continue;
-		}
-		const opened = fenceOpen(rawLine);
-		if (opened !== undefined) {
-			fence = opened;
-			out.push(rawLine);
-			continue;
-		}
+	const transformLine = (rawLine: string): string => {
 		if (!rawLine.trim() || USER_TABLE_ROW.test(rawLine) || USER_HTML_LINE.test(rawLine) || USER_HR.test(rawLine)) {
-			out.push(rawLine);
-			continue;
+			return rawLine;
 		}
 
 		// 用户消息里的 h3~h6 也改写成 ▸；在加粗/图标之前做，避免把 "###" 一起加粗。
@@ -257,19 +269,17 @@ export function transformUserMarkdown(markdown: string, rewriteHeadings = false)
 
 		const prefix = userLeadingPrefix(line);
 		const content = line.slice(prefix.length);
-		if (!content.trim()) {
-			out.push(line);
-			continue;
-		}
+		if (!content.trim()) return line;
 
 		// 图标落在块级前缀（引用/标题/列表标记）**之前**：永远在第 0 列，
 		// 与助手消息图标同列；插进前缀之后会被算进引用块/标题内容，
 		// 悬挂缩进就错位了。加粗只包内容，不动前缀（前缀是结构标记）。
 		const icon = sparkleAdded ? "" : `\uE370 `;
 		sparkleAdded = true;
-		out.push(`${icon}${prefix}${BOLD_ON}${content}${BOLD_OFF}`);
-	}
+		return `${icon}${prefix}${BOLD_ON}${content}${BOLD_OFF}`;
+	};
 
+	const out = mapOutsideFences(markdown.split("\n"), transformLine);
 	// 消息以代码块/表格开头时，图标单独占一行。
 	return sparkleAdded ? out.join("\n") : `\uE370\n\n${markdown}`;
 }
@@ -289,32 +299,18 @@ const DEEP_HEADING_MARKER = "\u25b8";
  * 只影响显示，会话里存的仍是原始 markdown。
  */
 function rewriteDeepHeadings(markdown: string, theme: ExtensionContext["ui"]["theme"]): string {
-	let fence: Fence | undefined;
-	return markdown
-		.split("\n")
-		.map((line) => {
-			if (fence !== undefined) {
-				if (fenceClose(line, fence)) fence = undefined;
-				return line;
-			}
-			const opened = fenceOpen(line);
-			if (opened !== undefined) {
-				fence = opened;
-				return line;
-			}
+	const out = mapOutsideFences(markdown.split("\n"), (line) => {
+		const match = DEEP_HEADING.exec(line);
+		if (!match) return line;
 
-			const match = DEEP_HEADING.exec(line);
-			if (!match) return line;
+		const [, quote, , , text] = match;
+		// 流式中 "### " 刚打出来、标题还没内容：先按原样放着，避免闪一个空 ▸。
+		if (!text.trim()) return line;
 
-			const [, quote, hashes, , text] = match;
-			// 流式中 "### " 刚打出来、标题还没内容：先按原样放着，避免闪一个空 ▸。
-			if (!text.trim()) return line;
-
-			const marker = DEEP_HEADING_MARKER;
-			// 颜色用主题的 mdHeading，和 h1/h2 完全一致；加粗由 BOLD_OFF 收尾。
-			return `${quote}${BOLD_ON}${theme.fg("mdHeading", `${marker} ${text}`)}${BOLD_OFF}`;
-		})
-		.join("\n");
+		// 颜色用主题的 mdHeading，和 h1/h2 完全一致；加粗由 BOLD_OFF 收尾。
+		return `${quote}${BOLD_ON}${theme.fg("mdHeading", `${DEEP_HEADING_MARKER} ${text}`)}${BOLD_OFF}`;
+	});
+	return out.join("\n");
 }
 
 export function setupMarkdownTransforms(pi: ExtensionAPI): void {

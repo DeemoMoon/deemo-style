@@ -264,6 +264,26 @@ test("思考块：结束时同一拍内的等长改写也要立刻显示（joine
 	}
 });
 
+test("思考块：满宽行 + 光标 `▍` 不吞正文（光标不会被截成 …）", () => {
+	// 宽度扫一遍：总有若干宽度会让最后一行正好占满内容区（那时多拼 1 列光标就会溢出）。
+	// 只看"所有行不超宽 + 末行仍以光标结尾"，不依赖具体的 padding/折行实现。
+	for (let width = 20; width <= 60; width++) {
+		const comp = new piMain.AssistantMessageComponent(undefined, true);
+		comp.updateContent(
+			{ content: [{ type: "thinking", thinking: "x".repeat(70) }], timestamp: 5_151_515 },
+			true,
+		);
+		const lines = comp.render(width);
+		for (const line of lines) {
+			assert.ok(visibleWidth(line) <= width, `width=${width} 超宽：${visibleWidth(line)}`);
+		}
+		const visible = lines.map(strip).filter((line) => line.trim() !== "");
+		const last = visible[visible.length - 1] ?? "";
+		assert.ok(last.endsWith("▍"), `width=${width} 最后一行应以光标结尾：${JSON.stringify(last)}`);
+		assert.ok(!last.endsWith("…"), `width=${width} 光标不该被截成省略号：${JSON.stringify(last)}`);
+	}
+});
+
 test("B4 `!` 回放（构造即完成）不显示假耗时", () => {
 	const exec = new piMain.BashExecutionComponent("echo hi", { requestRender() {} }, false, 1);
 	exec.appendOutput("hi\n");
@@ -585,6 +605,16 @@ test("session_start 接线：状态栏 / 信息条 / 输入框 / 启动页都能
 
 	const statuslineText = strip(footer.render(120).join("\n"));
 	assert.ok(statuslineText.includes("demo-model(demo)"), statuslineText);
+
+	// 极窄终端：启动页也不能输出超宽行（普通模式 pi-tui 会直接抛错）
+	for (const narrow of [8, 12, 20]) {
+		for (const line of header.render(narrow)) {
+			assert.ok(
+				visibleWidth(line) <= narrow,
+				`width=${narrow} 启动页超宽：${visibleWidth(line)} 列`,
+			);
+		}
+	}
 	assert.ok(statuslineText.includes("Ctx"), statuslineText);
 	const headerText = strip(header.render(120).join("\n"));
 	assert.ok(headerText.includes("AGENTS.md"), headerText);
@@ -766,7 +796,7 @@ test("工作中：月相转圈 + 亮黄↔暗紫滚动呼吸文案", async () =>
 	}
 });
 
-test("信息条图标：沙漏 4 帧轮转 + 速度档字形，宽度不抖、沙漏颜色恒定（不闪）", async () => {
+test("信息条图标：沙漏 4 帧轮转（不上色）+ 速度档字形，宽度不抖", async () => {
 	let widget;
 	const tui = { requestRender() {}, terminal: { rows: 40 } };
 	const sessionManager = {
@@ -828,9 +858,8 @@ test("信息条图标：沙漏 4 帧轮转 + 速度档字形，宽度不抖、�
 			plains.push(plain);
 			rawLines.push(line);
 			widths.push(visibleWidth(line));
-			// 取该行最后一个 24-bit 前景色（就是沙漏的颜色）
-			const found = [...line.matchAll(/\x1b\[38;2;(\d+);(\d+);(\d+)m/g)];
-			colors.push(found[found.length - 1]?.[0] ?? "");
+			// 收集整行所有 24-bit 前景色（现在只应有速度图标的那一个）
+			for (const match of line.matchAll(/\x1b\[38;2;\d+;\d+;\d+m/g)) colors.push(match[0]);
 		}
 
 		// 1) 出现 4 种不同的沙漏字形，且顺序是给定的轮转
@@ -840,8 +869,12 @@ test("信息条图标：沙漏 4 帧轮转 + 速度档字形，宽度不抖、�
 		// 2) 整行宽度全程不变（字形都是 1 列，不会左右抖）
 		assert.equal(new Set(widths).size, 1, `宽度抖动: ${[...new Set(widths)].join(",")}`);
 
-		// 3) 颜色全程恒定：只轮转字形、不做亮度脉冲（闪烁的根源就是那个包络）
-		assert.equal(new Set(colors).size, 1, `沙漏颜色应恒定，实际 ${new Set(colors).size} 种`);
+		// 3) 沙漏不再单独上色：整行唯一的 24-bit 前景色是速度图标的三档色（这里落到最低档 = 青）
+		assert.deepEqual(
+			[...new Set(colors)],
+			["\x1b[38;2;99;187;208m"],
+			`整行应只有速度图标带色，实际 ${[...new Set(colors)].join(" | ")}`,
+		);
 
 		// 4) 速度图标：本测试里没有真实速度 → 固定落在最低档（天青速度表），
 		//    且动画只改亮度不改字形（所以整段采样里只应出现这一个速度字形）
@@ -853,19 +886,24 @@ test("信息条图标：沙漏 4 帧轮转 + 速度档字形，宽度不抖、�
 		}
 		assert.deepEqual([...speedGlyphs], ["\udb83\udf86"], `应只有最低档速度字形，实际 ${[...speedGlyphs].join(",")}`);
 
-		// 两个图标后面的空格都必须在染色范围内（PUA 双宽终端否则会露出白色填充格）
+		// 速度图标后面的空格要在染色范围内（PUA 可能被终端按 2 列渲染）
 		const one = rawLines[0] ?? "";
-		assert.match(one, /[\u{F051F}\u{F199F}\u{F06AD}\u{F078C}] \x1b\[39m/u, "沙漏后的空格应仍在染色范围内");
 		assert.match(one, /[\u{F0F86}\u{F0F85}\u{F04C5}] \x1b\[39m/u, "速度图标后的空格应仍在染色范围内");
+		// 沙漏：字形 + 空格，前面不该紧跟颜色序列
+		assert.doesNotMatch(
+			one,
+			/\x1b\[38;2;[^m]*m[\u{F051F}\u{F199F}\u{F06AD}\u{F078C}]/u,
+			`沙漏不该再上色：${JSON.stringify(one)}`,
+		);
 	} finally {
 		Date.now = realNow;
 		for (const h of handlers.get("agent_settled") ?? []) await h({ type: "agent_settled" }, ctx);
 	}
 });
 
-test("速度图标：3 档字形+颜色，档内按 6s/4s/2s 平滑呼吸", async () => {
+test("速度图标：3 档字形各配一色（≤60 青 / 61~150 黄 / ≥151 红），不做亮度呼吸", async () => {
 	const infobar = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/infobar.ts", import.meta.url)));
-	const { speedFrame, speedIdleFrame, speedTier } = infobar;
+	const { speedIcon, speedTier } = infobar;
 
 	// 1) 三档字形（60 / 150 是档位边界，含边界）
 	const tiers = [
@@ -877,60 +915,183 @@ test("速度图标：3 档字形+颜色，档内按 6s/4s/2s 平滑呼吸", asyn
 		{ speed: 9999, glyph: "\udb81\udcc5" },
 	];
 	for (const tier of tiers) {
-		assert.equal(speedFrame(0, tier.speed).glyph, tier.glyph, `${tier.speed} tok/s 字形不对`);
+		assert.equal(speedIcon(tier.speed).glyph, tier.glyph, `${tier.speed} tok/s 字形不对`);
 		assert.equal(speedTier(tier.speed).glyph, tier.glyph);
 	}
-	assert.equal(speedFrame(0, undefined).glyph, "\udb83\udf86", "无速度数据落到最低档");
+	assert.equal(speedIcon(undefined).glyph, "\udb83\udf86", "无速度数据落到最低档");
 
-	// 2) 颜色色相：天青 B>G>R、黄 R≥G>B、红 R>G≥B
-	const rgbOf = (frame) => {
-		const m = /38;2;(\d+);(\d+);(\d+)/.exec(frame.color);
+	// 2) 一个档位一个颜色（速度表的"热"隐喻），固定色、不做亮度动画
+	const rgbOf = (icon) => {
+		const m = /38;2;(\d+);(\d+);(\d+)/.exec(icon.color);
 		return [Number(m[1]), Number(m[2]), Number(m[3])];
 	};
-	const [br, bg, bb] = rgbOf(speedFrame(0, 10));
-	assert.ok(bb > bg && bg > br, `天青应 B>G>R：${br},${bg},${bb}`);
-	const [yr, yg, yb] = rgbOf(speedFrame(0, 100));
-	assert.ok(yr >= yg && yg > yb, `黄应 R≥G>B：${yr},${yg},${yb}`);
-	const [rr, rg, rb] = rgbOf(speedFrame(0, 300));
-	assert.ok(rr > rg && rg >= rb, `红应 R>G≥B：${rr},${rg},${rb}`);
+	assert.deepEqual(rgbOf(speedIcon(0)), [99, 187, 208], "慢档 = 青");
+	assert.deepEqual(rgbOf(speedIcon(60)), [99, 187, 208], "60 仍是青");
+	assert.deepEqual(rgbOf(speedIcon(61)), [227, 179, 65], "61 进入中档 = 黄");
+	assert.deepEqual(rgbOf(speedIcon(150)), [227, 179, 65], "150 仍在中档");
+	assert.deepEqual(rgbOf(speedIcon(151)), [240, 63, 36], "151 进入快档 = 红");
+	assert.deepEqual(rgbOf(speedIcon(300)), [240, 63, 36], "更快仍是红");
+	assert.deepEqual(rgbOf(speedIcon(undefined)), [99, 187, 208], "无数据落到最低档");
 
-	// 3) 呼吸周期按档：低 6s / 中 4s / 高 2s
-	assert.equal(speedFrame(0, 10).breathMs, 6000, "低档应 6s");
-	assert.equal(speedFrame(0, 100).breathMs, 4000, "中档应 4s");
-	assert.equal(speedFrame(0, 200).breathMs, 2000, "高档应 2s");
+	// 3) 没有任何时间参数：同一速度永远同一颜色（这就是"不做动画"）
+	assert.equal(speedIcon.length, 1, "speedIcon 不应再接受时间参数");
+	assert.equal(speedIcon(10).color, speedIcon(10).color);
+	assert.equal(speedIcon(200).color, speedIcon(200).color);
 
-	// 4) 平滑呼吸：两端落在 45% / 100%，前半周期单调上升
-	const period = speedFrame(0, 10).breathMs;
-	assert.ok(Math.abs(speedFrame(0, 10).intensity - 0.45) < 0.01, "周期起点应为最暗 45%");
-	assert.ok(Math.abs(speedFrame(period / 2, 10).intensity - 1) < 0.01, "半个周期应为最亮 100%");
-	let previous = -1;
-	for (let t = 0; t <= period / 2; t += period / 24) {
-		const value = speedFrame(t, 10).intensity;
-		assert.ok(value >= previous - 1e-9, "前半周期应单调上升（不能跳变）");
-		previous = value;
-	}
-
-	// 5) 不闪：相邻 50ms 采样（实际帧率）的亮度差必须很小
-	for (const speed of [10, 100, 200]) {
-		const p = speedFrame(0, speed).breathMs;
-		let maxDelta = 0;
-		let minIntensity = 1;
-		for (let t = 0; t < p; t += 50) {
-			const a = speedFrame(t, speed).intensity;
-			const b = speedFrame(t + 50, speed).intensity;
-			maxDelta = Math.max(maxDelta, Math.abs(b - a));
-			minIntensity = Math.min(minIntensity, a);
-		}
-		assert.ok(maxDelta < 0.1, `${speed} tok/s 相邻帧亮度差应 <0.1，实际 ${maxDelta.toFixed(3)}`);
-		assert.ok(minIntensity >= 0.44, `${speed} tok/s 不应熄灭，最暗 ${minIntensity.toFixed(2)}`);
-	}
-
-	// 6) 空闲帧：字形随档、亮度固定在中位
-	const idle = speedIdleFrame(100);
-	assert.equal(idle.glyph, speedFrame(0, 100).glyph);
-	assert.ok(Math.abs(idle.intensity - 0.725) < 0.01, `空闲亮度应为中位，实际 ${idle.intensity}`);
+	// 4) 旧的呼吸帧 API 已移除，避免有人再把它接回去
+	assert.equal(infobar.speedFrame, undefined);
+	assert.equal(infobar.speedIdleFrame, undefined);
 });
 
+
+test("状态栏档位文字不单独上色（走主题 text 色，档位色交给输入框边框）", async () => {
+	// statusline.ts 用了 TS 参数属性（Node 的 strip-only 不支持），必须走 jiti
+	const { setupStatusline } = await jiti.import(
+		fileURLToPath(new URL("../extensions/ui-style.modules/statusline.ts", import.meta.url)),
+	);
+	const localHandlers = new Map();
+	let level = "off";
+	const pi = {
+		on(event, fn) {
+			localHandlers.set(event, [...(localHandlers.get(event) ?? []), fn]);
+		},
+		getThinkingLevel: () => level,
+	};
+	setupStatusline(pi);
+	let footer;
+	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const footerData = {
+		getGitBranch: () => "main",
+		getExtensionStatuses: () => new Map(),
+		getAvailableProviderCount: () => 1,
+		onBranchChange: () => () => {},
+	};
+	const sessionManager = {
+		getCwd: () => "/tmp",
+		getSessionId: () => "session-level",
+		getSessionName: () => "档位用例",
+		getLeafId: () => "leaf-level",
+		getBranch: () => [],
+		getEntries: () => [],
+		getLeafEntry: () => undefined,
+		getEntry: () => undefined,
+		getLabel: () => undefined,
+		getHeader: () => null,
+		getTree: () => [],
+		buildContextEntries: () => [],
+		buildSessionProjection: () => ({}),
+	};
+	const ctx = {
+		mode: "tui",
+		cwd: "/tmp",
+		model: { id: "demo", provider: "p", contextWindow: 200_000 },
+		sessionManager,
+		getContextUsage: () => ({ tokens: 1000, contextWindow: 200_000, percent: 0.5 }),
+		ui: {
+			theme,
+			setFooter(factory) {
+				footer = factory(tui, theme, footerData);
+			},
+		},
+	};
+	try {
+		for (const handler of localHandlers.get("session_start") ?? []) {
+			await handler({ type: "session_start" }, ctx);
+		}
+		assert.ok(footer, "footer 没挂上");
+
+		// 测试主题的 fg("text") → 100,100,100：所有档位都走它，没有专属色
+		const levelColor = (value) => {
+			level = value;
+			const line = footer.render(120)[0] ?? "";
+			const match = new RegExp(
+				`\\u001b\\[38;2;(\\d+);(\\d+);(\\d+)m${value}\\u001b\\[39m`,
+			).exec(line);
+			return match ? `${match[1]},${match[2]},${match[3]}` : undefined;
+		};
+		for (const value of ["off", "minimal", "low", "medium", "high", "xhigh", "max"]) {
+			assert.equal(levelColor(value), "100,100,100", `${value} 应走主题 text 色`);
+		}
+	} finally {
+		for (const handler of localHandlers.get("session_shutdown") ?? []) {
+			await handler({ type: "session_shutdown" });
+		}
+	}
+});
+
+test("输入框边框按思考档位上色（off 默认 / low 青 / high 黄 / max 红），bash 模式仍走 bashMode", async () => {
+	const { setupRoundedEditor } = await import("../extensions/ui-style.modules/editor.ts");
+	const localHandlers = new Map();
+	let level = "off";
+	const pi = {
+		on(event, fn) {
+			localHandlers.set(event, [...(localHandlers.get(event) ?? []), fn]);
+		},
+		getThinkingLevel: () => level,
+	};
+	setupRoundedEditor(pi);
+	let factory;
+	const tui = { requestRender() {}, terminal: { rows: 30, columns: 80 } };
+	const ctx = {
+		mode: "tui",
+		ui: {
+			theme,
+			setEditorComponent(f) {
+				factory = f;
+			},
+			setWorkingIndicator() {},
+			setWorkingMessage() {},
+		},
+		isIdle: () => true,
+	};
+	try {
+		for (const handler of localHandlers.get("session_start") ?? []) {
+			await handler({ type: "session_start" }, ctx);
+		}
+		assert.ok(factory, "没注册输入框组件");
+
+		// 上边框第一个 ANSI 颜色就是边框色（测试主题的 borderColor 不加色 → undefined）
+		const borderRgb = (value, text = "hello") => {
+			level = value;
+			const editor = factory(tui, theme, { matches: () => false });
+			editor.setText?.(text);
+			const line = editor.render(40)[0] ?? "";
+			const match = /38;2;(\d+);(\d+);(\d+)/.exec(line);
+			return match ? `${match[1]},${match[2]},${match[3]}` : undefined;
+		};
+
+		assert.equal(borderRgb("off"), undefined, "off 用终端默认边框色");
+		assert.equal(borderRgb("bogus"), undefined, "未知档位退回默认色");
+		assert.equal(borderRgb("minimal"), "99,187,208", "minimal = 青");
+		assert.equal(borderRgb("low"), "99,187,208", "low = 青");
+		assert.equal(borderRgb("medium"), "227,179,65", "medium = 黄");
+		assert.equal(borderRgb("high"), "227,179,65", "high = 黄");
+		assert.equal(borderRgb("xhigh"), "240,63,36", "xhigh = 红");
+		assert.equal(borderRgb("max"), "240,63,36", "max = 红");
+
+		// pi 自己写 borderColor 会被忽略（颜色以我们的档位映射为准）
+		level = "low";
+		const editor = factory(tui, theme, { matches: () => false });
+		editor.borderColor = (text) => `\u001b[38;2;9;9;9m${text}\u001b[39m`;
+		const frame = editor.render(40)[0] ?? "";
+		assert.ok(frame.includes("38;2;99;187;208"), `仍应是 low 的青：${JSON.stringify(frame)}`);
+		assert.ok(!frame.includes("38;2;9;9;9"), "不该采用 pi 写入的 ramp 色");
+
+		// bash 模式（! 开头）：边框与 `»` 都用 bashMode（测试主题 → 100,100,100）
+		level = "max";
+		const bash = factory(tui, theme, { matches: () => false });
+		bash.setText?.("!ls");
+		const bashLines = bash.render(40);
+		const bashFrame = bashLines[0] ?? "";
+		assert.ok(bashFrame.includes("38;2;100;100;100"), `bash 边框应走 bashMode：${JSON.stringify(bashFrame)}`);
+		const promptLine = bashLines.find((line) => line.includes("»")) ?? "";
+		assert.ok(promptLine.includes("38;2;100;100;100"), `» 应仍用 bashMode 色：${JSON.stringify(promptLine)}`);
+	} finally {
+		for (const handler of localHandlers.get("session_shutdown") ?? []) {
+			await handler({ type: "session_shutdown" });
+		}
+	}
+});
 
 test("工具框：运行中/完成都显示 3 行尾窗，展开后看全部", () => {
 	const tools = ["bash", "read", "write", "edit", "grep", "find", "powershell", "ls", "codemode"];
@@ -1269,6 +1430,8 @@ test("会话信息面板：内容 / 边框宽度 / 关闭 / 刷新", async () =>
 		{ type: "message", id: "e3", parentId: "e2", timestamp: "2026-11-15T10:02:00.000Z", message: { role: "user", content: "again" } },
 		{ type: "message", id: "e4", parentId: "e3", timestamp: "2026-11-15T10:03:30.000Z", message: { role: "assistant", content: [], usage } },
 	];
+	// 统计 buildSessionProjection 次数：按 r 只该重建一次（不是两次）
+	let projections = 0;
 	const sessionManager = {
 		getCwd: () => "/home/sunqiulei/proj/demo",
 		getSessionId: () => "01JC-abcdef",
@@ -1278,6 +1441,10 @@ test("会话信息面板：内容 / 边框宽度 / 关闭 / 刷新", async () =>
 		getEntries: () => entries,
 		getSessionFile: () => "/tmp/x.jsonl",
 		getSessionDir: () => "/tmp",
+		buildSessionProjection: () => {
+			projections += 1;
+			return { messages: [], thinkingLevel: "medium", model: null };
+		},
 	};
 	piStub.reset();
 	let doneCalls = 0;
@@ -1337,9 +1504,10 @@ test("会话信息面板：内容 / 边框宽度 / 关闭 / 刷新", async () =>
 	// 概览：会话总时长（10:00:00 → 10:03:30 = 3 m 30 s）+ 分支规模
 	assert.ok(out.includes("3 m 30 s"), `应显示会话总时长：\n${out}`);
 	assert.ok(out.includes("4 条目"), `应显示分支条目数：\n${out}`);
-	// 用量/时间与位置已退场：不再渲染 token/上下文/费用/会话 id
-	assert.ok(!out.includes("68.0%"), out);
-	assert.ok(!out.includes("136k / 200k"), out);
+	// 上下文段：标题行带总量 / 窗口 / 百分比（这里有投影 + usage，所以会出现数值）
+	assert.match(out, /上下文\s+136k\/200k/, out);
+	assert.match(out, /68\.0%/, out);
+	// 会话 id 仍然不渲染
 	assert.ok(!out.includes("01JC-abcdef"), out);
 
 	// 边框：所有行等宽，且就是 preferredWidth
@@ -1351,10 +1519,19 @@ test("会话信息面板：内容 / 边框宽度 / 关闭 / 刷新", async () =>
 	assert.ok(out.trimEnd().endsWith("╯"), "底边缺失");
 
 	// r 刷新：改一条时间戳后，会话总时长应跟着变
+	const projectionsBeforeR = projections;
 	entries[3].timestamp = "2026-11-15T10:05:30.000Z";
 	panel.handleInput("r");
 	const after = render().join("\n");
 	assert.ok(after.includes("5 m 30 s"), `刷新后总时长应为 10:00:00 → 10:05:30：\n${after}`);
+
+	// 按 r 只重建一次投影：refresh() 一次，异步重扫资源回来后只换清单、不再投影
+	await new Promise((resolve) => setTimeout(resolve, 80));
+	assert.equal(
+		projections,
+		projectionsBeforeR + 1,
+		`r 后应只多 1 次投影（实际多了 ${projections - projectionsBeforeR} 次）`,
+	);
 
 	// Esc 关闭
 	panel.handleInput("\x1b");
@@ -1951,7 +2128,7 @@ test("对外只注册 alt+i 快捷键，不注册任何 /命令", () => {
 	assert.equal(commands.size, 0, `不应注册命令：${[...commands.keys()].join(",")}`);
 });
 
-test("状态栏缓存命中率：有缓存数据时必须渲染成功，且越高越绿（回归：hitRateMuted 漏导入）", async () => {
+test("状态栏缓存命中率：有缓存数据时必须渲染成功，≥90% 才用青色高亮（回归：hitRateText 漏导入）", async () => {
 	const usage = { input: 1000, output: 500, cacheRead: 9000, cacheWrite: 0, cost: { total: 0.1 } };
 	const tui = { requestRender() {}, terminal: { rows: 40 } };
 	const footerData = {
@@ -2010,12 +2187,13 @@ test("状态栏缓存命中率：有缓存数据时必须渲染成功，且越�
 	}, "有缓存数据时渲染不能崩（hitRateMuted 必须已导入）");
 	const text = strip(lines.join("\n"));
 	assert.match(text, /Cache\s+90\.0%/, `应显示 90.0%：\n${text}`);
-	// 降饱和绿色 rgb(126;180;120)；红色是 228;122;110
-	assert.ok(lines.join("").includes("38;2;126;180;120"), "90% 命中应着绿色");
-	assert.ok(!lines.join("").includes("38;2;228;122;110"), "不该出现红色");
+	// 命中率只有"高"才高亮：90% 命中用青色（99;187;208），不出现黄/红
+	assert.ok(lines.join("").includes("38;2;99;187;208"), "90% 命中应着青色");
+	assert.ok(!lines.join("").includes("38;2;227;179;65"), "命中率不该用黄");
+	assert.ok(!lines.join("").includes("38;2;240;63;36"), "命中率不该用红");
 });
 
-test("状态栏：色条未占用格子用默认前景色（行尾不再单独上色，也不留空白）", async () => {
+test("状态栏：上下文色条在第一行右侧、与左侧元信息等宽对称（未占用格子默认色）", async () => {
 	const tui = { requestRender() {}, terminal: { rows: 40 } };
 	const footerData = {
 		getGitBranch: () => "main",
@@ -2064,7 +2242,7 @@ test("状态栏：色条未占用格子用默认前景色（行尾不再单独�
 	assert.ok(footer, "footer 没挂上");
 
 	for (const width of [60, 80, 90, 100, 140]) {
-		const line = footer.render(width)[1] ?? "";
+		const line = footer.render(width)[0] ?? "";
 		const visible = strip(line);
 		// ① 未占用格子不再单独上色（继承调用方的默认前景色）
 		assert.ok(
@@ -2078,9 +2256,21 @@ test("状态栏：色条未占用格子用默认前景色（行尾不再单独�
 		// ② 已占用格子仍然带档位色（别把整个色条弄成无彩色）
 		assert.ok(visible.includes("▣"), `width=${width} 应仍能画出色条：${JSON.stringify(visible)}`);
 		assert.ok(line.includes("\u001b[38;2;"), `width=${width} 已占用格子应仍有档位色`);
-		// ③ 色条仍与第一行右对齐（不再为行尾留 1 列空白）
-		if (width >= 90) {
-			assert.ok(visible.endsWith("\u2751"), `width=${width} 行尾应是色条最后一格：${JSON.stringify(visible.slice(-20))}`);
+		// ③ 色条在右侧并铺到行尾；行首是模型元信息
+		assert.ok(/[\u25A3\u2751]$/.test(visible), `width=${width} 行尾应是色条最后一格：${JSON.stringify(visible.slice(-20))}`);
+		if (width >= 120) {
+			assert.ok(
+				visible.includes("claude-sonnet-4-5-thinking"),
+				`width=${width} 行首应是模型元信息：${JSON.stringify(visible.slice(0, 40))}`,
+			);
+			// ④ 左右两块等宽（以左侧元信息宽度 W 为标准，右侧 Ctx + 色条也占 W）
+			const split = visible.match(/^(\s*)(\S.*?\S)\s{2,}(\S.*\S)\s*$/);
+			assert.ok(split, `width=${width} 应能分出左右两块：${JSON.stringify(visible)}`);
+			assert.equal(
+				visibleWidth(split[2]),
+				visibleWidth(split[3]),
+				`width=${width} 左右应等宽：${JSON.stringify(visible)}`,
+			);
 		}
 	}
 });
@@ -4165,6 +4355,16 @@ test("web_search 面板：运行中取尾部滚动、展开显示全部、空结
 	assert.equal(live.length, 4, `窗口恒 4 行，实际 ${live.length}`);
 	assert.match(live.join("\n"), /6\. F/, "运行中应显示最新的（尾部）内容");
 	assert.ok(!live.join("\n").includes("1. A"), "运行中不显示最早的条目");
+
+	// ①b 长输出（2000 行）：反向累积不能改变顺序，仍只取最后 4 行
+	const many = Array.from({ length: 2000 }, (_, i) => `第 ${i + 1} 条`).join("\n");
+	const longLive = panel
+		.renderResult({ content: [{ type: "text", text: many }] }, { expanded: false, isPartial: true }, theme, streaming)
+		.render(80)
+		.map(strip);
+	assert.equal(longLive.length, 4, `长输出窗口也应恒 4 行，实际 ${longLive.length}`);
+	assert.match(longLive.join("\n"), /第 2000 条/, "应显示最后一条");
+	assert.ok(!longLive.join("\n").includes("第 1 条\n"), "不应显示最早的条目");
 
 	// ② 展开：全部内容，首行带 ⎿
 	const expanded = panel

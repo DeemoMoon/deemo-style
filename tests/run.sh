@@ -85,5 +85,22 @@ cp -r "$root/tests" "$tmp/tests"
 echo "---- 静态检查（用了别的模块的导出却没 import）"
 node "$root/tests/static-check.mjs"
 
+# 可选类型检查：jiti 只剥类型、static-check 只查 import，字段名写错 / details 形状
+# 变了只能靠行为测试兜。装了 tsc 就在这里跑一次 --noEmit；没装就跳过（不阻塞）。
+# 默认“仅提示”（老代码可能积压类型告警）；设 UI_STYLE_TSC_FATAL=1 让类型错误阻塞。
+if command -v tsc >/dev/null 2>&1; then
+	echo "---- 可选类型检查（tsc --noEmit）"
+	if ( cd "$tmp" && tsc --noEmit --skipLibCheck \
+		--module esnext --moduleResolution bundler --target esnext \
+		--allowImportingTsExtensions extensions/ui-style.modules/extension.ts ); then
+		echo "tsc 通过"
+	else
+		echo "tsc 报告了类型问题（设 UI_STYLE_TSC_FATAL=1 可让它阻塞）" >&2
+		[ "${UI_STYLE_TSC_FATAL:-0}" = "1" ] && exit 1
+	fi
+else
+	echo "---- 可选类型检查：未找到 tsc，跳过（安装 typescript 后自动启用）"
+fi
+
 echo "pi 包目录: $pkg"
 node --test "$tmp/tests/"

@@ -16,22 +16,20 @@ import type {
 	Theme,
 } from "@earendil-works/pi-coding-agent";
 import {
-	BAD_RED,
-	breathIntensity,
 	CHROME_LEFT_PAD,
 	chromeLine,
 	contextUsageCached,
 	ANIMATION_TICK_MS,
+	LEVEL_CYAN,
+	LEVEL_RED,
+	LEVEL_YELLOW,
 	formatDuration,
 	formatPanelDuration,
 	formatTokens,
-	mixRgb,
 	promptTokens,
 	RESET_FG,
 	sgr,
-	SKY_BLUE_RGB,
 	subscribeAnimationTick,
-	WARN_YELLOW,
 } from "./core.ts";
 import type { InfoMessageLike, Rgb, ThinkingContentLike, UsageLike } from "./core.ts";
 
@@ -56,43 +54,33 @@ const INFO_ICON_LATENCY = "\uDB80\uDD52"; // U+F0152
 const INFO_ICON_TIME = "\udb81\udd1f"; // U+F051F
 
 /**
- * 速度图标：按 tok/s 分三档（字形 + 颜色），档内做**平滑呼吸**（亮度渐变）。
+ * 速度图标：按 tok/s 分三档（字形 + 固定颜色）。
  *
- * 分档（含边界）：≤60 天青 / 61~150 黄 / ≥151 红。
- * 呼吸周期也按档走：低档 6s（慢而稳）、中档 4s、高档 2s（越急越躁）。
- * 只调亮度、不换字形，且亮度只在 45%~100% 之间余弦往复——不熄灭、不跳变，
- * 所以没有“闪”的感觉，只有渐变。
+ * 三档字形各配一个颜色（速度表的"热"隐喻）：
+ *   ≤60 青 → 61~150 黄 → ≥151 红
+ * 这里的红表示"很快"，不是"坏"（和上下文占用的红不同语境：一个在信息条、
+ * 一个在状态栏）。不做亮度呼吸/闪烁：同一档的颜色固定（见 `speedIcon()`）。
  */
 export interface SpeedTier {
 	/** 该档的速度上限（tok/s）。 */
 	max: number;
 	glyph: string;
-	/** 基色（亮度动画以它为 100%）。 */
+	/** 档位基色（图标固定用这个颜色）。 */
 	rgb: Rgb;
-	/** 该档的呼吸周期（毫秒）。 */
-	breathMs: number;
 }
 
-/** 变暗时向黑色混合（保持色相）。 */
-const BLACK: Rgb = [0, 0, 0];
-
 const SPEED_TIERS: readonly SpeedTier[] = [
-	{ max: 60, glyph: "\udb83\udf86", rgb: SKY_BLUE_RGB, breathMs: 6000 }, // U+F0F86 速度表(慢) 天青
-	{ max: 150, glyph: "\udb83\udf85", rgb: WARN_YELLOW, breathMs: 4000 }, // U+F0F85 速度表(中) 黄
-	{ max: Number.POSITIVE_INFINITY, glyph: "\udb81\udcc5", rgb: BAD_RED, breathMs: 2000 }, // U+F04C5 速度表 红
+	{ max: 60, glyph: "\udb83\udf86", rgb: LEVEL_CYAN }, // U+F0F86 速度表(慢)
+	{ max: 150, glyph: "\udb83\udf85", rgb: LEVEL_YELLOW }, // U+F0F85 速度表(中)
+	{ max: Number.POSITIVE_INFINITY, glyph: "\udb81\udcc5", rgb: LEVEL_RED }, // U+F04C5 速度表(快)
 ];
-/** 呼吸的两端：最暗 45%（仍然看得清），最亮 100%。 */
-const SPEED_INTENSITY_MIN = 0.45;
-const SPEED_INTENSITY_MAX = 1;
-/** 空闲（不在任务中）时的固定亮度：取呼吸中位，不闪也不暗。 */
-const SPEED_IDLE_INTENSITY = (SPEED_INTENSITY_MIN + SPEED_INTENSITY_MAX) / 2;
 
 /**
  * 计时图标：4 个沙漏形态轮转（󰔟 → 󱦟 → 󰚭 → 󰞌），固定颜色。
  *
  * 曾经做过“亮度包络”（换字点压暗）想掩盖字形硬跳，实际观感更像闪烁，
  * 已经去掉；现在只是单纯的 4 帧轮转，每帧 HOURGLASS_FRAME_MS，
- * 一轮 = 4 × 1200 = 4.8s。
+ * 一轮 = 4 × 1200 = 4.8s。**也不上色**（跟整行默认前景色一致）。
  */
 const HOURGLASS_FRAME_MS = 1200;
 const HOURGLASS_FRAMES = [
@@ -101,9 +89,6 @@ const HOURGLASS_FRAMES = [
 	"\udb81\udead", // U+F06AD nf-md-timer_sand_empty
 	"\udb81\udf8c", // U+F078C nf-md-timer_sand_full
 ] as const;
-/** 沙漏固定色（不再随帧变亮度）。 */
-const HOURGLASS_COLOR = "\x1b[38;2;169;228;245m";
-
 /** 当前该画的沙漏字形（纯函数：只吃 elapsed，不持有状态/定时器）。 */
 function hourglassGlyph(elapsedMs: number): string {
 	const index = Math.floor(elapsedMs / HOURGLASS_FRAME_MS) % HOURGLASS_FRAMES.length;
@@ -184,70 +169,49 @@ function estimateContentChars(content: string | ThinkingContentLike[] | undefine
 	return chars;
 }
 
-/** 速度档：≤60 天青 / 61~150 黄 / ≥151 红（未如速度也算最低档）。 */
+/** 速度档：≤60 天青 / 61~150 黄 / ≥151 红（未知速度也算最低档）。 */
 export function speedTier(speed: number | undefined): SpeedTier {
 	const value = speed !== undefined && Number.isFinite(speed) ? speed : 0;
 	for (const tier of SPEED_TIERS) if (value <= tier.max) return tier;
 	return SPEED_TIERS[SPEED_TIERS.length - 1]!;
 }
 
-/** 一帧速度图标：档位字形 + 按亮度插值的档位颜色 + 亮度 + 该档呼吸周期。 */
-export interface SpeedFrame {
-	glyph: string;
-	color: string;
-	/** 0 = 最暗，1 = 最亮（呼吸两端）。 */
-	intensity: number;
-	/** 该档的呼吸周期（毫秒），方便调用方/测试知道节奏。 */
-	breathMs: number;
-}
-
-/** 档位基色 × 亮度：0 时保留基色的 30%，1 时回到原色（实际区间约 61.5%~100%）。 */
-function tint(rgb: Rgb, intensity: number): string {
-	return sgr(mixRgb(mixRgb(rgb, BLACK, 0.7), rgb, intensity));
-}
-
-/**
- * 当前该画的速度图标（纯函数：只吃 elapsed 与速度）。
- *
- * 亮度走余弦：0 → 1 → 0 的平滑往复（不是方波，所以是渐变而不是闪），
- * 周期取该档的 breathMs（6s / 4s / 2s）；亮度钳在 45%~100%，永远不会熄灭。
- */
-export function speedFrame(elapsedMs: number, speed: number | undefined): SpeedFrame {
+/** 速度图标：档位字形 + 档位固定色（纯函数，不含任何时间/亮度动画）。 */
+export function speedIcon(speed: number | undefined): { glyph: string; color: string } {
 	const tier = speedTier(speed);
-	const wave = breathIntensity(elapsedMs, tier.breathMs);
-	const intensity =
-		SPEED_INTENSITY_MIN + (SPEED_INTENSITY_MAX - SPEED_INTENSITY_MIN) * wave;
-	return {
-		glyph: tier.glyph,
-		color: tint(tier.rgb, intensity),
-		intensity,
-		breathMs: tier.breathMs,
-	};
-}
-
-/** 空闲时的一帧：字形/颜色按档位，亮度固定在中位（不呼吸、不闪）。 */
-export function speedIdleFrame(speed: number | undefined): SpeedFrame {
-	const tier = speedTier(speed);
-	return {
-		glyph: tier.glyph,
-		color: tint(tier.rgb, SPEED_IDLE_INTENSITY),
-		intensity: SPEED_IDLE_INTENSITY,
-		breathMs: tier.breathMs,
-	};
+	return { glyph: tier.glyph, color: sgr(tier.rgb) };
 }
 
 class InfoBarWidget implements Component {
+	// 显式字段：不用 TS“参数属性”写法（不可擦除语法，node 的 strip-only / tsc
+	// `--erasableSyntaxOnly` 都会报错；项目约定见 subagent-result-overlay.ts）。
+	private readonly tui: TUI;
+	private readonly theme: Theme;
+	private readonly tps: TpsTracker;
+	private readonly task: TaskTimer;
+	private readonly turn: TurnStats;
+	/** 本轮还没有真实 usage 时，用来顶上的“当前上下文大小”估算。 */
+	private readonly getEstimatedInput: () => number | undefined;
+	/** 最近一轮的首字延迟（毫秒）；本轮还没出首字 / 尚无记录时为 undefined。 */
+	private readonly getTtft: () => number | undefined;
+
 	constructor(
-		private readonly tui: TUI,
-		private readonly theme: Theme,
-		private readonly tps: TpsTracker,
-		private readonly task: TaskTimer,
-		private readonly turn: TurnStats,
-		/** 本轮还没有真实 usage 时，用来顶上的“当前上下文大小”估算。 */
-		private readonly getEstimatedInput: () => number | undefined,
-		/** 最近一轮的首字延迟（毫秒）；本轮还没出首字 / 尚无记录时为 undefined。 */
-		private readonly getTtft: () => number | undefined,
-	) {}
+		tui: TUI,
+		theme: Theme,
+		tps: TpsTracker,
+		task: TaskTimer,
+		turn: TurnStats,
+		getEstimatedInput: () => number | undefined,
+		getTtft: () => number | undefined,
+	) {
+		this.tui = tui;
+		this.theme = theme;
+		this.tps = tps;
+		this.task = task;
+		this.turn = turn;
+		this.getEstimatedInput = getEstimatedInput;
+		this.getTtft = getTtft;
+	}
 
 	invalidate(): void {}
 
@@ -306,23 +270,23 @@ class InfoBarWidget implements Component {
 		const animationStart = this.task.startedAt ?? this.tps.startedAt;
 		const elapsed =
 			animating && animationStart !== undefined ? Math.max(0, Date.now() - animationStart) : 0;
-		// 速度图标：字形+颜色按速度分三档；任务中按档位周期做平滑呼吸，空闲固定中位亮度。
+		// 速度图标：只做分档配色（不呼吸、不闪）；数字本身也不做动画。
 		const speed = this.speedValue();
-		const speedIcon = animating ? speedFrame(elapsed, speed) : speedIdleFrame(speed);
+		const marker = speedIcon(speed);
 		// 图标 + 后面那个空格一同染色：PUA 字形可能被终端按 2 列渲染，
 		// 空格也染上色，第 2 个填充格就不会露出默认前景色（宽度不变）。
-		const speedPart = `${speedIcon.color}${speedIcon.glyph} ${RESET_FG}`;
+		const speedPart = `${marker.color}${marker.glyph} ${RESET_FG}`;
 		// 空闲时停在第一帧；跑起来就轮转（颜色始终固定，不闪）。
 		const hourglass = animating ? hourglassGlyph(elapsed) : HOURGLASS_FRAMES[0]!;
 
-		// 整条信息默认用终端正常白色；只有速度图标和沙漏图标带颜色。
+		// 整条信息默认用终端正常前景色；只有速度图标按档位带色（沙漏不上色）。
 		const parts = [
 			`${INFO_ICON_IN} ${this.inputText()} ${TOKEN_UNIT}`,
 			`${INFO_ICON_OUT} ${hasOutput ? formatTokens(outputTotal) : "--"} ${TOKEN_UNIT}`,
 			`${speedPart}${this.currentSpeed(speed)} ${SPEED_UNIT}`,
 			`${INFO_ICON_LATENCY} ${this.ttftText()}`,
-			// 同理：沙漏后面那个空格也在染色范围内
-			`${HOURGLASS_COLOR}${hourglass} ${RESET_FG}${this.currentElapsed()}`,
+			// 沙漏不上色（默认前景色）；后面那个空格也不用再染色
+			`${hourglass} ${this.currentElapsed()}`,
 		];
 
 		const line = parts.join(INFO_SEP);
@@ -354,6 +318,8 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 	let ttftMs: number | undefined;
 
 	let tui: TUI | undefined;
+	/** 当前是否在 TUI 模式：非 TUI（print/json）没有 widget 可刷，别空转 100ms 定时器。 */
+	let tuiMode = false;
 	/** 统一动画节拍的退订函数（见 core.subscribeAnimationTick）。 */
 	let unsubscribeTick: (() => void) | undefined;
 	let lastRenderAt = 0;
@@ -394,7 +360,7 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 		if (unsubscribeTick) return;
 		unsubscribeTick = subscribeAnimationTick("input-info-bar", () => {
 			// 显示值没变就不请求整屏重渲染（pi 的 ScrollView 无视口裁剪，一次就是一帧）。
-			// 时间槽按统一节拍（100ms）而不是 1s：沙漏/呼吸/秒表都要求 ~10fps，
+			// 时间槽按统一节拍（100ms）而不是 1s：沙漏/秒表（以及编辑器的工作文案呼吸）都要求 ~10fps，
 			// 用整秒会让动画在无 token 增长时掉到 1fps。
 			const elapsed = (task.running ? Date.now() : (task.endedAt ?? 0)) - (task.startedAt ?? 0);
 			const snapshot = `${Math.round(tps.outputTokens)}|${Math.floor(elapsed / ANIMATION_TICK_MS)}`;
@@ -410,6 +376,8 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 	};
 
 	const requestLiveRender = () => {
+		// 非 TUI 模式：没有 widget，不必起订阅节拍，也不请求重绘。
+		if (!tuiMode) return;
 		if (needsLiveUpdates()) startLiveUpdates();
 		else stopLiveUpdates();
 
@@ -533,6 +501,7 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 	pi.on("agent_settled", endTask);
 
 	pi.on("session_start", (_event, ctx) => {
+		tuiMode = ctx.mode === "tui";
 		if (ctx.mode !== "tui") return;
 
 		// 换会话了：清掉上一会话的 token/耗时，避免信息条开局显示旧数字。
@@ -565,6 +534,7 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_shutdown", (_event, ctx) => {
+		tuiMode = false;
 		ctx.ui.setWidget(WIDGET_KEY, undefined);
 		stopLiveUpdates();
 		tui = undefined;

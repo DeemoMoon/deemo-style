@@ -885,7 +885,8 @@ function renderScanningBox(width: number, theme: ThemeLike): string[] {
 function renderStartup(data: StartupData | undefined, width: number, theme: ThemeLike): string[] {
 	if (width < MIN_BOX_WIDTH) {
 		return [
-			`${LOGO_BOTTOM} ${gold(`v${VERSION}`)}`,
+			// 第一行也要截：极窄终端（width < logo+版本 的宽度）不截会让 pi 抛超宽错误。
+			truncateToWidth(`${LOGO_BOTTOM} ${gold(`v${VERSION}`)}`, width, "…"),
 			theme.fg("muted", truncateToWidth("窗口太窄，已隐藏资源清单", width, "…")),
 		];
 	}
@@ -966,6 +967,24 @@ async function getStartupData(cwd: string, force = false): Promise<StartupData> 
 		},
 	);
 	return promise;
+}
+
+/** 一条技能的「展示态」清单：名字 + 是否启用（复用启动页按 cwd 的扫描缓存）。 */
+export interface SkillDisplayEntry {
+	name: string;
+	enabled: boolean;
+}
+
+/**
+ * 状态栏第三行「技能三态」用：拿到当前 cwd 下所有技能及启用状态。
+ *
+ * 与启动页/信息面板共用 `getStartupData` 的按 cwd 缓存，不会重复扫描；
+ * 是否「完全加载」不在这里判定——那是会话级信息，由调用方从分支消息里的
+ * `<skill>` 块解析（见 skill-status.ts）。
+ */
+export async function collectSkillEntries(cwd: string): Promise<SkillDisplayEntry[]> {
+	const data = await getStartupData(cwd);
+	return data.skills.map((skill) => ({ name: skill.name, enabled: skill.enabled }));
 }
 
 /** 信息面板「加载」区要的名单：当前会话已启用的技能 / 扩展 / MCP 名字。 */

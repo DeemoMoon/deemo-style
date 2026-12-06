@@ -5,74 +5,79 @@
  * （[110,110,110] vs [74,74,74]），阈值还各自硬编码。统一到这里。
  */
 
-import { BAD_RED, OK_GREEN, sgr, WARN_YELLOW, RESET_FG } from "./core.ts";
-import type { Rgb } from "./core.ts";
+import { LEVEL_CYAN, LEVEL_RED, LEVEL_YELLOW, sgr, RESET_FG } from "./theme.ts";
+import type { Rgb } from "./theme.ts";
 
 /** 占用率/命中率的三档。 */
 export type Level = "ok" | "warn" | "bad";
 
-/** 档位阈值：≤50 绿、≤80 黄、其余红。 */
-export const LEVEL_OK_AT = 50;
-export const LEVEL_WARN_AT = 80;
+/**
+ * 上下文占用的档位阈值：**<70 青、<90 黄、≥90 红**（占用率越高越糟）。
+ *
+ * 为什么抬到 70/90：200k 窗口下 80%+ 是很常见的工作区，阈值太低会让黄/红长期
+ * 常驻，真到"该压缩了"的时候反而不剩信号。颜色只用来表达"离危险有多远"。
+ */
+export const CONTEXT_WARN_AT = 70;
+export const CONTEXT_BAD_AT = 90;
 
-/** 上下文占用：越高越糟（≥81 红）。 */
+/** 上下文占用：越高越糟（≥90 红）。 */
 export function levelOf(percent: number | null | undefined): Level {
 	if (typeof percent !== "number" || !Number.isFinite(percent)) return "ok";
 	const clamped = Math.max(0, Math.min(100, percent));
-	if (clamped <= LEVEL_OK_AT) return "ok";
-	if (clamped <= LEVEL_WARN_AT) return "warn";
+	if (clamped < CONTEXT_WARN_AT) return "ok";
+	if (clamped < CONTEXT_BAD_AT) return "warn";
 	return "bad";
 }
 
-/** 档位 → 色条填充色。 */
-export const LEVEL_BAR_FILL: Record<Level, Rgb> = {
-	ok: OK_GREEN,
-	warn: WARN_YELLOW,
-	bad: BAD_RED,
-};
-
 /**
- * 百分比数字专用的降饱和档位色：高饱和原色在深底上抗锯齿边缘对比强，
- * 笔画视觉上偏粗（显粗不是真的加粗）；数字用柔色，色条保持原饱和度。
+ * 档位 → 颜色：色条的**整条**与百分比文字共用这一套。
+ * 见 theme.ts 的 `LEVEL_CYAN / LEVEL_YELLOW / LEVEL_RED`。
  */
-export const LEVEL_MUTED: Record<Level, Rgb> = {
-	ok: [126, 180, 120],
-	warn: [208, 178, 116],
-	bad: [228, 122, 110],
+export const LEVEL_COLORS: Record<Level, Rgb> = {
+	ok: LEVEL_CYAN,
+	warn: LEVEL_YELLOW,
+	bad: LEVEL_RED,
 };
 
 /**
- * 缓存命中率：**越高越好**（≤50 红、≤80 黄、其余绿）。
+ * 缓存命中率：**≥90% 才给青色高亮**，其余一律中性（不上色）。
  *
- * 注意别和 `levelOf()` 混用：那个是"上下文占用率"，越高越糟。
- * 两者阈值相同、方向相反，写反了就会出现"99.2% 缓存命中显示成红色"。
+ * 为什么不用黄/红：命中率是性能指标、用户当场无法改变，给它报警只会制造焦虑；
+ * 而且它和"上下文占用"方向相反，同屏出现时共用一套红黄绿会互相误读。
  */
-export function hitRateLevel(rate: number | null | undefined): Level {
-	if (typeof rate !== "number" || !Number.isFinite(rate)) return "ok";
-	if (rate <= LEVEL_OK_AT) return "bad";
-	if (rate <= LEVEL_WARN_AT) return "warn";
-	return "ok";
+export const HIT_RATE_GOOD_AT = 90;
+
+/** 命中率 → 高亮色（不到 90% 返回 undefined = 用调用方的默认文字色）。 */
+export function hitRateAccent(rate: number | null | undefined): Rgb | undefined {
+	if (typeof rate !== "number" || !Number.isFinite(rate)) return undefined;
+	return rate >= HIT_RATE_GOOD_AT ? LEVEL_CYAN : undefined;
 }
 
-/** 档位 → 色条填充色（按百分比取档位）。 */
+/** 上下文百分比 → 色条填充色（按档位）。 */
 export function levelRgb(percent: number | null | undefined): Rgb {
-	return LEVEL_BAR_FILL[levelOf(percent)];
-}
-
-/** 缓存命中率 → 降饱和数字色。 */
-export function hitRateMuted(rate: number | null | undefined): Rgb {
-	return LEVEL_MUTED[hitRateLevel(rate)];
+	return LEVEL_COLORS[levelOf(percent)];
 }
 
 /**
- * 命中率文案（`41.5%`，带档位色）。没有缓存读写时返回 `--`。
+ * 上下文占用**百分比文字**的颜色：与色条同一套档位色（`LEVEL_COLORS`），
+ * <70 青 / 70~89 黄 / ≥90 红。
+ */
+export function contextPercentRgb(percent: number | null | undefined): Rgb {
+	return LEVEL_COLORS[levelOf(percent)];
+}
+
+/**
+ * 命中率文案（`41.5%`）：≥90% 用青色高亮，其余保持默认文字色（不上色）。
+ * 没有缓存读写时返回 `--`。
  *
- * 子代理的块底行与并行状态行都用它，**别各写一套** `sgr(hitRateMuted(rate)) + toFixed`：
+ * 子代理的块底行与并行状态行都用它，**别各写一套**：
  * 以前两处各写一份，改配色时漏掉一处就会同一屏出现两种绿。
  */
 export function hitRateText(rate: number | undefined): string {
 	if (rate === undefined) return "--";
-	return `${sgr(hitRateMuted(rate))}${rate.toFixed(1)}%${RESET_FG}`;
+	const accent = hitRateAccent(rate);
+	const text = `${rate.toFixed(1)}%`;
+	return accent === undefined ? text : `${sgr(accent)}${text}${RESET_FG}`;
 }
 
 /** 色条字形：▣ 实心（占用，按档位上色）/ ❑ 空心（未占用，默认前景色）。 */
@@ -88,7 +93,11 @@ const barCache = new Map<string, string>();
 /**
  * 渲染占用率色条：格子的填充判定与颜色统一按"格子中点"口径——
  * 中点 ≤ 占用率才算已占用，已占用格的颜色也按中点取档位，两者天然一致
- * （避免"四舍五入多填一格、但该格中点却落在另一档"的边界错位）。
+ * （避免"四舍五入多填一格"的边界错位）。
+ *
+ * **整条一个颜色**（按整体占用率取档），不再逐格渐变：逐格取档会让一条色条里
+ * 同时出现青/黄/红三种颜色，颜色从"状态信号"退化成"纹理"；现在 <70 青、
+ * <90 黄、≥90 红，一档一色，红色只在真的该压缩时出现。
  *
  * **未占用格子使用调用方的当前前景色（不单独上色）**：
  *   - 没必要为一个空格子再固定一个颜色（`90,90,90` 在浅色主题下也不好看）；
@@ -110,19 +119,20 @@ export function renderContextBar(
 	const known = typeof percent === "number" && Number.isFinite(percent);
 	const clamped = known ? Math.max(0, Math.min(100, percent)) : 0;
 
-	const parts: string[] = [];
-	for (let i = 0; i < cells; i++) {
-		// 填充判定与颜色同口径：都用格子中点对比占用率，不再单独四舍五入算格数
-		const midpoint = ((i + 0.5) / cells) * 100;
-		const isFilled = known && midpoint <= clamped;
-		if (!isFilled) {
-			// 未占用：只发射字形，颜色继承调用方（默认前景色）。
-			parts.push(glyphs.empty);
-			continue;
+	// 整条共用同一个颜色（按整体占用率取档，见上面的说明）。
+	const fillRgb = levelRgb(clamped);
+	// 填充数仍按"格子中点"判定，避免四舍五入多填一格。
+	let filled = 0;
+	if (known) {
+		for (let i = 0; i < cells; i++) {
+			if (((i + 0.5) / cells) * 100 <= clamped) filled += 1;
 		}
-		parts.push(`${sgr(levelRgb(midpoint))}${glyphs.filled}${RESET_FG}`);
 	}
-	const value = parts.join("");
+	// 整条同色 → 只用一段 SGR 包住所有实心格，别再逐格发 sgr/复位：
+	// 每帧每格省下两个转义序列（色条最多几十格，终端解析量也一起降）。
+	const value =
+		(filled > 0 ? `${sgr(fillRgb)}${glyphs.filled.repeat(filled)}${RESET_FG}` : "") +
+		glyphs.empty.repeat(cells - filled);
 	if (barCache.size >= 64) barCache.clear();
 	barCache.set(cacheKey, value);
 	return value;

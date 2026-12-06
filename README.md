@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 167 个用例（约 3 秒）
+bash tests/run.sh                    # 静态检查 + 183 个用例（约 3 秒）
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -110,11 +110,11 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | 用户消息 | 黄色加粗 + 图标 + 整体左移一列；`###` 以上的标题改写成 `▸` |
 | 工具面板 | bash / read / write / edit / grep / find / ls / powershell / codemode 统一视觉：图标 + 工具名 + `⏱ 耗时` + `· N 行`；运行中扫光，完成后定格显示尾部 3 行 |
 | `!` 命令 | 绿色圆角框整块包裹，同样有耗时与尾窗 |
-| 输入框 | 圆角边框 + `❯`/`⌘`/`»` 输入符号；工作中月相转圈 + 呼吸文案 |
-| 信息条（输入框上方） | 输入/输出 token、速度档图标（呼吸）、首字延迟、耗时 |
-| 状态栏（输入框下方） | 模型/思考强度/缓存命中率/费用/总 token + 上下文色条 + 会话名/git/目录 |
+| 输入框 | 圆角边框（**边框色随思考等级**：off 终端默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红，即状态栏那套统一三色；bash 模式用 `bashMode`）+ `❯`/`⌘`/`»` 输入符号；工作中月相转圈 + 呼吸文案 |
+| 信息条（输入框上方） | 输入/输出 token、速度档图标（三档配色，不闪不动）、首字延迟、耗时 |
+| 状态栏（输入框下方） | **第一行左右两块等宽对称**（以左侧元信息宽度为标准）：左 = 模型(供应商) / 思考强度 / 缓存命中率（贴左），右 = 上下文百分比 + ▣ 色条（贴右），中间留空（整条状态栏右侧再留 1 列，右缘落在**输入框右边框内侧**，与左侧 1 列缩进对称）；第二行：会话名 / git / 目录 + 技能（原第三行并入）。**费用与总 token 已移到会话信息面板（`alt+i`）**。**颜色只表达“离危险多远”**：上下文 <70 青 / <90 黄 / ≥90 红（色条整条一色，不渐变）；缓存命中率只在 ≥90% 用青色高亮，其余中性；思考档位文字不上色。**第三行目录后面追加技能名，按加载状态着色**：完全加载=绿色（正文已注入）/ 启用=正常色（仅名称+描述在系统提示里）/ 未启用=灰色（被设置或 `disable-model-invocation` 关掉） |
 | 启动页 | logo + 上下文文件 / 技能 / 扩展清单（异步扫描，不卡首帧） |
-| 会话信息面板 | `alt+i` 打开：会话名、模型、思考强度可直接改；会话总时长、分支、目录与已加载的技能/扩展/MCP 一屏看完 |
+| 会话信息面板 | `alt+i` 打开：会话名、模型、思考强度可直接改；**上下文按来源拆分**（系统提示词/工具定义/项目上下文/技能/扩展/对话/图片…，估算值按 pi 上报的总量归一化）；会话总时长、分支、目录、**费用与总 token**、已加载的技能/扩展/MCP 一屏看完 |
 | 阅读辅助 | 长回复生成结束后，视口自动回到这条回复的开头（不再停在末尾） |
 
 ## 键位
@@ -143,6 +143,7 @@ export const FEATURES = {
   roundedEditor: true,
   infoBar: true,
   statusline: true,
+  statuslineSkills: true,
   startupHeader: true,
   skillBanner: true,
   bashExecBox: true,
@@ -194,8 +195,9 @@ extensions/ui-style.modules/
   text.ts           格式化 / ANSI 清洗 / 折叠预览 / 上下文缓存 / 动画节拍 / 行拼装
   tail.ts           CachedView / LiveTailView / IndentedPreviewView
   path-text.ts      路径显示（home 缩写、从左侧截断）
-  levels.ts         思考档位（顺序 / 模型能力过滤 / 配色）
+  levels.ts         思考档位（顺序 / 模型能力过滤）
   context-bar.ts    上下文色条 + 档位阈值
+  context-breakdown.ts 上下文构成拆分（面板用：按来源估算 token）
   session-stats.ts  会话统计口径（token / 费用 / 缓存 / 用时）
   panels.ts         工具面板
   edit-preview.ts   edit 工具的执行中 diff 预览（与 pi edit 语义对齐）
@@ -221,7 +223,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         167 个单测 + 行为测试 + static-check.mjs + run.sh
+tests/                         183 个单测 + 行为测试 + static-check.mjs + run.sh
 scripts/
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载
   sync-to-live.sh              仓库 → ~/.pi/agent/extensions/（默认 dry-run）

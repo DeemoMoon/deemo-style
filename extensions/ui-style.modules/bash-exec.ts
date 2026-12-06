@@ -34,6 +34,7 @@ import {
 	RESET_FG,
 	sgr,
 	shimmerText,
+	takeTail,
 	touchClock,
 	patchPrototypeSlots,
 	unpatchPrototypeSlots,
@@ -86,27 +87,10 @@ export function utf8Bytes(line: string): number {
 	return bytes;
 }
 
-/** 取尾部、不超过 maxBytes 的最长字符串（切点绝不落在代理对中间）。导出供单测。 */
+/** 取尾部、不超过 maxBytes 的最长字符串（切点绝不落在代理对中间）。导出供单测。
+ * 底层用统一的 takeTail（C2）：字节模式 + 代理对对齐。 */
 export function tailByBytes(line: string, maxBytes: number): string {
-	let bytes = 0;
-	let index = line.length;
-	while (index > 0) {
-		let width = 1;
-		let size = 0;
-		const low = line.charCodeAt(index - 1);
-		if (low >= 0xdc00 && low <= 0xdfff && index >= 2) {
-			const high = line.charCodeAt(index - 2);
-			if (high >= 0xd800 && high <= 0xdbff) {
-				width = 2;
-				size = 4;
-			}
-		}
-		if (size === 0) size = low < 0x80 ? 1 : low < 0x800 ? 2 : 3;
-		if (bytes + size > maxBytes) break;
-		bytes += size;
-		index -= width;
-	}
-	return line.slice(index);
+	return takeTail(line, { limit: maxBytes, unit: "bytes", align: "surrogate" });
 }
 
 /** 按 code unit 截断，但切点落在代理对中间时少取一个（保成对）。 */

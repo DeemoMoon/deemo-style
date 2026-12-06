@@ -24,12 +24,13 @@ import {
 	ACCENT_GREEN,
 	ACCENT_VIOLET,
 	BAD_RED,
-	BOLD_OFF,
-	BOLD_ON,
+	blockTitle,
 	CachedView,
 	cleanText,
 	clockText,
 	connectorLines,
+	countTextLines,
+	takeTail,
 	formatPanelDuration,
 	getTimerState,
 	ICON_BASH,
@@ -51,7 +52,6 @@ import {
 	runningLine,
 	setText,
 	shimmerFrame,
-	shimmerText,
 	sgr,
 	touchClock,
 	UI_INDENT,
@@ -112,36 +112,8 @@ type PanelState = TimerState & {
  * 单行超长时至少回退到完整的 SGR 序列起点。
  */
 function cleanedTailText(raw: string, limit: number): string {
-	if (raw.length <= limit) return cleanText(raw).replace(/\n+$/, "");
-
-	let start = raw.length - limit;
-	const newline = raw.indexOf("\n", start);
-	if (newline !== -1 && newline + 1 < raw.length) {
-		// 从下一个完整行开始，避免把 SGR 序列切一半。
-		// 注意 `newline + 1 === raw.length` 的情况：尾部只有一个换行（单行超长输出
-		// + 末尾换行），切到这里会得到空串、面板显示「执行中...」——此时保持原切点。
-		start = newline + 1;
-	} else {
-		// 单行文本：若切点落在一个 SGR 序列中间，回退到 ESC 起点。
-		// 最多回扫 40 字符（最长 SGR 序列也就这么长）：超出一律当作不在
-		// 序列中间，避免超长单行每次都在这里回扫整个 8KB 窗口。
-		const escape = raw.lastIndexOf("\x1b", start);
-		if (escape !== -1 && escape >= start - 40) {
-			// 终止符也只在 **escape 之后 40 字符** 内找：不限范围的话，正文里
-			// 随便一个 'm'（"program"、"1m"）都会被当成序列结束，既误导又白
-			// 扫一遍全文。
-			const end = raw.indexOf("m", escape);
-			if (end === -1 || end - escape > 40) {
-				// 尾部整段都还在一个未终止的 SGR 里：没有可显示的正文。
-				// 直接把 start 推到末尾，避免 cleanText 留下 `[38;2;…` 这种参数片段。
-				start = raw.length;
-			} else if (end >= start) {
-				// 切点落在序列中间：回退到 ESC 起点（总共只丢不到 40 字符）。
-				start = escape;
-			}
-		}
-	}
-	return cleanText(raw.slice(start)).replace(/\n+$/, "");
+	// C2：底层统一用 takeTail（字符模式 + SGR/换行对齐），这里只负责清洗与去尾换行。
+	return cleanText(takeTail(raw, { limit, unit: "chars", align: "sgr" })).replace(/\n+$/, "");
 }
 
 /** partial 结果只取尾部一小段文本（省掉每次都对全量做 cleanText）。 */
@@ -261,17 +233,17 @@ export class PanelHeaderView extends CachedView {
 
 	protected renderLines(width: number): string[] {
 		const duration = this.currentDuration;
-		const accent = sgr(this.spec.accent);
-		// 标题行：图标 + 工具名 + 时钟 + 耗时（+ 行数），没有摘要。
-		// 整行一起扫光：亮带从图标一路扫到耗时，而不是只在工具名上跳。
+		// 标题行：图标 + 工具名 + 时钟 + 耗时（+ 行数），整行扫光；统一走 blockTitle（C1）。
+		// 降级由 layout() 负责（绝不输出超宽行），这里只负责组装与上色。
 		const { clock, lines } = this.layout(width, duration);
-		const plain =
-			`${this.spec.icon} ${this.currentLabel()}` +
-			(clock !== undefined ? ` · ${ICON_CLOCK} ${clock}` : "") +
-			(lines !== undefined ? ` · ${lines}` : "");
-		const line = this.animating
-			? `${BOLD_ON}${shimmerText(plain, this.spec.accent, this.state.startedAt)}${BOLD_OFF}${RESET_FG}`
-			: `${accent}${BOLD_ON}${plain}${BOLD_OFF}${RESET_FG}`;
+		const line = blockTitle({
+			icon: this.spec.icon,
+			label: this.currentLabel(),
+			accent: this.spec.accent,
+			running: this.animating,
+			startedAt: this.state.startedAt,
+			extras: [clock !== undefined ? `${ICON_CLOCK} ${clock}` : undefined, lines],
+		});
 		// 已经有实时内容时，标题下面不再重复一行“执行中...”
 		const showRunning = this.running && this.state.liveOutput !== true;
 		return showRunning ? [UI_INDENT + line, UI_INDENT + runningLine(this.theme)] : [UI_INDENT + line];
@@ -580,6 +552,29 @@ const lsView: ResultView = (lines, _expanded, isError, theme) =>
 	new LsBoxView(lines, isError, theme);
 
 /**
+ * 结果区通用前置：取出计时状态并“兜底定格”结束时间。
+ *
+ * renderResult 不一定经过 renderCall 的 touchClock，所以这里再 `endedAt ??= Date.now()`
+ * 一次（幂等）。panelResultBody 与 webToolPanel 共用，避免各写一遍。
+ */
+function settlePanelState(
+	context: ToolRenderContextLike,
+	options: RenderResultOptionsLike,
+): PanelState {
+	const state = getTimerState(context) as PanelState;
+	if (!options.isPartial && state.startedAt !== undefined) state.endedAt ??= Date.now();
+	return state;
+}
+
+/** 空结果占位行（失败→红 / 无内容→灰）。label 由调用方决定文案。 */
+function emptyResult(context: ToolRenderContextLike, theme: Theme, label: string): Component {
+	return setText(
+		context,
+		UI_INDENT + PREVIEW_CONNECTOR_FIRST + theme.fg(context.isError ? "error" : "muted", label),
+	);
+}
+
+/**
  * 各面板共用的结果区：
  *
  * - 展开（点击/ctrl+o）→ 完整内容（bash/grep 用 ⎿ 预览，ls 用圆角框）；
@@ -597,12 +592,9 @@ function panelResultBody(
 	extra: { emptyLabel?: string; colorize?: (line: string) => string; keyHint?: KeyHintFn } = {},
 	view: ResultView = previewView,
 ): Component {
-	const state = getTimerState(context) as PanelState;
+	const state = settlePanelState(context, options);
 	// keyHint 走渲染上下文（用户自定义键位才显示得对）
 	const hintOptions = { ...extra, keyHint: context.keyHint };
-	// 定格耗时：和 core.ts touchClock 的定格逻辑互补——renderResult 不一定
-	// 经过 renderCall 的 touchClock，所以在这里也兜底定格一次（??= 幂等）。
-	if (!options.isPartial && state.startedAt !== undefined) state.endedAt ??= Date.now();
 
 	// 完整正文只取一次；收起态直接用字符串，不再 split 成数组又 join 回来。
 	const fullText = options.isPartial ? undefined : sourceText().replace(/\n+$/u, "");
@@ -618,15 +610,12 @@ function panelResultBody(
 	// 运行中：partial 输出（bash/codemode）给实时尾窗；没有输出就让标题下的
 	// “执行中...”占位。完成后：同一块尾窗定格显示最后 3 行。
 	const text = options.isPartial ? liveOutputText(result) : (fullText ?? sourceText());
-	state.resultLines = options.isPartial || text === "" ? 0 : text.split("\n").length;
+	state.resultLines = options.isPartial || text === "" ? 0 : countTextLines(text);
 	if (!text.trim()) {
 		state.liveOutput = false;
 		if (options.isPartial) return setText(context, "");
 		const label = context.isError ? "执行失败" : (extra.emptyLabel ?? "(无输出)");
-		return setText(
-			context,
-			UI_INDENT + PREVIEW_CONNECTOR_FIRST + theme.fg(context.isError ? "error" : "muted", label),
-		);
+		return emptyResult(context, theme, label);
 	}
 	state.liveOutput = true;
 	state.window ??= newWindowSnapshot();
@@ -922,14 +911,19 @@ class SearchWindowView extends CachedView {
 			? (line: string) => this.theme.fg("error", line)
 			: (line: string) => this.theme.fg("text", line);
 
+		// 只处理够一个窗口的量：
+		//   - 完成态从头往后取（相关性最高的在前）；
+		//   - 运行中**从尾往前**累积（每帧全量 wrap 几千行再截尾，是白烧 CPU）。
+		// 空行不占窗口：抓取的正文开头常是「# 标题 / 空行 / 来源：… / 空行 / ## 小节」，
+		// 4 行窗口里塞两个空行就等于只剩 2 行内容。窗口是"预览"，不是原文排版。
 		const rows: string[] = [];
-		for (const line of this.sourceLines) {
-			// 空行不占窗口：抓取的正文开头常是「# 标题 / 空行 / 来源：… / 空行 / ## 小节」，
-			// 4 行窗口里塞两个空行就等于只剩 2 行内容。窗口是"预览"，不是原文排版。
+		for (let index = 0; index < this.sourceLines.length; index++) {
+			const line = this.sourceLines[this.tail ? this.sourceLines.length - 1 - index : index]!;
 			if (line.trim() === "") continue;
-			rows.push(...wrapTextWithAnsi(style(line), contentWidth));
-			// 只要一个窗口的量：头部取前 N 行，尾部多留一屏余量（换行会改变行数）。
-			if (!this.tail && rows.length >= SEARCH_WINDOW_LINES) break;
+			const wrapped = wrapTextWithAnsi(style(line), contentWidth);
+			if (this.tail) rows.unshift(...wrapped);
+			else rows.push(...wrapped);
+			if (rows.length >= SEARCH_WINDOW_LINES) break;
 		}
 		const window = this.tail ? rows.slice(-SEARCH_WINDOW_LINES) : rows.slice(0, SEARCH_WINDOW_LINES);
 		// 第二行起没有 `⎿`：查询词已经用过一个，再套一个会出现两层连接符。
@@ -978,25 +972,22 @@ function webToolPanel(
 			theme: Theme,
 			context: ToolRenderContextLike,
 		) {
-			const state = getTimerState(context) as PanelState;
-			// 与其它面板一致：renderResult 不一定经过 renderCall 的 touchClock，这里兜底定格。
-			if (!options.isPartial && state.startedAt !== undefined) state.endedAt ??= Date.now();
+			const state = settlePanelState(context, options);
 
 			const text = (options.isPartial ? liveOutputText(result) : resultOutput(result)).replace(/\n+$/u, "");
-			state.resultLines = text === "" ? 0 : text.split("\n").length;
+			// 只 split 一次：行数取 lines.length，展开/窗口都复用同一份 lines，
+			// 不再“先 split 数行、再 split 一次喂视图”每帧白跑两趟 O(n)。
+			const lines = text === "" ? [] : text.split("\n");
+			state.resultLines = lines.length;
 
 			if (text.trim() === "") {
 				state.liveOutput = false;
 				if (options.isPartial) return setText(context, "");
 				const label = context.isError ? config.failureLabel : config.emptyLabel;
-				return setText(
-					context,
-					`${UI_INDENT}${PREVIEW_CONNECTOR_FIRST}${theme.fg(context.isError ? "error" : "muted", label)}`,
-				);
+				return emptyResult(context, theme, label);
 			}
 
 			state.liveOutput = true;
-			const lines = text.split("\n");
 			if (options.expanded) {
 				return new IndentedPreviewView(lines, true, context.isError, theme, { keyHint: context.keyHint });
 			}

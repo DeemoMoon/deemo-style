@@ -218,5 +218,5 @@ pi 包：/home/linuxbrew/.linuxbrew/Cellar/pi-coding-agent/1.5.2/libexec/lib/nod
 | **`TailWindowView` 合并** | `core.LiveTailView` 与 `assistant.ThinkingPreviewView` 各自维护"尾部 + ⎿ + 渐变 + 光标" | 两者差异比看起来大（思考块有渐变和 run 计时，工具框有 `LIVE_PANEL_LINES` 与光标），合并要重写两个类的缓存键，风险高于收益 |
 | **`PANEL_FACTORIES` 收敛** | `write`/`edit`/`ls` 仍是特例工厂，其余走 `simplePanel` | 表驱动已经足够短，收敛只是省几行 |
 
-已完成的拆分：`path-text.ts`（路径显示）、`levels.ts`（思考档位 + 配色）、`context-bar.ts`（色条 + 档位阈值）、
+已完成的拆分：`path-text.ts`（路径显示）、`levels.ts`（思考档位 + 能力过滤）、`context-bar.ts`（色条 + 档位阈值）、
 `session-stats.ts`（会话统计）；`info-panel.ts` 与 `statusline.ts` 的重复实现已删除，色条字形/颜色现在只有一套来源。

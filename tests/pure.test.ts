@@ -58,15 +58,17 @@ import {
 	clampScroll,
 	panelViewport,
 } from "../extensions/ui-style.modules/info-panel.ts";
-import { computeSessionStats } from "../extensions/ui-style.modules/session-stats.ts";
+import { collectUsageByKind, computeSessionStats } from "../extensions/ui-style.modules/session-stats.ts";
 import { transformUserMarkdown } from "../extensions/ui-style.modules/user-message.ts";
 import { childActivityText } from "../extensions/ui-style.modules/subagent-data.ts";
 import {
 	renderContextBar,
 	levelOf,
-	hitRateLevel,
 	levelRgb,
-	LEVEL_BAR_FILL,
+	hitRateAccent,
+	hitRateText,
+	contextPercentRgb,
+	LEVEL_COLORS,
 } from "../extensions/ui-style.modules/context-bar.ts";
 import {
 	applyPreviewEdits,
@@ -75,8 +77,19 @@ import {
 	resolvePreviewPath,
 } from "../extensions/ui-style.modules/edit-preview.ts";
 import { replyStartScrollDirection } from "../extensions/ui-style.modules/reading.ts";
-import { supportedThinkingLevels } from "../extensions/ui-style.modules/levels.ts";
+import { supportedThinkingLevels, thinkingBorderRgb } from "../extensions/ui-style.modules/levels.ts";
 import { stripBackgroundSgr } from "../extensions/ui-style.modules/assistant.ts";
+import {
+	CONTEXT_PART_COLORS,
+	contextBreakdown,
+	messageChars,
+	IMAGE_CHARS,
+} from "../extensions/ui-style.modules/context-breakdown.ts";
+import { estimateTokens } from "@earendil-works/pi-coding-agent";
+import {
+	extractLoadedSkillNames,
+	formatSkillStatus,
+} from "../extensions/ui-style.modules/skill-status.ts";
 
 /** 只做“不改变文本”的 theme 替身，方便断言纯文本行为。 */
 const plainTheme = {
@@ -379,10 +392,32 @@ test("computeSessionStats：assistant 收尾后不补尾；user/toolResult 收�
 	assert.equal(live.activeMs, 20_000 + 110_000);
 });
 
-test("renderContextBar：格子数正确、档位阈值一致（状态栏与面板共用）", () => {
-	assert.equal(levelOf(50), "ok");
-	assert.equal(levelOf(80), "warn");
-	assert.equal(levelOf(81), "bad");
+test("配色 A 方案：上下文 <70 青 / <90 黄 / ≥90 红；命中率只在 ≥90 用青色高亮", () => {
+	// 上下文占用（越高越糟）：<70 青、70~89 黄、≥90 红
+	assert.deepEqual(contextPercentRgb(10), [99, 187, 208]);
+	assert.deepEqual(contextPercentRgb(69.9), [99, 187, 208]);
+	assert.deepEqual(contextPercentRgb(70), [227, 179, 65]);
+	assert.deepEqual(contextPercentRgb(89.9), [227, 179, 65]);
+	assert.deepEqual(contextPercentRgb(90), [240, 63, 36]);
+	assert.deepEqual(contextPercentRgb(100), [240, 63, 36]);
+
+	// 缓存命中率：<90 一律中性（不上色），≥90 才有青色高亮；永远不给红/黄
+	assert.equal(hitRateAccent(40), undefined);
+	assert.equal(hitRateAccent(89.9), undefined);
+	assert.deepEqual(hitRateAccent(90), [99, 187, 208]);
+	assert.deepEqual(hitRateAccent(99.2), [99, 187, 208]);
+
+	// 文案：没有高亮时不带任何颜色序列
+	assert.equal(hitRateText(60.5), "60.5%");
+	assert.ok(hitRateText(95).includes("38;2;99;187;208"));
+	assert.equal(hitRateText(undefined), "--");
+});
+
+test("renderContextBar：格子数正确、整条一色、档位阈值 <70/<90", () => {
+	assert.equal(levelOf(69.9), "ok");
+	assert.equal(levelOf(70), "warn");
+	assert.equal(levelOf(89.9), "warn");
+	assert.equal(levelOf(90), "bad");
 	assert.equal(levelOf(undefined), "ok");
 	assert.equal(renderContextBar(50, 0), "");
 	assert.equal(visibleWidth(renderContextBar(50, 10)), 10);
@@ -393,6 +428,19 @@ test("renderContextBar：格子数正确、档位阈值一致（状态栏与面�
 	assert.equal((box.match(/\u2751/g) ?? []).length, 5);
 	assert.ok(!/\x1b\[38;2;[^m]*m\u2751/.test(box), "未占用格子不应带真彩色前景");
 	assert.equal(visibleWidth(box), 10);
+
+	// 整条一个颜色：一段 SGR 包住所有实心格（不再逐格发 sgr/复位）
+	const full = renderContextBar(95, 8);
+	assert.equal((full.match(/\x1b\[38;2;/g) ?? []).length, 1, "实心格应只用一段 SGR");
+	assert.equal((full.match(/\x1b\[39m/g) ?? []).length, 1, "整条只需一次前景复位");
+
+	// 整条一个颜色：不逐格渐变（95% 全红、30% 全青，各自只出现一种前景色）
+	for (const [percent, rgb] of [[95, "240;63;36"], [30, "99;187;208"]] as const) {
+		const colors = new Set(
+			[...renderContextBar(percent, 8).matchAll(/\x1b\[38;2;(\d+;\d+;\d+)m/g)].map((m) => m[1]),
+		);
+		assert.deepEqual([...colors], [rgb], `${percent}% 的色条应只有一种颜色`);
+	}
 });
 
 test("panelViewport / clampScroll：窗口按终端行数封顶，滚动不越界", () => {
@@ -413,6 +461,7 @@ test("buildSessionInfoRows：窄宽度下不超宽，长会话名被截断", () 
 		modelIndex: 0,
 		sessionName: "一个很长很长的会话名字用来测试截断行为",
 		cwd: "/home/somewhere/very/deep/path/to/project",
+		sessionFile: "/tmp/pi-sessions/demo/2026-01-01T10-00-00.jsonl",
 		stats: {
 			cost: 1.234,
 			cacheHitRate: 92.5,
@@ -432,6 +481,10 @@ test("buildSessionInfoRows：窄宽度下不超宽，长会话名被截断", () 
 		},
 		entryCount: 12,
 		resources: { skills: ["docx", "web-dev"], extensions: ["ui-style.ts"], mcp: ["filesystem"] },
+		usageByKind: [
+			{ kind: "subagent", cost: 0.1234, totalTokens: 1500, count: 2 },
+			{ kind: "cache_warm", cost: 0.0012, totalTokens: 300, count: 5 },
+		],
 	};
 	for (const width of [24, 40, 72, 120]) {
 		const lines = buildSessionInfoRows(view, plainTheme, width).map((row) => row.text);
@@ -441,17 +494,360 @@ test("buildSessionInfoRows：窄宽度下不超宽，长会话名被截断", () 
 	}
 	const wide = buildSessionInfoRows(view, plainTheme, 100).map((row) => stripAnsi(row.text)).join("\n");
 	assert.ok(wide.includes("xhigh"), wide);
-	// 概览：创建（无 createdAt 时退回 wallMs → 1 m 0 s）+ 目录；加载区：技能/扩展/MCP
+	// 概览：创建（无 createdAt 时退回 wallMs → 1 m 0 s）+ 目录 + 费用/Total；加载区：技能/扩展/MCP
 	assert.ok(wide.includes("1 m 0 s"), wide);
 	assert.ok(wide.includes("创建"), wide);
 	assert.ok(wide.includes("目录"), wide);
+	// 会话存档文件（getSessionFile 口径）
+	assert.ok(wide.includes("文件"), wide);
+	assert.ok(wide.includes("2026-01-01T10-00-00.jsonl"), wide);
+	// 费用 / 总 token 已从状态栏移入面板概览
+	assert.ok(wide.includes("费用"), wide);
+	assert.ok(wide.includes("￥8.88"), wide);
+	assert.ok(wide.includes("Total"), wide);
+	// 费用来源：外部用量按 kind 拆分（subagent → 代理，cache_warm → 预热）
+	assert.ok(wide.includes("代理"), wide);
+	assert.ok(wide.includes("￥0.89"), wide);
+	assert.ok(wide.includes("预热"), wide);
+	assert.ok(wide.includes("2 次"), wide);
 	assert.ok(wide.includes("加载"), wide);
 	assert.ok(wide.includes("docx · web-dev"), wide);
 	assert.ok(wide.includes("filesystem"), wide);
-	// 用量/时间与位置已经退场：不再渲染 token/上下文/费用/会话 id
+	// 上下文百分比 / 流式状态 / 会话 id 仍不在面板里
 	assert.ok(!wide.includes("6.2%"), wide);
 	assert.ok(!wide.includes("生成中"), wide);
 	assert.ok(!wide.includes("01JC"), wide);
+});
+
+test("contextBreakdown：字符口径与 pi 的 estimateTokens 逐条一致", () => {
+	const messages = [
+		{
+			role: "system",
+			content: "",
+			sections: { preamble: "x".repeat(100), tools: "- a", project_context: "y".repeat(50) },
+			toolsAdded: [{ name: "read" }, { name: "bash" }],
+		},
+		{ role: "user", content: [{ type: "text", text: "hello" }, { type: "image", data: "" }] },
+		{
+			role: "assistant",
+			content: [
+				{ type: "thinking", thinking: "hmm" },
+				{ type: "text", text: "ok" },
+				{ type: "toolCall", name: "read", arguments: { path: "/x" } },
+			],
+		},
+		{ role: "toolResult", content: [{ type: "text", text: "file body" }] },
+		{ role: "bashExecution", command: "ls", output: "a\nb" },
+		{ role: "compactionSummary", summary: "summary text" },
+	];
+	for (const message of messages) {
+		assert.equal(
+			Math.ceil(messageChars(message) / 4),
+			estimateTokens(message as never),
+			`${message.role} 的字符口径与 pi 漂移`,
+		);
+	}
+});
+
+test("contextBreakdown：按来源拆分，并归一化到 pi 上报的总量（百分比合计 100）", () => {
+	const toolCallArgs = JSON.stringify({ path: "/x" });
+	const messages = [
+		{
+			role: "system",
+			content: "",
+			sections: {
+				preamble: "p".repeat(400), // 系统提示词
+				rules: "r".repeat(200), // 系统提示词
+				tools: "t".repeat(100), // 工具定义
+				project_context: "c".repeat(100), // 项目上下文
+				skills: "s".repeat(50), // 技能提示词
+				magpie: "e".repeat(50), // 未知段名 → 扩展提示词
+			},
+			toolsAdded: [{ name: "read" }],
+		},
+		{ role: "user", content: [{ type: "text", text: "u".repeat(300) }] },
+		{
+			role: "assistant",
+			content: [
+				{ type: "thinking", thinking: "h".repeat(200) },
+				{ type: "text", text: "a".repeat(100) },
+				{ type: "toolCall", name: "read", arguments: { path: "/x" } },
+			],
+		},
+		{ role: "toolResult", content: [{ type: "text", text: "o".repeat(500) }] },
+		{ role: "user", content: [{ type: "image", data: "" }] },
+	];
+	const breakdown = contextBreakdown(messages, { tokens: 10_000, contextWindow: 100_000, percent: 10 });
+	const byKey = Object.fromEntries(breakdown.parts.map((part) => [part.key, part]));
+	assert.equal(byKey.system.chars, 600);
+	assert.equal(byKey.tools.chars, 100 + JSON.stringify([{ name: "read" }]).length);
+	assert.equal(byKey.project.chars, 100);
+	assert.equal(byKey.skills.chars, 50);
+	assert.equal(byKey.extensions.chars, 50);
+	assert.equal(byKey.user.chars, 300);
+	assert.equal(byKey.thinking.chars, 200);
+	assert.equal(byKey.assistant.chars, 100);
+	assert.equal(byKey.toolCall.chars, "read".length + toolCallArgs.length);
+	assert.equal(byKey.toolResult.chars, 500);
+	assert.equal(byKey.images.chars, IMAGE_CHARS);
+	// 分项字符和 = pi 的字符口径
+	assert.equal(
+		breakdown.chars,
+		messages.reduce((sum, message) => sum + messageChars(message), 0),
+	);
+	// 归一化：token 之和 ≈ total，百分比之和 ≈ 100
+	const tokenSum = breakdown.parts.reduce((sum, part) => sum + part.tokens, 0);
+	assert.ok(Math.abs(tokenSum - 10_000) <= breakdown.parts.length, `token 和应≈total：${tokenSum}`);
+	const percentSum = breakdown.parts.reduce((sum, part) => sum + part.percent, 0);
+	assert.ok(Math.abs(percentSum - 100) < 1.5, `百分比和应≈100：${percentSum}`);
+	assert.equal(breakdown.total, 10_000);
+	assert.equal(breakdown.percent, 10);
+});
+
+test("contextBreakdown：`!!`（excludeFromContext）不计入上下文，与 pi 的 estimateTokens 同口径", () => {
+	const excluded = { role: "bashExecution", command: "ls", output: "x".repeat(400), excludeFromContext: true };
+	const plain = { role: "bashExecution", command: "ls", output: "x".repeat(400) };
+	assert.equal(messageChars(excluded), 0, "!! 的字符数应为 0");
+	assert.equal(estimateTokens(excluded as never), 0, "pi 对 !! 也是 0");
+	assert.equal(messageChars(plain), 402, "普通 ! 命令仍计 2 + 400");
+
+	const onlyExcluded = contextBreakdown([excluded]);
+	assert.equal(onlyExcluded.chars, 0);
+	assert.ok(!onlyExcluded.parts.some((part) => part.key === "other"), "!! 不该产生「其它」");
+
+	const mixed = contextBreakdown([excluded, plain]);
+	assert.equal(mixed.chars, 402, "只有普通 ! 命令计入");
+	assert.equal(mixed.parts.find((part) => part.key === "other")?.chars, 402);
+});
+
+test("contextBreakdown：没有总量时退回估算和；「其它」只在有内容时出现", () => {
+	const estimate = contextBreakdown([{ role: "user", content: "x".repeat(400) }], {
+		tokens: null,
+		contextWindow: 1000,
+		percent: null,
+	});
+	assert.equal(estimate.total, null);
+	assert.equal(estimate.base, 100); // 400 字符 / 4
+	assert.equal(estimate.parts.find((part) => part.key === "user")?.tokens, 100);
+	assert.equal(estimate.parts.find((part) => part.key === "user")?.percent, 100);
+	assert.ok(!estimate.parts.some((part) => part.key === "other"));
+
+	const withOther = contextBreakdown([
+		{ role: "bashExecution", command: "ls", output: "o".repeat(396) },
+	]);
+	assert.ok(withOther.parts.some((part) => part.key === "other" && part.tokens > 0));
+});
+
+test("contextBreakdown：12 个分项各有一个不重复、够拉得开的分类色", () => {
+	const entries = Object.entries(CONTEXT_PART_COLORS);
+	assert.equal(entries.length, 12);
+	const keys = new Set(entries.map(([key]) => key));
+	assert.equal(keys.size, 12, "分类色的键不能重复");
+	const values = new Set(entries.map(([, rgb]) => rgb.join(",")));
+	assert.equal(values.size, 12, "分类色不能重复");
+	// 两两 RGB 欧氏距离 ≥ 30：并排的两条不能看起来像同一个颜色
+	for (let i = 0; i < entries.length; i++) {
+		for (let j = i + 1; j < entries.length; j++) {
+			const a = entries[i]![1];
+			const b = entries[j]![1];
+			const distance = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+			assert.ok(
+				distance >= 30,
+				`${entries[i]![0]} 与 ${entries[j]![0]} 的颜色太近（${distance.toFixed(0)}）`,
+			);
+		}
+	}
+});
+
+test("buildSessionInfoRows：有 context 时渲染「上下文」段（无则整段不出现）", () => {
+	const model = { id: "m", provider: "p", contextWindow: 100_000, reasoning: true };
+	const base = {
+		model,
+		thought: "high",
+		models: [model],
+		modelIndex: 0,
+		sessionName: "拆分用例",
+		cwd: "/tmp",
+		entryCount: 1,
+		resources: { skills: [], extensions: [], mcp: [] },
+		stats: {
+			cost: 0,
+			cacheHitRate: 0,
+			hasCache: false,
+			totalTokens: 0,
+			promptTokens: 0,
+			inputTokens: 0,
+			outputTokens: 0,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+			messageCount: 1,
+			turnCount: 1,
+			activeMs: 0,
+			wallMs: 0,
+			sessionAgeMs: 0,
+			createdAt: 0,
+		},
+	};
+	const context = contextBreakdown(
+		[
+			{ role: "system", content: "", sections: { preamble: "p".repeat(400), skills: "s".repeat(40) } },
+			{ role: "user", content: "u".repeat(400) },
+		],
+		{ tokens: 12_000, contextWindow: 100_000, percent: 12 },
+	);
+	for (const width of [24, 40, 72, 100]) {
+		const rows = buildSessionInfoRows({ ...base, context }, plainTheme, width);
+		for (const row of rows) {
+			assert.ok(
+				visibleWidth(row.text) <= width,
+				`width=${width} 超宽：${visibleWidth(row.text)}\n${stripAnsi(row.text)}`,
+			);
+		}
+	}
+	const text = buildSessionInfoRows({ ...base, context }, plainTheme, 100)
+		.map((row) => stripAnsi(row.text))
+		.join("\n");
+	assert.match(text, /上下文/, text);
+	assert.match(text, /12k\/100k/, `标题行应带总量：\n${text}`);
+	assert.match(text, /12\.0%/, `标题行应带百分比：\n${text}`);
+	assert.match(text, /系统提示词/, text);
+	assert.match(text, /技能提示词/, text);
+	assert.match(text, /用户消息/, text);
+
+	// 上下文百分比的 warn 档用黄（227,179,65）
+	const warnText = buildSessionInfoRows({ ...base, context: { ...context, percent: 70 } }, plainTheme, 100)
+		.map((row) => row.text)
+		.join("\n");
+	assert.ok(warnText.includes("38;2;227;179;65"), `warn 百分比应着 227,179,65：\n${warnText}`);
+	assert.ok(warnText.includes("70.0%"), warnText);
+
+	// 没有 context（旧版 pi / 投影不可用）：整段跳过
+	const without = buildSessionInfoRows(base, plainTheme, 100)
+		.map((row) => stripAnsi(row.text))
+		.join("\n");
+	assert.doesNotMatch(without, /上下文/);
+});
+
+test("buildSessionInfoRows：上下文分项按大小排序，条形按最大项归一化、0 值不出条", () => {
+	const model = { id: "m", provider: "p", contextWindow: 10_000, reasoning: true };
+	const part = (key: string, label: string, tokens: number, percent: number) => ({
+		key,
+		label,
+		chars: tokens * 4,
+		tokens,
+		percent,
+	});
+	const context = {
+		total: 1000,
+		contextWindow: 10_000,
+		percent: 10,
+		base: 1000,
+		chars: 4000,
+		parts: [
+			part("system", "系统提示词", 100, 10),
+			part("tools", "工具定义", 300, 30),
+			part("project", "项目上下文", 100, 10),
+			part("skills", "技能提示词", 0, 0),
+			part("extensions", "扩展提示词", 0, 0),
+			part("images", "图片", 0, 0),
+			part("user", "用户消息", 200, 20),
+			part("assistant", "助手回复", 100, 10),
+			part("thinking", "思考内容", 0, 0),
+			part("toolCall", "工具调用", 0, 0),
+			part("toolResult", "工具结果", 300, 30),
+		],
+	};
+	const view = {
+		model,
+		thought: "high",
+		models: [model],
+		modelIndex: 0,
+		sessionName: "排序用例",
+		cwd: "/tmp",
+		entryCount: 1,
+		resources: { skills: [], extensions: [], mcp: [] },
+		stats: {
+			cost: 0,
+			cacheHitRate: 0,
+			hasCache: false,
+			totalTokens: 0,
+			promptTokens: 0,
+			inputTokens: 0,
+			outputTokens: 0,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+			messageCount: 0,
+			turnCount: 0,
+			activeMs: 0,
+			wallMs: 0,
+			sessionAgeMs: 0,
+			createdAt: 0,
+		},
+		context,
+	};
+	const labels = context.parts.map((entry) => entry.label);
+	const lines = buildSessionInfoRows(view as never, plainTheme, 60)
+		.map((row) => stripAnsi(row.text))
+		.filter((line) => labels.some((label) => line.includes(label)));
+	// 按 token 降序；同值时保持固定顺序（stable sort）
+	assert.deepEqual(
+		lines.map((line) => labels.find((label) => line.includes(label))),
+		[
+			"工具定义",
+			"工具结果",
+			"用户消息",
+			"系统提示词",
+			"项目上下文",
+			"助手回复",
+			"技能提示词",
+			"扩展提示词",
+			"图片",
+			"思考内容",
+			"工具调用",
+		],
+		lines.join("\n"),
+	);
+	const barWidth = (line: string): number =>
+		[...line].filter((char) => "\u2588\u258F\u258E\u258D\u258C\u258B\u258A\u2589".includes(char)).length;
+	const byLabel = new Map(lines.map((line) => [labels.find((label) => line.includes(label))!, line]));
+	// 条形按分类色上色（工具定义 → tools 色；用户消息 → user 色）
+	const sgrOf = (rgb: readonly number[]) => `38;2;${rgb[0]};${rgb[1]};${rgb[2]}`;
+	const rawLines = buildSessionInfoRows(view as never, plainTheme, 60).map((row) => row.text);
+	const rawByLabel = new Map(
+		rawLines
+			.filter((line) => labels.some((label) => stripAnsi(line).includes(label)))
+			.map((line) => [labels.find((label) => stripAnsi(line).includes(label))!, line]),
+	);
+	assert.ok(
+		rawByLabel.get("工具定义")!.includes(sgrOf(CONTEXT_PART_COLORS.tools)),
+		"工具定义的条形应用 tools 分类色",
+	);
+	assert.ok(
+		rawByLabel.get("用户消息")!.includes(sgrOf(CONTEXT_PART_COLORS.user)),
+		"用户消息的条形应用 user 分类色",
+	);
+	assert.ok(
+		!/\u001b\[38;2;/.test(rawByLabel.get("思考内容")!.replace(/\u001b\[38;2;128;128;128m/g, "")),
+		"0 值行不该有彩色条形",
+	);
+	// 最大项（300）吃满条；200 的明显短；0 的没有条
+	assert.ok(barWidth(byLabel.get("工具定义")!) > barWidth(byLabel.get("用户消息")!), lines.join("\n"));
+	assert.ok(barWidth(byLabel.get("用户消息")!) > 0);
+	for (const zero of ["技能提示词", "扩展提示词", "图片", "思考内容", "工具调用"]) {
+		assert.equal(barWidth(byLabel.get(zero)!), 0, `${zero} 不该有条`);
+	}
+});
+
+test("thinkingBorderRgb：off/未知用默认色，minimal·low 青，medium·high 黄，xhigh·max 红", () => {
+	assert.equal(thinkingBorderRgb("off"), undefined, "off 用终端默认边框色");
+	assert.equal(thinkingBorderRgb(undefined), undefined);
+	assert.equal(thinkingBorderRgb("bogus"), undefined);
+	assert.deepEqual(thinkingBorderRgb("minimal"), [99, 187, 208]);
+	assert.deepEqual(thinkingBorderRgb("low"), [99, 187, 208]);
+	assert.deepEqual(thinkingBorderRgb("medium"), [227, 179, 65]);
+	assert.deepEqual(thinkingBorderRgb("high"), [227, 179, 65]);
+	assert.deepEqual(thinkingBorderRgb("xhigh"), [240, 63, 36]);
+	assert.deepEqual(thinkingBorderRgb("max"), [240, 63, 36]);
 });
 
 test("supportedThinkingLevels / modelLabel：档位过滤与显示名", () => {
@@ -484,7 +880,7 @@ test("framePanel：边框与所有行等宽，过长的行被截断", () => {
 		{ text: "", field: "name" as const },
 	];
 	for (const inner of [20, 42, 74]) {
-		const lines = framePanel(rows, inner, "会话信息", "↑↓ 选择 · Esc 关闭", 3, 0);
+		const lines = framePanel(rows, inner, plainTheme, "会话信息", "↑↓ 选择 · Esc 关闭", 3, 0);
 		assert.equal(lines.length, 5, "内容 3 行 → 上下边框各 1 行");
 		for (const line of lines) {
 			assert.equal(visibleWidth(line), inner + 4, `宽度不一致：${visibleWidth(line)}`);
@@ -492,10 +888,92 @@ test("framePanel：边框与所有行等宽，过长的行被截断", () => {
 	}
 });
 
-test("panelInnerWidth：夹在上下限之间，且受终端宽度约束", () => {
+test("信息面板：颜色全部走主题 token（不再硬编码灰阶），色条保留分类色", () => {
+	// 用零宽的 OSC 标记代替真实颜色：既能断言"用了哪个 token"，又不影响行宽，
+	// 不会因为标记本身把行撑宽、被 truncateToWidth 截掉。
+	const themed = {
+		fg: (token: string, text: string) => `\u001b]777;${token}\u0007${text}`,
+	};
+	const model = { id: "m", provider: "p", contextWindow: 100_000, reasoning: true };
+	const context = contextBreakdown(
+		[
+			{ role: "system", content: "", sections: { preamble: "p".repeat(400), skills: "s".repeat(40) } },
+			{ role: "user", content: [{ type: "text", text: "u".repeat(400) }, { type: "image", data: "" }] },
+		],
+		{ tokens: 12_000, contextWindow: 100_000, percent: 12 },
+	);
+	const view = {
+		model,
+		thought: "high",
+		models: [model],
+		modelIndex: 0,
+		sessionName: "主题色用例",
+		cwd: "/tmp",
+		entryCount: 1,
+		resources: { skills: [], extensions: [], mcp: [] },
+		stats: {
+			cost: 0,
+			cacheHitRate: 0,
+			hasCache: false,
+			totalTokens: 0,
+			promptTokens: 0,
+			inputTokens: 0,
+			outputTokens: 0,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+			messageCount: 0,
+			turnCount: 0,
+			activeMs: 0,
+			wallMs: 0,
+			sessionAgeMs: 0,
+			createdAt: 0,
+		},
+		context,
+	};
+	const rows = buildSessionInfoRows(view as never, themed as never, 60);
+	const text = rows.map((row) => row.text).join("\n");
+	for (const token of ["text", "muted", "dim"]) {
+		assert.ok(text.includes(`]777;${token}\u0007`), `应使用主题 token ${token}`);
+	}
+	// 旧实现写死的灰阶（灰标签 / 深灰标题）与"思考档位"的天蓝：都不该再出现。
+	for (const rgb of ["38;2;128;128;128", "38;2;110;110;110", "38;2;125;211;252"]) {
+		assert.ok(!text.includes(rgb), `不该再硬编码 ${rgb}：\n${text}`);
+	}
+	// 思考档位与其它值同色（主题 text），不再按档位上色
+	assert.ok(text.includes("]777;text\u0007high"), `思考档位应走 text 色：\n${text}`);
+	// 上下文条形仍是分类色（sgr 直出，不跟主题）
+	assert.ok(
+		text.includes(`38;2;${CONTEXT_PART_COLORS.user.join(";")}`),
+		"用户消息的条形应保留分类色",
+	);
+
+	// 边框 / 标题 / 底部提示也走主题
+	const framedLines = framePanel(rows, 60, themed as never, "会话信息", "hint", 20, 0);
+	const framed = framedLines.join("\n");
+	assert.ok(framed.includes("]777;borderMuted\u0007"), "边框应用 borderMuted");
+	assert.ok(framed.includes("]777;accent\u0007"), "标题应用 accent");
+	assert.ok(framed.includes("]777;muted\u0007"), "底部提示应用 muted");
+	// 标题行 / 底边不再用旧的天蓝强调色（正文里的思考档位色不算）
+	const frameOnly = `${framedLines[0]}\n${framedLines[framedLines.length - 1]}`;
+	assert.ok(!frameOnly.includes("38;2;125;211;252"), `边框/标题不该再硬编码天蓝：\n${frameOnly}`);
+});
+
+test("panelInnerWidth：夹在上下限之间，且受终端宽度约束（窄终端允许小于 MIN_INNER）", () => {
 	assert.equal(panelInnerWidth(10, 120), 54);
 	assert.equal(panelInnerWidth(1000, 120), 74);
 	assert.equal(panelInnerWidth(1000, 64), 56);
+	// 窄终端：MIN_INNER=54 只在"终端够宽"时生效，否则面板会比终端还宽
+	// （全屏被裁掉右边、普通模式 pi-tui 直接抛 "exceeds terminal width"）。
+	assert.equal(panelInnerWidth(1000, 50), 42);
+	assert.equal(panelInnerWidth(1000, 30), 22);
+	for (const cols of [10, 20, 30, 50, 58, 80, 200]) {
+		const inner = panelInnerWidth(1000, cols);
+		assert.ok(inner >= 1, `cols=${cols} 内宽应 ≥1，实际 ${inner}`);
+		assert.ok(
+			inner <= Math.max(1, cols - 8),
+			`cols=${cols} 面板（内宽+4 边框）不该比终端宽：inner=${inner}`,
+		);
+	}
 });
 
 test("cursorAtColumn：点击列换算成字符下标（含宽字符）", () => {
@@ -855,22 +1333,17 @@ test("#1 ExtensionStatusText：插入序≠字母序时第二次调用命中缓�
 	assert.equal(cache.updates, 3);
 });
 
-test("缓存命中率方向：越高越好（99.2% 绿、40% 红），别和上下文占用混用", () => {
-	// 缓存：越高越好
-	assert.equal(hitRateLevel(99.2), "ok");
-	assert.equal(hitRateLevel(85), "ok");
-	assert.equal(hitRateLevel(80), "warn");
-	assert.equal(hitRateLevel(50), "bad");
-	assert.equal(hitRateLevel(12), "bad");
-	assert.equal(hitRateLevel(undefined), "ok");
-
-	// 上下文占用：越高越糟（阈值相同、方向相反）
+test("命中率与占用率的语义不能混：命中率不给红黄，占用率 ≥90 才红", () => {
+	// 上下文占用（越高越糟）
 	assert.equal(levelOf(12), "ok");
-	assert.equal(levelOf(80), "warn");
+	assert.equal(levelOf(70), "warn");
 	assert.equal(levelOf(99.2), "bad");
+	assert.deepEqual(levelRgb(99.2), LEVEL_COLORS.bad);
 
-	// 颜色映射不能混
-	assert.deepEqual(levelRgb(99.2), LEVEL_BAR_FILL.bad);
+	// 命中率（越高越好，但只有"高"才高亮；低命中保持中性，不报警）
+	assert.deepEqual(hitRateAccent(99.2), LEVEL_COLORS.ok);
+	assert.equal(hitRateAccent(70), undefined);
+	assert.equal(hitRateAccent(12), undefined);
 });
 
 test("stripHomePrefix：Linux 上大小写必须敏感（/HOME/x 不能被当成 home）", async () => {
@@ -1156,4 +1629,65 @@ test("childActivityText：中间消息等长原地改写后缓存必须失效", 
 	// 同一数组引用、同一长度、末条引用也不变，只改中间那条的内容。
 	messages[0].content[0].text = "cccc";
 	assert.equal(childActivityText(messages), "cccc\nbbbb");
+});
+
+test("技能三态：只显示名字，完全加载绿 / 启用正常色 / 未启用灰", () => {
+	// loaded → 绿色前景（ACCENT_GREEN = 95,191,127），只剩名字。
+	const loaded = formatSkillStatus({ name: "pdf", state: "loaded" });
+	assert.ok(loaded.includes("pdf"), loaded);
+	assert.ok(loaded.includes("\x1b[38;2;95;191;127m"), loaded);
+
+	// enabled → 正常前景色：不包任何 SGR，原样就是名字。
+	const enabled = formatSkillStatus({ name: "xlsx", state: "enabled" });
+	assert.equal(enabled, "xlsx");
+
+	// disabled → 灰色（MUTED = 128,128,128），只剩名字。
+	const disabled = formatSkillStatus({ name: "old", state: "disabled" });
+	assert.ok(disabled.includes("old"), disabled);
+	assert.ok(disabled.includes("\x1b[38;2;128;128;128m"), disabled);
+
+	// 不带任何状态符号（◉ ◐ ○ 都不应出现）。
+	for (const out of [loaded, enabled, disabled]) {
+		assert.ok(!/[◉◐○]/.test(out), out);
+	}
+});
+
+test("extractLoadedSkillNames：从 <skill> 块（字符串/块数组）里认出已完全加载的技能", () => {
+	const block =
+		'<skill name="pdf-processing" location="/x/SKILL.md">\nReferences are relative to /x.\n\n正文\n</skill>';
+	assert.deepEqual(extractLoadedSkillNames(block), ["pdf-processing"]);
+
+	// 内容为文本块数组（用户消息的常见形态）。
+	assert.deepEqual(
+		extractLoadedSkillNames([{ type: "text", text: block }, { type: "image", data: "..." }]),
+		["pdf-processing"],
+	);
+
+	// 一条消息里多个技能块 + 尾巴的用户请求。
+	const two = `${block}\n\n${block.replaceAll("pdf-processing", "excel-processing")}`;
+	assert.deepEqual(extractLoadedSkillNames(two), ["pdf-processing", "excel-processing"]);
+
+	// 普通用户消息 / 空内容不误报。
+	assert.deepEqual(extractLoadedSkillNames("帮我改个 bug"), []);
+	assert.deepEqual(extractLoadedSkillNames(undefined), []);
+	assert.deepEqual(extractLoadedSkillNames([{ type: "text", text: "hi" }]), []);
+});
+
+test("collectUsageByKind：只汇总 type:usage、按 kind 分组并按费用排序", () => {
+	const entries = [
+		{ type: "usage", kind: "subagent", usage: { input: 1000, output: 200, cacheRead: 500, cost: { total: 0.02 } } },
+		{ type: "usage", kind: "cache_warm", usage: { input: 300, output: 0, cost: { total: 0.001 } } },
+		// 消息自带 usage 不属于外部用量，不能重复归属
+		{ type: "message", message: { role: "assistant", usage: { input: 100, output: 50, cost: { total: 5 } } } },
+		{ type: "usage", kind: "subagent", usage: { input: 500, output: 100, cost: { total: 0.01 } } },
+	];
+	const kinds = collectUsageByKind(entries);
+	assert.equal(kinds.length, 2);
+	// subagent 费用更高 → 排第一，并把两条累加
+	assert.equal(kinds[0].kind, "subagent");
+	assert.equal(kinds[0].count, 2);
+	assert.equal(kinds[0].totalTokens, 1000 + 200 + 500 + 500 + 100);
+	assert.ok(Math.abs(kinds[0].cost - 0.03) < 1e-9, `${kinds[0].cost}`);
+	assert.equal(kinds[1].kind, "cache_warm");
+	assert.equal(kinds[1].count, 1);
 });

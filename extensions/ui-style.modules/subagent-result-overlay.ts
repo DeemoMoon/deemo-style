@@ -31,7 +31,7 @@ import {
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { highlightCode, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
-import { BOLD_OFF, BOLD_ON, cleanText, DIM_GRAY, ICON_CLOCK, MUTED, RESET_FG } from "./core.ts";
+import { BOLD_OFF, BOLD_ON, cleanText, DIM_GRAY, fitToWidth, ICON_CLOCK, MUTED, RESET_FG } from "./core.ts";
 import {
 	ICON_SUBAGENT,
 	childFirstTextOutput,
@@ -260,7 +260,7 @@ export class ChildResultOverlay implements Component {
 	 *
 	 * Markdown 自己会按宽度缓存，但"内容宽度"是弹窗算出来的，宽度一变就必须
 	 * 重新 render —— 而且它输出的是**补齐到宽度**的行（尾部空格），这里只管
-	 * 截断兜底，不必再去尾（外层 padRight 会处理）。
+	 * 截断兜底，不必再去尾（外层 fitToWidth 会处理）。
 	 */
 	private bodyLines(width: number): string[] {
 		const contentWidth = Math.max(1, Math.min(this.contentWidth, width - 4));
@@ -347,7 +347,7 @@ export class ChildResultOverlay implements Component {
 		const lines = [`${border}╭─ ${titleText}${border} ${"─".repeat(topFill)}╮${RESET_FG}`];
 
 		for (const line of body.slice(this.top, this.top + viewport)) {
-			lines.push(`${border}│${RESET_FG} ${padRight(line, inner)} ${border}│${RESET_FG}`);
+			lines.push(`${border}│${RESET_FG} ${fitToWidth(line, inner)} ${border}│${RESET_FG}`);
 		}
 
 		const position =
@@ -400,12 +400,6 @@ export function wheelDirection(data: string): number | undefined {
 /** 关闭键：Esc（含 CSI 变体）/ q / Q。 */
 function isCloseKey(data: string): boolean {
 	return matchesKey(data, "escape") || data === "q" || data === "Q";
-}
-
-/** 把一行补到指定宽度（弹窗正文已由 wrapTextWithAnsi 保证不超宽）。 */
-function padRight(line: string, width: number): string {
-	const current = visibleWidth(line);
-	return current >= width ? truncateToWidth(line, width, "") : line + " ".repeat(width - current);
 }
 
 /** 打开某个子代理的结果弹窗（没有 ui 引用时静默忽略）。 */

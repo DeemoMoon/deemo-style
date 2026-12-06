@@ -34,12 +34,10 @@ import {
 	type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import {
-	BOLD_OFF,
-	BOLD_ON,
 	CachedView,
 	compactionLabel,
 	connectorLines,
-	contentFingerprint,
+	tailFingerprint,
 	formatPanelDuration,
 	liveTitle,
 	formatTokens,
@@ -48,10 +46,10 @@ import {
 	normalizeNewlines,
 	patchPrototypeSlots,
 	prototypeOriginal,
+	blockTitle,
 	PREVIEW_CONNECTOR_FIRST,
 	PREVIEW_CONNECTOR_REST,
 	RESET_FG,
-	sgr,
 	UI_INDENT,
 	unpatchPrototypeSlots,
 	WARN_YELLOW,
@@ -162,15 +160,19 @@ export function summaryTitle(options: {
 	/** 是否显示时钟耗时（分支摘要没有可信计时，改成显示摘要大小）。 */
 	withTimer?: boolean;
 }): string {
-	const meta = options.meta === undefined ? "" : ` · ${options.meta}`;
-	const timer =
-		options.withTimer === false
-			? ""
-			: ` · ${ICON_CLOCK} ${options.elapsedMs === undefined ? "--" : formatPanelDuration(options.elapsedMs)}`;
-	return (
-		`${sgr(options.accent)}${BOLD_ON}${options.icon} ${options.label}${meta}${timer}` +
-		`${BOLD_OFF}${RESET_FG}`
-	);
+	// 统一走 blockTitle（C1）：摘要块不扫光（running=false），只做 accent 平色。
+	return blockTitle({
+		icon: options.icon,
+		label: options.label,
+		accent: options.accent,
+		running: false,
+		extras: [
+			options.meta,
+			options.withTimer === false
+				? undefined
+				: `${ICON_CLOCK} ${options.elapsedMs === undefined ? "--" : formatPanelDuration(options.elapsedMs)}`,
+		],
+	});
 }
 
 /**
@@ -193,9 +195,8 @@ export class SummaryBlockView extends CachedView {
 	}
 
 	protected override cacheKey(): string {
-		// 等长改写也要尽量失效：只比长度会让摘要停在旧内容上。
-		// （contentFingerprint 是采样指纹，未采样区的等长改写不保证命中。）
-		return `${this.expanded ? 1 : 0}\u0000${this.title}\u0000${contentFingerprint(this.text, 16)}`;
+		// 等长改写也要尽量失效：只比长度会让摘要停在旧内容上。尾部加权（末尾 64 字符）。
+		return `${this.expanded ? 1 : 0}\u0000${this.title}\u0000${tailFingerprint(this.text)}`;
 	}
 
 	protected renderLines(width: number): string[] {
@@ -251,11 +252,9 @@ interface SummaryPrototype {
 	[key: `ui-style:${string}`]: unknown;
 }
 
-/** 摘要块实例的原 padding/bg：unpatch 时恢复，避免关闭扩展后残留 paddingX=0。 */
-const summaryOriginals = new Map<
-	SummaryPrototype,
-	{ paddingX: number; bgFn: ((text: string) => string) | undefined }
->();
+// 不再用 Map 记录每个实例的原 padding/bg（那是强引用，实例在会话里被永久持有）。
+// 每个块的 paddingX/bgFn 只在它自己 render 时被改写，/reload 时 pi 会从消息重建
+// 整个 transcript（实例随之重建），所以 unpatch 无需逐个恢复——放弃恢复，避免泄漏。
 
 /** 给「标题 + 5 行窗口」的组件打补丁（两个块共用）。 */
 function patchSummaryComponent(
@@ -266,9 +265,6 @@ function patchSummaryComponent(
 	const originalUpdateDisplay = prototypeOriginal(proto, prefix, "updateDisplay");
 	const patched = function (this: SummaryPrototype): void {
 		try {
-			if (!summaryOriginals.has(this)) {
-				summaryOriginals.set(this, { paddingX: this.paddingX ?? 0, bgFn: this.bgFn });
-			}
 			// 去掉 pi 的背景色与内边距：缩进由我们自己的 UI_INDENT 统一给。
 			this.setPaddingX(0);
 			this.setBgFn(undefined);
@@ -408,17 +404,6 @@ export function unpatchSummaryBlocks(): void {
 		"ui-style:branch-summary",
 		["updateDisplay"],
 	);
-	// 恢复实例上被永久改写的 paddingX / bgFn，再让原生 updateDisplay 重建一次。
-	for (const [instance, original] of summaryOriginals) {
-		try {
-			instance.setPaddingX(original.paddingX);
-			instance.setBgFn(original.bgFn);
-			instance.updateDisplay();
-		} catch {
-			// 实例可能已卸载：忽略。
-		}
-	}
-	summaryOriginals.clear();
 }
 
 // ---- 压缩中：同款标题 + 5 行窗口（显示"正在被压缩的原文"） ------------------

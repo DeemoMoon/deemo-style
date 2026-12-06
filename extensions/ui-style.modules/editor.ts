@@ -32,11 +32,13 @@ import {
 	sgr,
 	SKY_BLUE,
 	patchPrototypeSlots,
+	prototypeOriginal,
 	subscribeAnimationTick,
 	unpatchPrototypeSlots,
 } from "./core.ts";
 import type { Rgb } from "./core.ts";
 import { withPrototypePatch } from "./lifecycle.ts";
+import { thinkingBorderRgb } from "./levels.ts";
 
 /**
  * 输入框内左边距：输入符号占 1 列 + 其后 1 个空格，因此符号本身落在
@@ -150,7 +152,10 @@ function statusTextFor(kind: string | undefined): string | undefined {
 /** 打补丁：分支摘要 + 上下文压缩的指示器文案/动画统一成「工作中」那套。 */
 export function patchSummaryStatusIndicators(): void {
 	const proto = Loader.prototype as unknown as LoaderLike;
-	const originalUpdateDisplay = proto.updateDisplay;
+	// 必须用 prototypeOriginal（而不是直读 proto.updateDisplay）：本补丁在 factory 期
+	// 与每次 session_start 都会重打，直读会抓到上一次的 patched 闭包，套成 patched2→
+	// patched1→原生 的逐层叠加链（每多一次 session_start 多一层）。
+	const originalUpdateDisplay = prototypeOriginal(proto, "ui-style:loader-status", "updateDisplay");
 	const patched = function (this: LoaderLike): void {
 		const text = statusTextFor(this.kind);
 		if (text !== undefined) {
@@ -184,29 +189,45 @@ export function unpatchSummaryStatusIndicators(): void {
 }
 
 class RoundedEditor extends CustomEditor {
-	/** 主题的普通边框色（borderMuted），固定不随思考等级变化。 */
+	/** 主题的默认边框色（off / 未知档位用它 → 在 system 主题下就是终端配色）。 */
 	private readonly neutralBorder: (text: string) => string;
-	/** bash 模式（! 开头）仍保留单独的颜色。 */
+	/** bash 模式（`!` 开头）：边框与 `»` 都用 bashMode 色。 */
 	private readonly paintBash: (text: string) => string;
+	/** 当前思考档位（每帧读，档位变了边框色跟着变）。 */
+	private readonly getThinkingLevel: () => string;
 	/** 本次 render 已经算过的首个非空白字符（borderColor/prompt/firstContentLine 共用）。 */
 	private renderLead: string | undefined;
+	/** 档位 → 边框上色（按档位缓存，避免每帧重造闭包）。 */
+	private borderLevel: string | undefined;
+	private borderPaint: ((text: string) => string) | undefined;
 
 	constructor(
 		tui: TUI,
 		theme: EditorTheme,
 		keybindings: KeybindingsManager,
-		paintBash: (text: string) => string,
+		options: {
+			paintBash: (text: string) => string;
+			getThinkingLevel: () => string;
+		},
 	) {
 		super(tui, theme, keybindings, { paddingX: PROMPT_WIDTH, embedWorkingStatus: true });
 		this.neutralBorder = theme.borderColor;
-		this.paintBash = paintBash;
+		this.paintBash = options.paintBash;
+		this.getThinkingLevel = options.getThinkingLevel;
+		this.refreshBorderPaint();
 
-		// 输入框边框固定为普通边框色；只有 bash 模式切成 bashMode。
-		// pi 仍会按思考等级设置 borderColor，但这里的 setter 直接忽略。
+		// 边框色按**思考档位**自己算（四档映射，见 `thinkingBorderRgb()`）：
+		// off/未知 → 终端默认色，minimal·low → 青，medium·high → 黄，xhigh·max → 红；
+		// bash 模式（`!` 开头）优先用 bashMode。
+		// pi 的 `updateEditorBorderColor()` 仍会往 `borderColor` 里写它自己那套 7 档
+		// ramp，这里把 setter 吃掉（只保留 requestRender 带来的重绘），颜色以我们为准。
 		Object.defineProperty(this, "borderColor", {
 			configurable: true,
 			enumerable: true,
-			get: () => (this.leadingChar() === "!" ? this.paintBash : this.neutralBorder),
+			get: () =>
+				this.leadingChar() === "!"
+					? this.paintBash
+					: (this.borderPaint ?? this.neutralBorder),
 			set: () => {},
 		});
 
@@ -231,6 +252,16 @@ class RoundedEditor extends CustomEditor {
 	 * 若将来 pi 改为调用 setPaddingX(settings.editorPaddingX)，这里保证内边距不被改掉。 */
 	override setPaddingX(_padding: number): void {
 		super.setPaddingX(PROMPT_WIDTH);
+	}
+
+	/** 档位变了才重算边框上色（映射见 `thinkingBorderRgb()`）。 */
+	private refreshBorderPaint(): void {
+		const level = this.getThinkingLevel();
+		if (this.borderLevel === level) return;
+		this.borderLevel = level;
+		const rgb = thinkingBorderRgb(level);
+		this.borderPaint =
+			rgb === undefined ? undefined : (text: string) => `${sgr(rgb)}${text}${RESET_FG}`;
 	}
 
 	/**
@@ -276,6 +307,7 @@ class RoundedEditor extends CustomEditor {
 	override render(width: number): string[] {
 		// 每帧只扫一遍输入：borderColor（2 次）、prompt、firstContentLine 都读缓存。
 		this.renderLead = this.computeLeadingChar();
+		this.refreshBorderPaint();
 		// pi 1.6 的 `Editor.render()` 仍声明为 `string[]`（只有 Box/Markdown/ScrollView 等
 		// 改成了 `readonly string[]`），所以直接返回是安全的；一旦上游也改了，
 		// 这里要改成 `[...super.render(width)]`（见 README「只读 render」约定）。
@@ -364,12 +396,11 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 		}
 		if (active) startBreathing(ctx);
 		ctx.ui.setEditorComponent((tui, theme, keybindings) =>
-			new RoundedEditor(
-				tui,
-				theme,
-				keybindings,
-				(text) => ctx.ui.theme.fg("bashMode", text),
-			),
+			new RoundedEditor(tui, theme, keybindings, {
+				paintBash: (text) => ctx.ui.theme.fg("bashMode", text),
+				// 每帧读：面板里改档位后，下一次重绘边框色就跟着变。
+				getThinkingLevel: () => pi.getThinkingLevel(),
+			}),
 		);
 	});
 

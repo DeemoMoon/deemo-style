@@ -1,5 +1,196 @@
 # Changelog
 
+## [未发布]
+
+### 外部评审第三轮：A1–E 全项核对修复
+
+- **A1** `editor.ts`：Loader 补丁由直读 `proto.updateDisplay` 改为 `prototypeOriginal()`。
+  原实现每次 `session_start` 重打都抓到上一次的 patched 闭包，套成逐层叠加的包裹链
+  （启动即 2 层、只 start 不 shutdown 会继续增长）；改用 `prototypeOriginal` 后恒为单层。
+- **A2** `subagent-panel.ts`：块缓存签名与 build 的 running 口径统一（新增 `runningOf`，
+  签名与 `AgentBlockView` 的 running 同源）。修复并行模式下 `pending` 子代理块签名不随
+  帧号变化 → 缓存永久命中 → 扫光/耗时冻结。
+- **A3** `info-panel.ts`：概览新增「用时（activeMs）/轮次（turnCount）」行，把原本只算
+  不显的两项真正用起来；修正 `session-stats.ts` 关于 `sessionAgeMs` 用于“时长”的过期注释。
+- **A4** `tests/run.sh` 增加可选的 `tsc --noEmit`（无 tsc 自动跳过；`UI_STYLE_TSC_FATAL=1`
+  可让类型错误阻塞）；`infobar.ts` / `statusline.ts` 的参数属性改为显式字段，和项目
+  「不用不可擦除语法」的约定一致。
+- **A5** `summary-blocks.ts`：去掉 `summaryOriginals` 强引用 Map（改为不追踪实例、
+  `/reload` 由 pi 重建 transcript），消除会话内实例被永久持有的泄漏。
+- **A6** `infobar.ts`：非 TUI（print/json）模式不再空转 100ms 订阅节拍（加 `tuiMode` 守卫）。
+- **B1** `subagent-data.ts`：`childActivityText` 快路径改为轻量结构快照逐项比对，去掉
+  每帧 `contentFingerprint` 切片 + 大字符串 join（分配从 O(正文字节) 降到 O(part)），
+  同时保留“中间消息等长改写也失效”的语义。
+- **B2** `panels.ts`：结果行数改用零分配 `countTextLines()`；web 结果只 split 一次。
+- **B3 / D5** `info-panel.ts`：复用 `createSessionStatsComputer()`，并新增增量
+  `createUsageByKindComputer()`；增量器额外校验末条时间戳（就地改写立即生效），
+  面板每次刷新不再做多趟全量扫描。
+- **文档/脚本**：README / pre-commit 用例数订正为 183；modules README 补 `path-text.ts`、
+  `info-panel-view.ts`；`sync-to-live.sh` 增加 backups 保留最近 N 份（`UI_STYLE_BACKUPS_KEEP`，默认 20）。
+
+### 去重与重构（C / D）
+
+- 抽出 `blockTitle()`：压缩指示 / 工具面板 / 思考块 / 摘要块 / 子代理块 5 份标题统一。
+- 抽出 `takeTail({limit,unit,align})`：`tailSlice` / `cleanedTailText` / `tailByBytes`
+  三处“安全取尾”统一（`shortenTail`/`shortenPathLine` 因按宽度/按路径分段语义不同保留）。
+- `padRight` 合并进 `fitToWidth`；`panels.ts` 抽出 `settlePanelState()` / `emptyResult()`。
+- 命中率公式抽 `cacheHitRateFromTotals()`（session-stats 与 subagent-data 共用）。
+- `levels.ts` / `context-bar.ts` 直接从 `theme.ts` import 常量，不再走 `core.ts` barrel。
+- 关键失效位（子代理结论 / 摘要块 / 子代理块签名）改用尾部加权 `tailFingerprint()`。
+- `info-panel.ts`（1642 行）按职责拆出 `info-panel-view.ts`（数据采集 + 纯渲染 + 类型/常量）；
+  组件与交互留存 `info-panel.ts`，旧路径 `export *` 兼容。
+- 测试：183 全绿；静态检查通过 30 个模块。
+
+### 状态栏：第三行目录后面显示技能加载三态
+
+- 技能在 pi 里是**渐进式加载**，界面上对应三种状态；状态栏第三行（当前工作目录）
+  目录后面现在把它们拼出来（`FEATURES.statuslineSkills` 可关）：
+  - **未启用**（灰色）：设置了 `disable-model-invocation`，或被 settings.json
+    的 skills 规则排除，连名称+描述都不进系统提示；
+  - **启用**（正常色）：名称+描述已写进系统提示（默认态，正文尚未加载）；
+  - **完全加载**（绿色）：`/skill:name` 已把完整 SKILL.md 正文注入当前会话
+    （从分支消息里的 `<skill name="…">` 块判定）。
+  - 只显示技能名，不带任何状态符号；三态靠颜色区分（完全加载绿 / 启用正常色 /
+    未启用灰）。
+- `skill-status.ts`（新）：三态枚举、按状态着色（只显示名字，无状态符号）、
+  `extractLoadedSkillNames()`（从字符串 / 文本块数组两种消息内容里认出已加载技能），
+  全部是纯函数、可单测。
+- `startup.ts`：新增 `collectSkillEntries(cwd)`，复用启动页按 cwd 的扫描缓存拿到
+  「技能名 + 是否启用」，不重复扫描；是否「完全加载」另由 statusline 从会话分支解析
+  （只在该分支 leaf 变化时重算，和会话统计同频）。
+- `statusline.ts`：技能清单异步加载（与 git 状态同类：缓存 + 飞行中标记 + 完成后
+  `revision++` 重绘）；目录优先保住末段项目名，放不下就截断技能条而不是丢目录；
+  所有宽度下都不超宽。
+- 测试：180 → 182（三态只显示名字 + 逐状态着色；`<skill>` 块解析的字符串/
+  块数组/多技能/普通消息不误报）。
+
+### 状态栏：费用与 Total 移到会话信息面板
+
+- `statusline.ts`：状态栏第一行去掉 `Cost ￥x.xx` 与 `Total xxx`（只留 模型 / 思考 /
+  缓存命中率）。
+- `info-panel.ts`：概览区新增一行「费用 / Total」（`￥` 按美元→人民币固定汇率换算，
+  与原来状态栏口径一致）；`USD_TO_CNY` 常量从 statusline 移到 info-panel。
+- 测试：`buildSessionInfoRows` 断言概览包含 `费用` / `￥8.88` / `Total`。
+
+### 状态栏：上下文文案 + 色条移到第一行，与左侧元信息等宽对称
+
+- `statusline.ts`：把「Ctx 用量/窗口（百分比）+ ▣ 色条」从第二行移到**第一行右侧**，
+  与左侧「模型(供应商) / 思考 / 缓存」同一行；**两侧等宽**——以左侧元信息宽度 W 为
+  标准，右侧 Ctx 文案 + 色条也缩到 W 列；左块贴左、右块贴右、中间留空，整体关于
+  行中心对称（终端太窄时 W 收到 (innerWidth-1)/2，保证中间至少 1 列）。
+- `statusline.ts`：把原来的第三行（目录 + 技能）并入**第二行**，状态栏现在只剩两行：
+  第一行元信息 + 上下文色条；第二行 `会话名 • git • 目录 • 技能`。目录过长时从左侧缩，
+  技能放在行尾（放不下才截断技能条）。
+- 效果（宽 120）：
+  `group/deepseek-flash-v4.1(magpie) • high • Cache 96.9%   …   Ctx 176k/1M (16.8%) ▣▣▣…▣`
+  （左右两块等宽，中间空出）。
+- 测试：色条相关用例改到第一行（`render(w)[0]`）；断言左右两块等宽且行尾是色条。
+- `statusline.ts`：整个状态栏右侧再留 1 列空白（`STATUS_RIGHT_PAD`），与左侧的 1 列
+  缩进对称——右边缘落在**输入框右边框内侧**（内宽 = width − 左缩进 − 1），与输入框
+  内部左右各留一列；最后一列空白由终端 `2K` 清掉。
+
+### 适配 pi 1.8.0 + 三个新接口落地
+
+- **兼容性**：对照 1.8.0 的三条 breaking change（`getShellConfig` / `SessionManager.open`
+  的 `sessionDir` / OpenRouter 图片 API 改名），deemo-style 均未用到；在 1.8.0 下
+  完整测试 182 → 183 全过。
+- `assistant.ts`：思考掩码取子块高度改为读 pi-tui **`Container.childLines.parts`**（1.6+
+  的运行时布局缓存，`parts[i].length` 就是高度）；旧的 `mouseLayout` 字段在 1.8.0 已不存在，
+  保留为兼容回退、最后才逐块 `render` 量高。这样 streaming 时不再把 thinking 子块
+  重复渲染一遍。
+- `info-panel.ts`：新增「文件」行，显示会话存档文件（`getSessionFile()`，新会话未落盘时
+  退回 `getSessionDir()`），路径按 home 缩并保留末尾段。
+- `session-stats.ts` / `info-panel.ts`：新增 `collectUsageByKind()`，把 `type:"usage"` 的
+  外部用量（**`pi.appendUsage()`** 的子代理、cache_warm…）按 `kind` 汇总；面板「费用 / Total」
+  下面追加「代理 / 预热」等来源行（`￥x.xx · N 次`）。子代理费用本来就会计入总费用
+  （branch 里的 usage 条目），这次是把构成拆出来。
+- 测试：182 → 183（新增 `collectUsageByKind` 分组/排序/不重复归属；面板断言「文件」与
+  费用来源行）。
+
+## [1.3.30] - 2026-11-29
+
+### 会话信息面板：上下文构成
+
+- `context-breakdown.ts`（新）：把 `sessionManager.buildSessionProjection()` 的投影
+  按来源拆开——系统提示词 / 工具定义 / 项目上下文 / 技能提示词 / 扩展提示词 /
+  用户消息 / 助手回复 / 思考内容 / 工具调用 / 工具结果 / 图片（有 `!` 命令或摘要时
+  再多一行「其它」）。
+  - 字符口径逐字复刻 pi 的 `estimateTokens()`（chars / 4，图片 4800 字符/张），测试里
+    与 `estimateTokens()` **逐条比对**，防止上游改口径后静默漂移；
+  - 分项 token 按 `ctx.getContextUsage().tokens` 归一化：百分比之和 = 100%，且与状态栏
+    那个 `Ctx` 数字对得上；拿不到总量（刚压缩完）时退回估算和、总量显示 `?`。
+- `info-panel.ts`：「概览」与「加载」之间新增「上下文」段：标题行带总量/窗口/百分比
+  （百分比沿用状态栏的档位色），分项**按占用大小排序**，每行 `名称 token 占比 条形`；
+  条长按最大分项归一化（纯比例会让除两个大项外全是空的，真实占比看百分比列），
+  条尾用 1/8 块；**每条按分类色上色**（`CONTEXT_PART_COLORS`：固定饱和度/亮度、
+  色相每 30° 一档，提示词类蓝→青→绿→紫→品红、对话类橙/蓝/黄、工具青绿/绿、
+  图片粉、其它灰），0 值整行压暗且不画条。投影/用量不可用（旧版 pi、测试桩）时整段
+  跳过，不影响其它行。用量走 `contextUsageCached()`，与状态栏 / 信息条共用同一份
+  缓存，不额外重建投影。
+- `info-panel.ts` / `statusline.ts`：颜色改为**主题 token**（`text` / `muted` /
+  `dim` / `accent` / `borderMuted`），不再写死 `128,128,128` / `110,110,110` /
+  `125,211,252`。默认的 `system` 主题下这些 token 来自终端自己的调色板，所以面板
+  与状态栏会跟着终端配色走；上下文占比条仍用 `CONTEXT_PART_COLORS` 分类色。
+  主题切换时 pi 会 `ui.invalidate()`，状态栏缓存（`invalidate()`）跟着失效，不会
+  留旧颜色。
+- **状态栏配色改为"只表达危险距离"（A 方案）**：
+  - 上下文占用（百分比 + 色条）：**<70 青 / <90 黄 / ≥90 红**（`CONTEXT_WARN_AT` /
+    `CONTEXT_BAD_AT`）；色条**整条一个颜色**，不再逐格按中点渐变（原来一条里会同时
+    出现青/黄/红三种颜色，颜色退化成纹理）。阈值抬到 70/90 是因为 200k 窗口下
+    80%+ 是常态，太低会让红长期常驻、警报贬值；
+  - 缓存命中率：**只在 ≥90% 用青色高亮**（`hitRateAccent()` / `HIT_RATE_GOOD_AT`），
+    其余一律中性、永不用红黄——它是不可当场操作的性能指标，报警只会制造焦虑；
+    删掉 `hitRateLevel()` / `hitRateMuted()` 的三档逻辑；
+  - 速度图标：3 档字形**各配一色**（≤60 青 / 61~150 黄 / ≥151 红）——速度表的
+    "热"隐喻：这里的红表示"很快"，与状态栏"上下文快满"的红不在同一语境；
+  - 调色板：`LEVEL_ORANGE`（橙 `248,107,29`）换成 `LEVEL_YELLOW`（= `WARN_YELLOW`
+    `227,179,65`）。橙与红的色相只差 13°、亮度差 0.2%，小字号/单格色条上分不开，
+    而且橙红正是红绿色觉缺陷的混淆轴；换成黄后色相拉开到 ~36°。
+- `infobar.ts`：信息条的**沙漏（耗时）图标取消上色**（去掉 `HOURGLASS_COLOR`），
+  跟整行一样用默认前景色；后面那个空格也不再染色。
+- `infobar.ts`：信息条的速度图标（`xx.x tok/s`）去掉**亮度呼吸动画**，只保留
+  三档配色（≤60 天青 / 61~150 黄 / ≥151 红）；`speedFrame()` / `speedIdleFrame()`
+  换成纯函数 `speedIcon(speed)`，不再接受时间参数，同一速度的颜色永远固定。
+- `levels.ts` / `info-panel.ts` / `statusline.ts` / `editor.ts`：**档位文字统一不上色**
+  （删掉 `THINKING_COLORS` / `thinkingText()` / `thinkingLevelRgb()` / `LEVEL_MODE`），
+  状态栏与信息面板的档位都走各自的 `text` 色。唯一的档位配色是**输入框圆角边框**，
+  用状态栏那套统一三色做四档映射（`thinkingBorderRgb()`）：
+  **off → 终端默认边框色**（不上色）、minimal·low → 青 `rgb(99,187,208)`、
+  medium·high → 黄 `rgb(227,179,65)`、xhigh·max → 红 `rgb(240,63,36)`；
+  `!` bash 模式优先用 `bashMode`。`RoundedEditor` 重新接管 `borderColor`
+  （getter 按档位算、setter 吃掉 pi 写入的 7 档 ramp），每帧读一次档位并按档缓存闭包，
+  面板里改档位后下一帧边框就变。
+- 测试：167 → 177（拆分口径与分类、归一化与退化、`其它` 按需出现、排序/条形、
+  分类色唯一且两两 RGB 距离 ≥ 30、面板颜色全部走主题 token（无硬编码灰）、面板行宽
+  与「无 context 时整段不渲染」、档位文字不上色（真实渲染）、输入框边框四档映射
+  （含 bashMode 与「忽略 pi 写入的 ramp」）、命中率只在 ≥90% 上色、上下文 <70/<90/≥90 三档。
+
+
+### 子代理审计（hy4）+ 核对后的修复
+
+- `assistant.ts`：思考块运行中追加 `▍` 前先把最后一行截到 `width-1`（原先整行变
+  `width+1`，`CachedView` 会把光标连同正文末字一起换成 `…`）；回归测试扫宽度 20~60。
+- `context-breakdown.ts`：`!!`（`excludeFromContext`）不再计入上下文（pi 的
+  `estimateTokens()` 对它返回 0，否则「其它」虚高、归一化基准偏移）；本地
+  `ContextUsageLike` 删除，复用 core 的定义。
+- `info-panel.ts`：`panelInnerWidth()` 允许**窄于** `MIN_INNER`（终端 <58 列时面板
+  不再比终端宽：全屏会被裁掉右边，普通模式 pi-tui 直接抛 "exceeds terminal width"）。
+- `info-panel.ts`：按 `r` 重扫资源后只换 `view.resources`，不再重复
+  `buildSessionProjection()`（原先一次 `r` 投影两次）。
+- `startup.ts`：极窄终端（`width < MIN_BOX_WIDTH`）的启动页第一行也截断（宽度 <11
+  时原先会输出超宽行）。
+- `statusline.ts`：git 请求加自增序号，旧 cwd 的迟到回调不再误清新请求的
+  `gitStatusPending`（切目录时不再重复 fork 一次 git）。
+- `context-bar.ts`：色条整条同色后改用**一段** SGR 包住所有实心格（原先逐格发
+  `sgr`/复位，每帧多 2×格数 个转义序列）。
+- `panels.ts`：web 结果窗口在运行中改为**从尾往前**累积（原先每帧 wrap 全部源行
+  再截尾，长输出时白烧 CPU）。
+- `user-message.ts`：`transformUserMarkdown` 与 `rewriteDeepHeadings` 共用
+  `mapOutsideFences()`（原先各写一份 fence 循环）。
+- `theme.ts`：修掉引用已删除 `LEVEL_MODE` 的过期注释。
+- 测试：178 → 180（思考块满宽光标、`!!` 不计入、窄终端面板宽度、按 `r` 只投影一次、
+  启动页极窄宽度、web 长输出尾窗）。
+
 ## [1.3.29] - 2026-11-29
 
 ### 按外部评审核对结果修完剩余项

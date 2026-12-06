@@ -51,7 +51,7 @@ import {
 	BOLD_ON,
 	CachedView,
 	clockText,
-	contentFingerprint,
+	tailFingerprint,
 	formatTokens,
 	getTimerState,
 	OK_GREEN,
@@ -190,25 +190,33 @@ function renderCachedBlocks(options: {
 	state: SubagentPanelState;
 	children: readonly SubagentChildLike[];
 	indices: readonly number[];
-	build: (child: SubagentChildLike, index: number) => string[];
+	/**
+	 * 某块"是否在动"的唯一来源：签名与 build 都用它。
+	 * 之前签名用 `child.status === "running"`、build 用 `this.running && isChildActive(child)`，
+	 * 两者对 `pending` 的判断不一致 → pending 块签名不变、缓存永久命中、扫光/耗时冻住。
+	 */
+	runningOf: (child: SubagentChildLike) => boolean;
+	build: (child: SubagentChildLike, index: number, running: boolean) => string[];
 	/** 缓存签名里要带上的额外状态（展开态等）。 */
 	extra: string;
 	width: number;
 }): string[] {
-	const { state, children, indices, build, extra, width } = options;
+	const { state, children, indices, build, extra, width, runningOf } = options;
 	state.blockCache ??= new Map<string, { signature: string; lines: string[] }>();
 
 	const renderOne = (index: number): string[] => {
 		const child = children[index]!;
+		// running 只在这里算一次，签名与 build 共用，杜绝"签名说没动、渲染却在动"的冻屏。
+		const running = runningOf(child);
 		// 与 AgentBlockView.cacheKey() 共用同一个签名函数，别再各拼一份。
 		const signature = childCacheSignature(child, {
 			width,
 			extra,
-			running: child.status === "running",
+			running,
 		});
 		const cached = state.blockCache!.get(childKey(index));
 		if (cached !== undefined && cached.signature === signature) return cached.lines;
-		const lines = build(child, index);
+		const lines = build(child, index, running);
 		state.blockCache!.set(childKey(index), { signature, lines });
 		return lines;
 	};
@@ -406,14 +414,15 @@ class MultiAgentView extends CachedView {
 				state: this.state,
 				children: this.details.results,
 				indices,
+				runningOf: (child) => this.running && isChildActive(child),
 				extra: `run:${this.running ? 1 : 0}:exp:${this.expanded ? 1 : 0}`,
 				width,
-				build: (child, index) =>
+				build: (child, index, running) =>
 					new AgentBlockView({
 						child,
 						state: this.state,
 						theme: this.theme,
-						running: this.running && isChildActive(child),
+						running,
 						expanded: this.expanded,
 						showTitle: true,
 						nest: CHILD_NEST,
@@ -482,9 +491,8 @@ class SubagentResultView extends CachedView {
 			// 每个子代理用同一个状态签名（cacheRead/cacheWrite/stopReason/错误信息都在内）。
 			// 以前只拼 status:in:out，缓存命中后内层 childCacheSignature 再全也跑不到。
 			this.details.results.map((child) => childStateSignature(child)).join("\u0000"),
-			// 等长改写也要失效：只比长度会让结果视图停在旧结论上。
-			// （采样指纹，能覆盖常见流式位置；未采样区的等长改写不保证命中。）
-			contentFingerprint(this.resultText, 16),
+			// 等长改写也要失效：只比长度会让结果视图停在旧结论上。尾部加权，重点看末尾。
+			tailFingerprint(this.resultText),
 		].join("\u0000");
 	}
 
@@ -575,6 +583,7 @@ class SubagentResultView extends CachedView {
 				state: this.state,
 				children: results,
 				indices: [index],
+				runningOf: () => false,
 				extra: `done:${this.expanded ? 1 : 0}`,
 				width,
 				build: (child, childIndex) =>

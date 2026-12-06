@@ -1,5 +1,5 @@
 /**
- * 十一、输入框下方状态栏（模型(供应商) / 思考强度 / 缓存 / 费用 / Total + ▣❑ 上下文色条）
+ * 十一、输入框下方状态栏（模型(供应商) / 思考强度 / 缓存命中率 + ▣❑ 上下文色条）
  *
  * 统计口径 = 当前分支（getBranch）；每帧渲染只读缓存，重算只发生在
  * message_end / turn_end / session_* 等事件上。
@@ -22,14 +22,13 @@ import {
 	CHROME_LEFT_PAD,
 	chromeLine,
 	contextUsageCached,
+	FEATURES,
 	fg24,
 	fitToWidth,
 	truncateBold,
 	formatCwd,
 	formatTokens,
-	MUTED,
 	ExtensionStatusText,
-	RESET_FG,
 	shortenPathLine,
 } from "./core.ts";
 import {
@@ -39,17 +38,27 @@ import {
 	type SessionStats,
 	type StatEntryLike,
 } from "./session-stats.ts";
+import { collectSkillEntries } from "./startup.ts";
+import {
+	extractLoadedSkillNames,
+	formatSkillStatus,
+	type SkillLoadState,
+	type SkillStatus,
+} from "./skill-status.ts";
 // 注意：缓存命中率是"越高越好"，用 hitRateText（levelOf 是"越高越糟"，别混）
-import { LEVEL_MUTED, hitRateText, levelOf, renderContextBar } from "./context-bar.ts";
-import { thinkingText as sharedThinkingText } from "./levels.ts";
+import { contextPercentRgb, hitRateText, renderContextBar } from "./context-bar.ts";
 import type {
 	ContextUsageLike,
 } from "./core.ts";
 
-/** “Ctx 文案 + ▣ 色条”整体至少要留多少列才值得显示。 */
-const MIN_CTX_ZONE = 12;
 /** 色条最少要放下的格子数，少于这个数就只显示文字。 */
 const MIN_BAR_CELLS = 3;
+
+/**
+ * 状态栏右侧留白：内容整体再向右缩进一列，让右边缘落在输入框右边框内侧（
+ * 左有 CHROME_LEFT_PAD=1、右有这 1 列，两边各留一列）；最后一列空白由终端 2K 清掉。
+ */
+const STATUS_RIGHT_PAD = 1;
 
 /**
  * git 状态的缓存时长：避免每帧都 fork 一个 git 进程。
@@ -59,12 +68,6 @@ const MIN_BAR_CELLS = 3;
 const GIT_STATUS_TTL_MS = 4000;
 /** git status 失败/超时后的重试间隔（避免大仓库持续 fork+kill 循环）。 */
 const GIT_STATUS_ERROR_TTL_MS = 15_000;
-
-/**
- * pi 的 usage.cost 单位是美元；显示 ￥ 前按此近似汇率换算。
- * 这是固定值，会随真实汇率漂移，不用于对账；需要精确时可改成可配置。
- */
-const USD_TO_CNY = 7.2;
 
 interface GitStatus {
 	changed: number;
@@ -97,8 +100,9 @@ function ctxSegment(
 	// ▣ / ❑ 都是单列宽（当前字体实测；换字体时留意歧义宽度/墨迹大小）。
 	// 百分比已知时按档位上色（降饱和柔色）；未知（"?"）保持普通文字色。
 	const known = typeof percent === "number" && Number.isFinite(percent);
+	// 百分比文字的颜色：warn 档用更亮的琥珀色（见 contextPercentRgb）
 	const pctText = known
-		? fg24(LEVEL_MUTED[levelOf(Math.max(0, Math.min(100, percent)))], percentText)
+		? fg24(contextPercentRgb(Math.max(0, Math.min(100, percent))), percentText)
 		: percentText;
 	const candidates = [
 		`Ctx ${usedText}/${windowText} (${pctText})`,
@@ -143,33 +147,61 @@ class StatusLineFooter implements Component {
 	private sessionName = "";
 
 	/**
-	 * cwd 的显示文本缓存（`formatCwd` + `shortenPathLine`）。
+	 * cwd 的显示文本缓存（`formatCwd`）。
 	 *
-	 * 这两个函数每帧都要用，但 cwd 在一次会话里基本不变（`/cd` 才会变），
+	 * `formatCwd` 每帧都要用，但 cwd 在一次会话里基本不变（`/cd` 才会变），
 	 * 所以在 refresh() 里算一次，render 只读缓存。
 	 */
-	private cwdText: { raw: string; short: string; line: string } = { raw: "", short: "", line: "" };
-	/** 上次计算目录行时的内宽（宽度变了才重算）。 */
-	private cwdLineWidth = -1;
+	private cwdText: { raw: string; short: string } = { raw: "", short: "" };
+
+	/**
+	 * 技能清单（异步从 startup.ts 的按 cwd 扫描缓存取；undefined = 还没拿到）。
+	 * 是否「完全加载」是会话级信息，另由 `loadedSkills` 维护。
+	 */
+	private skillEntries: Array<{ name: string; enabled: boolean }> | undefined;
+	/** 技能清单对应的 cwd（`/cd` 后要重取）。 */
+	private skillsCwd: string | undefined;
+	/** 飞行中的技能清单请求（避免重复发起）。 */
+	private skillsPending = false;
+	/** 当前分支里已「完全加载」的技能名（从 `<skill>` 块解析）。 */
+	private readonly loadedSkills = new Set<string>();
 
 	/** git 状态缓存（undefined = 还没拿到）。 */
 	private gitStatusValue: GitStatus | null | undefined;
 	private gitStatusCwd: string | undefined;
 	private gitStatusAt = 0;
 	private gitStatusPending = false;
+	/** 飞行中 git 请求的序号：只有"当前这位"回来才允许复位 pending。 */
+	private gitStatusPendingId = 0;
+	/** 请求序号自增源。 */
+	private gitStatusSeq = 0;
 	/** 上一次 git status 是否失败/超时：失败后用更长的重试间隔。 */
 	private gitStatusFailed = false;
 	/** footer 被 pi 移除后，异步 git 回调不能再写缓存或请求重绘。 */
 	private disposed = false;
 
+	// 显式字段：不用 TS“参数属性”写法（不可擦除语法，node 的 strip-only / tsc `--erasableSyntaxOnly` 都会报错）。
+	private readonly tui: TUI;
+	private readonly theme: Theme;
+	private readonly footerData: ReadonlyFooterDataProvider;
+	private readonly ctx: ExtensionContext;
+	private readonly getThinkingLevel: () => string;
+	private readonly unsubscribeBranch: () => void;
+
 	constructor(
-		private readonly tui: TUI,
-		private readonly theme: Theme,
-		private readonly footerData: ReadonlyFooterDataProvider,
-		private readonly ctx: ExtensionContext,
-		private readonly getThinkingLevel: () => string,
-		private readonly unsubscribeBranch: () => void,
+		tui: TUI,
+		theme: Theme,
+		footerData: ReadonlyFooterDataProvider,
+		ctx: ExtensionContext,
+		getThinkingLevel: () => string,
+		unsubscribeBranch: () => void,
 	) {
+		this.tui = tui;
+		this.theme = theme;
+		this.footerData = footerData;
+		this.ctx = ctx;
+		this.getThinkingLevel = getThinkingLevel;
+		this.unsubscribeBranch = unsubscribeBranch;
 		this.refresh(false);
 	}
 
@@ -183,19 +215,24 @@ class StatusLineFooter implements Component {
 		// compaction）才重算；否则连整表浅拷贝都省掉。
 		if (leafId !== this.statsLeafId) {
 			this.statsLeafId = leafId;
+			const branch = manager.getBranch() as unknown as StatEntryLike[];
 			this.stats = this.computeStats(
-				manager.getBranch() as unknown as StatEntryLike[],
+				branch,
 				Date.now(),
 				sessionCreatedAt(manager),
 			);
+			// 分支变了才可能新增 `<skill>` 块：顺带重算「完全加载」集合。
+			this.recomputeLoadedSkills(branch);
 		}
 
 		this.contextUsage = contextUsageCached(this.ctx);
 		this.sessionName = manager.getSessionName() ?? "";
 		const cwd = manager.getCwd();
 		if (cwd !== this.cwdText.raw) {
-			this.cwdText = { raw: cwd, short: formatCwd(cwd), line: "" };
+			this.cwdText = { raw: cwd, short: formatCwd(cwd) };
 		}
+		// 技能清单异步加载（与启动页共享扫描缓存），拿到后 revision++ 触发重绘。
+		this.ensureSkills(cwd);
 
 		if (render) this.tui.requestRender();
 		this.revision += 1;
@@ -205,6 +242,113 @@ class StatusLineFooter implements Component {
 		this.disposed = true;
 		this.gitStatusPending = false;
 		this.unsubscribeBranch();
+	}
+
+	/**
+	 * 异步取一次技能清单（与启动页/信息面板共享 startup.ts 的按 cwd 扫描缓存）。
+	 * 命中缓存时几乎立即 resolve；拿不到就当作空清单，不影响其他行。
+	 */
+	private ensureSkills(cwd: string): void {
+		if (!FEATURES.statuslineSkills || this.disposed) return;
+		if (this.skillsCwd === cwd && (this.skillEntries !== undefined || this.skillsPending)) return;
+		this.skillsCwd = cwd;
+		this.skillEntries = undefined;
+		this.skillsPending = true;
+		const requestCwd = cwd;
+		void collectSkillEntries(cwd).then(
+			(entries) => {
+				if (this.disposed || this.skillsCwd !== requestCwd) return;
+				this.skillEntries = entries;
+				this.skillsPending = false;
+				this.revision += 1;
+				this.tui.requestRender();
+			},
+			() => {
+				if (this.disposed || this.skillsCwd !== requestCwd) return;
+				this.skillEntries = [];
+				this.skillsPending = false;
+				this.revision += 1;
+				this.tui.requestRender();
+			},
+		);
+	}
+
+	/** 从当前分支里找出已「完全加载」的技能（`/skill:name` 展开的 `<skill>` 块）。 */
+	private recomputeLoadedSkills(branch: ReadonlyArray<StatEntryLike>): void {
+		this.loadedSkills.clear();
+		for (const entry of branch) {
+			const message = entry.message;
+			if (!message || message.role !== "user") continue;
+			for (const name of extractLoadedSkillNames(message.content)) this.loadedSkills.add(name);
+		}
+	}
+
+	/** 合并「扫描到的技能清单」与「已完全加载集合」，得到三态展示数据。 */
+	private buildSkillStatuses(): SkillStatus[] {
+		const entries = this.skillEntries;
+		if (!entries || entries.length === 0) {
+			// 清单还没到：至少把已经确定「完全加载」的技能先显示出来。
+			return [...this.loadedSkills].map((name) => ({ name, state: "loaded" as const }));
+		}
+		const statuses: SkillStatus[] = [];
+		const seen = new Set<string>();
+		for (const entry of entries) {
+			seen.add(entry.name);
+			const state: SkillLoadState = this.loadedSkills.has(entry.name)
+				? "loaded"
+				: entry.enabled
+					? "enabled"
+					: "disabled";
+			statuses.push({ name: entry.name, state });
+		}
+		// 会话里加载过、但扫描清单里没有的技能（例如扫描忽略却仍被显式调用）。
+		for (const name of this.loadedSkills) {
+			if (!seen.has(name)) statuses.push({ name, state: "loaded" });
+		}
+		return statuses;
+	}
+
+	/** 技能条：只列技能名（完全加载绿 / 启用正常色 / 未启用灰），无符号；无技能时返回空串。 */
+	private skillSegment(statuses: readonly SkillStatus[]): string {
+		if (!FEATURES.statuslineSkills || statuses.length === 0) return "";
+		return statuses.map(formatSkillStatus).join("  ");
+	}
+
+	/**
+	 * 第二行：会话名 • git • 目录 + 技能（原来的第三行已并入）。
+	 *
+	 * 目录过长时从左侧缩（保住末段项目名）；技能放在行尾，放不下才截断技能条。
+	 */
+	private renderInfoLine(
+		headParts: readonly string[],
+		innerWidth: number,
+		separator: string,
+	): string {
+		const statuses = FEATURES.statuslineSkills ? this.buildSkillStatuses() : [];
+		const skillSeg = this.skillSegment(statuses);
+		const sepWidth = visibleWidth(separator);
+
+		const head = headParts.filter((part) => part !== "").join(separator);
+		const headWidth = visibleWidth(head);
+		const headSep = head ? sepWidth : 0;
+
+		// 技能最多占一半，剩下给「会话 • git • 目录」；目录再从左侧缩短。
+		const skillWidth = visibleWidth(skillSeg);
+		const skillReserve =
+			skillWidth > 0 ? Math.min(skillWidth, Math.max(0, Math.floor(innerWidth * 0.5))) : 0;
+		const cwdBudget = Math.max(
+			1,
+			innerWidth - headWidth - headSep - (skillReserve > 0 ? skillReserve + sepWidth : 0),
+		);
+		const cwdLine = shortenPathLine(this.cwdText.short, cwdBudget);
+
+		const base = [head, cwdLine].filter((part) => part !== "").join(separator);
+		if (visibleWidth(base) > innerWidth) return truncateBold(base, innerWidth);
+		if (skillSeg === "") return base;
+
+		const remaining = innerWidth - visibleWidth(base) - (base ? sepWidth : 0);
+		if (remaining <= 1) return base;
+		return `${base}${separator}${truncateBold(skillSeg, remaining)}`;
 	}
 
 	/**
@@ -224,12 +368,17 @@ class StatusLineFooter implements Component {
 			// 旧 cwd 的请求可能还在飞：它的回调会因为 cwd 不匹配而早退，
 			// 如果不在这里清掉 pending，就再也没有机会发新请求了（永久卡住）。
 			this.gitStatusPending = false;
+			this.gitStatusPendingId = 0;
 		}
 
 		const ttl = this.gitStatusFailed ? GIT_STATUS_ERROR_TTL_MS : GIT_STATUS_TTL_MS;
 		const stale = this.gitStatusValue === undefined || now - this.gitStatusAt >= ttl;
 		if (!this.gitStatusPending && stale) {
 			this.gitStatusPending = true;
+			// 序号：回调只清"自己那一份" pending，避免旧 cwd 的迟到回调把新请求的标志清掉
+			// （那会让新 cwd 下一帧重复 fork 一次 git）。
+			const requestId = ++this.gitStatusSeq;
+			this.gitStatusPendingId = requestId;
 			// 闭包捕获发起时的 cwd，回调写入前比对（见下方校验）。
 			const requestCwd = cwd;
 			execFile(
@@ -242,11 +391,18 @@ class StatusLineFooter implements Component {
 					// 写入前校验 cwd：git 回调回来时会话可能已切目录，
 					// 过期结果直接丢弃（也不重绘，新 cwd 会重新发起请求）。
 					if (this.gitStatusCwd !== requestCwd) {
-						// 过期结果：丢掉，但 pending 必须复位（否则新 cwd 永远发不出请求）
-						this.gitStatusPending = false;
+						// 过期结果：丢掉自己的 pending（仅当仍是我们这一份），
+						// 否则新 cwd 的请求标志会被误清、下一帧重复 fork。
+						if (this.gitStatusPendingId === requestId) {
+							this.gitStatusPending = false;
+							this.gitStatusPendingId = 0;
+						}
 						return;
 					}
-					this.gitStatusPending = false;
+					if (this.gitStatusPendingId === requestId) {
+						this.gitStatusPending = false;
+						this.gitStatusPendingId = 0;
+					}
 					this.gitStatusAt = Date.now();
 					this.gitStatusFailed = Boolean(error);
 					// 失败也会改变显示内容（原来的 "main ↑2 *" 要退回 "main"），
@@ -310,14 +466,13 @@ class StatusLineFooter implements Component {
 
 		// 内容文字用 text 色；分隔符用固定灰色（不用 theme dim 色——SGR 22 会关掉加粗）。
 		const text = (value: string) => theme.fg("text", value);
-		const separator = `${MUTED} • ${RESET_FG}`;
+		// 分隔符走主题的 muted（system 主题下就是终端自己的次要色），不再写死灰阶。
+		const separator = theme.fg("muted", " • ");
 		// 缩进之后真正可用的列数，后面所有换行/对齐计算都用它。
-		const innerWidth = Math.max(1, width - CHROME_LEFT_PAD);
+		const innerWidth = Math.max(1, width - CHROME_LEFT_PAD - STATUS_RIGHT_PAD);
 
-		// ---- 第一行：模型名(供应商) • 思考强度 • 命中率 • 花费 • 总 tokens ----
+		// ---- 第一行：模型名(供应商) • 思考强度 • 命中率 ----
 		const modelName = model ? `${model.id}(${model.provider})` : "no-model";
-
-		const totalTokens = text(`Total ${formatTokens(this.stats.totalTokens)}`);
 
 		const rate = this.stats.hasCache ? this.stats.cacheHitRate : undefined;
 		const cache =
@@ -326,17 +481,15 @@ class StatusLineFooter implements Component {
 				// 命中率越高越好 → 用 hitRateText（别用 levelOf，那是"越高越糟"）
 				: text("Cache ") + hitRateText(rate);
 
-		const cost = text(`Cost ￥${(this.stats.cost * USD_TO_CNY).toFixed(2)}`);
+		// 费用 / 总 token 已移到会话信息面板（alt+i）。
+		// 左侧元信息：模型名(供应商) • 思考强度 • 缓存命中率。
+		const metaGroup = [text(modelName), text(thinking), cache].join(separator);
 
-		const left = [text(modelName), sharedThinkingText(thinking, (value) => theme.fg("text", value)), cache, cost, totalTokens].join(
-			separator,
-		);
+		// 第一行：以左侧元信息宽度 W 为标准，让右侧「Ctx 文案 + ▣ 色条」也占 W 列；
+		// 左块贴左、右块贴右、中间留空白 → 两边等宽、对称。
+		const target = innerWidth;
 
-		// ---- 第二行整体要严格对齐到第一行 “Total xxx” 的末尾 ----
-		const target = Math.min(visibleWidth(left), innerWidth);
-		const sepWidth = visibleWidth(separator);
-
-		// ---- 第二行要用到的上下文数据（refresh 时算好，这里只读缓存） ----
+		// 上下文数据（refresh 时算好，这里只读缓存）。
 		const usage = this.contextUsage;
 		const contextWindow = usage?.contextWindow ?? this.ctx.model?.contextWindow ?? 0;
 		const usedText =
@@ -347,7 +500,19 @@ class StatusLineFooter implements Component {
 		const known = typeof percent === "number" && Number.isFinite(percent);
 		const percentText = known ? `${percent.toFixed(1)}%` : "?";
 
-		// ---- 第二行：会话名 • [git 分支与状态 •] Ctx 文案 + ▣ 色条 ----
+		// W = 左侧元信息宽度（终端太窄时收到 (innerWidth-1)/2，保证中间至少留 1 列）。
+		const maxHalf = Math.max(1, Math.floor((innerWidth - 1) / 2));
+		const metaSafe = visibleWidth(metaGroup) > maxHalf ? truncateBold(metaGroup, maxHalf) : metaGroup;
+		const halfWidth = visibleWidth(metaSafe);
+		// 右侧「Ctx 文案 + 色条」精确占 halfWidth 列（与左侧等宽）。
+		const ctxRight = ctxSegment(theme, percent, percentText, usedText, windowText, halfWidth);
+		const rightWidth = ctxRight !== undefined ? visibleWidth(ctxRight) : 0;
+		// 中间空白 = 总宽 − 左宽 − 右宽；右块因此贴右边缘。
+		const gap = Math.max(1, innerWidth - halfWidth - rightWidth);
+		const line1 =
+			ctxRight !== undefined ? `${metaSafe}${" ".repeat(gap)}${ctxRight}` : metaSafe;
+
+		// ---- 第二行：会话名 • [git 分支与状态] • 目录 + 技能（第三行已并入） ----
 		const rawCwd = this.cwdText.raw;
 		const line2Parts: string[] = [text(this.sessionName || "未命名会话")];
 
@@ -362,37 +527,9 @@ class StatusLineFooter implements Component {
 			line2Parts.push(text(git));
 		}
 
-		const line2Left = line2Parts.join(separator);
+		const line2 = this.renderInfoLine(line2Parts, innerWidth, separator);
 
-		// 先给“Ctx 文案 + 色条”留出保底列数，剩下的给左侧；左侧实在塞不下才截断。
-		// 用 truncateBold：pi-tui 的 truncateToWidth 会在中间插 \x1b[0m，
-		// 把整行的 chromeLine 加粗从省略号处断掉。
-		const left2Safe = truncateBold(
-			line2Left,
-			Math.max(0, target - sepWidth - MIN_CTX_ZONE),
-		);
-		const ctxZone = Math.max(
-			0,
-			target - visibleWidth(left2Safe) - (left2Safe ? sepWidth : 0),
-		);
-
-		const right = ctxSegment(theme, percent, percentText, usedText, windowText, ctxZone);
-		const line2 =
-			right !== undefined
-				? left2Safe
-					? `${left2Safe}${separator}${right}`
-					: right
-				: left2Safe;
-
-		const lines = [left, line2];
-
-		// ---- 第三行：当前工作目录独占一行 ----
-		// 目录行按宽度截断，宽度变了才重算；cwd 本身取自 refresh() 的缓存。
-		if (this.cwdText.line === "" || this.cwdLineWidth !== innerWidth) {
-			this.cwdText.line = shortenPathLine(this.cwdText.short, innerWidth);
-			this.cwdLineWidth = innerWidth;
-		}
-		lines.push(this.cwdText.line);
+		const lines = [line1, line2];
 
 		// ---- 其他扩展通过 ctx.ui.setStatus() 设置的状态 ----
 		if (statusText) {

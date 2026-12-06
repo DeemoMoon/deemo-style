@@ -1,9 +1,12 @@
 /**
  * 十四、会话信息面板（`alt+i`）
  *
- * 一个带边框、自动居中的 overlay，分两段：
+ * 一个带边框、自动居中的 overlay，分三段：
  *   - 「概览」：三项**可直接改**（会话名、模型、思考强度）+ 只读的会话总时长、
- *     分支规模与工作目录；
+ *     分支规模、工作目录，以及费用与总 token（原本在状态栏，现移入本面板）；
+ *   - 「上下文」：按来源拆分当前上下文占用（系统提示词 / 工具定义 / 项目上下文 /
+ *     技能 / 扩展 / 对话 / 图片…），总量与百分比来自 `ctx.getContextUsage()`，
+ *     拆分来自 `buildSessionProjection()`（见 `context-breakdown.ts`）；
  *   - 「加载」：当前会话已经加载的技能 / 扩展 / MCP 清单。
  *
  * 为什么用 overlay 而不是再加一行状态栏：状态栏每帧都要重算/重绘，只能放最常
@@ -12,7 +15,7 @@
  *
  * 数据口径：
  *   - 创建 → **会话创建时间**（绝对时刻，取自会话 header 时间戳；拿不到时退回 `wallMs`
- *     相对时长）；分支 → `computeSessionStats(getBranch())`（与状态栏同一份实现）；
+ *     相对时长）；分支 → `createSessionStatsComputer(getBranch())`（与状态栏同一套增量实现）；
  *   - 模型/思考 → `ctx.model` / `pi.getThinkingLevel()`；
  *   - 技能 / 扩展 / MCP → `collectSessionResources()`（startup.ts，与启动页共享
  *     扫描缓存；MCP 另读用户级/项目级 mcp.json 与 `pi.getMcpServers()`）；
@@ -33,514 +36,43 @@
  * 因此改动**只对本次会话有效**，不会改 settings.json。
  */
 
-import {
-	fuzzyFilter,
-	SelectList,
-	truncateToWidth,
-	visibleWidth,
-	isKeyRelease,
-	matchesKey,
-	type Component,
-	type SelectItem,
-	type TUI,
-	type TuiMouseEvent,
-	type TuiMouseEventResult,
-} from "@earendil-works/pi-tui";
+import { fuzzyFilter, SelectList, truncateToWidth, visibleWidth, isKeyRelease, matchesKey, type Component, type SelectItem, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { getSelectListTheme, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
-import {
-	BAD_RED,
-	BOLD_OFF,
-	BOLD_ON,
-	DIM_GRAY,
-	fg24,
-	fitToWidth,
-	formatCwd,
-	shortenPathLine,
-	formatDateOnly,
-	formatDuration,
-	formatTimeOnly,
-	formatTokens,
-	MUTED,
-	OK_GREEN,
-	RESET_FG,
-	SKY_BLUE,
-	stripAnsi,
-	WARN_YELLOW,
-} from "./core.ts";
-import { supportedThinkingLevels, THINKING_COLORS } from "./levels.ts";
-import { computeSessionStats, sessionCreatedAt, type SessionStats } from "./session-stats.ts";
+import { BAD_RED, fg24, fitToWidth, formatTokens, OK_GREEN, RESET_FG, WARN_YELLOW } from "./core.ts";
+import { supportedThinkingLevels } from "./levels.ts";
 import { collectSessionResources, type SessionResources } from "./startup.ts";
 
-/** 弹窗宽度策略：内容宽度 = 最长一行，夹在 [MIN_INNER, max] 之间。 */
-const MIN_INNER = 54; // 至少放得下底部提示（见 HINT_IDLE）
-const MAX_INNER = 74;
-/** 边框 + 左右各一列内边距。 */
-const FRAME_EXTRA = 4;
-/** 终端太窄时留出的余量（避免贴边）。 */
-const TERMINAL_MARGIN = 4;
+import {
+	ARROW_LEFT,
+	ARROW_ZONE,
+	type BuildOptions,
+	type ContentRow,
+	DROPDOWN_LAYOUT,
+	DROPDOWN_MAX_VISIBLE,
+	DROPDOWN_PAD,
+	EMPTY_RESOURCES,
+	type EditableField,
+	FIELDS,
+	FRAME_EXTRA,
+	HINT_EDITING,
+	HINT_IDLE,
+	MAX_INNER,
+	MIN_INNER,
+	type ModelLike,
+	ROW_PREFIX_WIDTH,
+	type SessionInfoView,
+	buildSessionInfoRows,
+	clampScroll,
+	collectSessionInfoView,
+	cursorAtColumn,
+	framePanel,
+	modelKey,
+	panelInnerWidth,
+	panelViewport,
+} from "./info-panel-view.ts";
+// 拆出后仍从本模块对外暴露纯渲染/数据 API（tests 与外部按旧路径 import）。
+export * from "./info-panel-view.ts";
 
-/** 标签列宽：两个全角字（4 列）+ 2 列间隔。 */
-const LABEL_WIDTH = 6;
-/** 同一行多格之间的间隔。 */
-const CELL_GAP = 3;
-/** 下拉列表最多同时显示多少项（超过就滚动）。 */
-const DROPDOWN_MAX_VISIBLE = 8;
-/** 下拉框内部左右各留一列。 */
-const DROPDOWN_PAD = 2;
-/** 模型/思考行右侧的点击箭头。 */
-const ARROW_LEFT = "\u2039";
-const ARROW_RIGHT = "\u203A";
-const ARROW_ZONE = `${ARROW_LEFT} ${ARROW_RIGHT}`;
-/** 下拉列表布局：模型 id 列窄一点，把宽度让给 provider/窗口说明。 */
-const DROPDOWN_LAYOUT = { minPrimaryColumnWidth: 22, maxPrimaryColumnWidth: 24 };
-/** 双击改名后的反显（SGR 7 / 27）。 */
-const SELECT_ALL_ON = "\x1b[7m";
-const SELECT_ALL_OFF = "\x1b[27m";
-
-/** 可编辑的三项（Tab / ↑↓ 切换焦点）。 */
-export type EditableField = "name" | "model" | "thinking";
-
-const FIELDS: EditableField[] = ["name", "model", "thinking"];
-
-const BORDER = `${DIM_GRAY}`;
-const FOCUS_MARK = "\u25B8";
-/** 内容行统一左缩进一列（与焦点标记 ▸ 同宽，焦点切换时文字不跳）。 */
-const IND = " ";
-/** framePanel 的正文行前缀 “│ ” 占 2 列；鼠标坐标是整行坐标，要补上它。 */
-const ROW_PREFIX_WIDTH = 2;
-
-// ---- 纯函数（可单测） ------------------------------------------------------
-
-/** 弹窗里用到的模型最小形状（避免依赖 pi-ai 的 Model 类型）。 */
-export interface ModelLike {
-	id: string;
-	provider: string;
-	contextWindow?: number;
-	reasoning?: boolean;
-	thinkingLevelMap?: Record<string, unknown> | null;
-}
-
-/** 模型的稳定标识（provider/id），用于比较"是不是同一个模型"。 */
-export function modelKey(model: ModelLike | undefined): string {
-	return model ? `${model.provider}/${model.id}` : "";
-}
-
-/** 模型显示名：`id (provider)`，过宽时由调用方截断。 */
-export function modelLabel(model: ModelLike | undefined): string {
-	if (!model) return "no-model";
-	return `${model.id} (${model.provider})`;
-}
-
-/** 点击列 → 光标下标（宽字符按 visibleWidth 累加）。 */
-export function cursorAtColumn(chars: string[], column: number): number {
-	if (column <= 0) return 0;
-	let width = 0;
-	for (let i = 0; i < chars.length; i++) {
-		const charWidth = visibleWidth(chars[i]!);
-		if (width + charWidth / 2 >= column) return i;
-		width += charWidth;
-	}
-	return chars.length;
-}
-
-/** 一行里的值可以带 ANSI。 */
-export interface Cell {
-	label: string;
-	value: string;
-}
-
-/** 内容行：文本 + 该行对应的可编辑字段（有则说明是可改的行）。 */
-export interface ContentRow {
-	text: string;
-	field?: EditableField;
-	/** 该行自然宽度（箭头行只算到箭头为止，不能用来量整行）。 */
-	minWidth?: number;
-	/** `‹ ›` 箭头在该行里的起始列（0 基，未着色文本计算，供鼠标命中用）。 */
-	arrowsCol?: number;
-	/** 值在该行里的起始列（改名时把点击位置换算成光标位置）。 */
-	valueCol?: number;
-	/** 这一行属于内联下拉（用于算下拉区间 / 鼠标转发）。 */
-	dropdown?: boolean;
-}
-
-/** 打开面板时从 ctx 抓的一份快照。 */
-export interface SessionInfoView {
-	model: ModelLike | undefined;
-	thought: string;
-	sessionName: string;
-	cwd: string;
-	stats: SessionStats;
-	entryCount: number;
-	/** 当前会话已加载的技能 / 扩展 / MCP（startup.ts 的扫描口径）。 */
-	resources: SessionResources;
-	/** 可切换的模型列表（scoped 优先）。 */
-	models: ModelLike[];
-	/** 模型下标（编辑用；当前模型不在列表里时为 -1）。 */
-	modelIndex: number;
-}
-
-export function collectSessionInfoView(
-	ctx: ExtensionContext,
-	thinking: string,
-	resources: SessionResources,
-	now = Date.now(),
-): SessionInfoView {
-	const model = ctx.model as unknown as ModelLike | undefined;
-	const branch = ctx.sessionManager.getBranch() as unknown as Parameters<
-		typeof computeSessionStats
-	>[0];
-
-	const scoped = (ctx.scopedModels ?? []).map((entry) => entry.model as unknown as ModelLike);
-	const available = (ctx.modelRegistry?.getAvailable?.() ?? []) as unknown as ModelLike[];
-	const seen = new Set<string>();
-	const models: ModelLike[] = [];
-	for (const candidate of [...scoped, ...available]) {
-		if (!candidate) continue;
-		const key = modelKey(candidate);
-		if (seen.has(key)) continue;
-		seen.add(key);
-		models.push(candidate);
-	}
-	const currentKey = modelKey(model);
-	const modelIndex = models.findIndex(
-		(entry) => modelKey(entry) === currentKey,
-	);
-
-
-	return {
-		model,
-		thought: thinking,
-		sessionName: ctx.sessionManager.getSessionName() ?? "",
-		cwd: ctx.sessionManager.getCwd() || ctx.cwd,
-		// 时长 = 会话创建 → 现在（比 wallMs 的"首条→最后一条"更贴近"开了多久"）。
-		stats: computeSessionStats(
-			branch,
-			now,
-			sessionCreatedAt(ctx.sessionManager as unknown as { getHeader?(): { timestamp?: string } | null }),
-		),
-		entryCount: branch.length,
-		resources,
-		models,
-		modelIndex,
-	};
-}
-
-/** 单元格 → 文本（标签补到 LABEL_WIDTH）。 */
-function cellText(cell: Cell): string {
-	const pad = " ".repeat(Math.max(2, LABEL_WIDTH - visibleWidth(cell.label)));
-	// 空标签只留空白列：不输出一对无用的色码（"创建"的第二行用空标签对齐）。
-	const label = cell.label === "" ? "" : `${MUTED}${cell.label}${RESET_FG}`;
-	return `${label}${pad}${cell.value}`;
-}
-
-/** 多格并排：先按等宽分，最后一格吃掉余量。 */
-function cellsLine(cells: Cell[], width: number): string {
-	if (cells.length === 1) return truncateToWidth(IND + cellText(cells[0]!), width, "");
-	const share = Math.floor((width - CELL_GAP * (cells.length - 1)) / cells.length);
-	const parts: string[] = [];
-	let used = 0;
-	for (let i = 0; i < cells.length; i++) {
-		const budget = i === cells.length - 1 ? Math.max(0, width - used) : Math.max(0, share);
-		const text = truncateToWidth(cellText(cells[i]!), budget, "…");
-		parts.push(text);
-		used += visibleWidth(text) + CELL_GAP;
-	}
-	return truncateToWidth(IND + parts.join(" ".repeat(CELL_GAP)), width, "");
-}
-
-/** 可编辑行：焦点行前面加 ▸，标签与值都用强调色。 */
-function fieldRow(
-	cell: Cell,
-	field: EditableField,
-	focus: EditableField | undefined,
-	editing: boolean,
-	draft: string,
-	cursor: number,
-	theme: Theme,
-	width: number,
-	arrows: boolean,
-	selectAll = false,
-): { text: string; arrowsCol?: number; valueCol?: number; minWidth?: number } {
-	const focused = focus === field;
-	const pad = " ".repeat(Math.max(2, LABEL_WIDTH - visibleWidth(cell.label)));
-	const mark = focused ? `${SKY_BLUE}${FOCUS_MARK}${RESET_FG}` : " ";
-	const label = focused ? `${SKY_BLUE}${cell.label}${RESET_FG}` : `${MUTED}${cell.label}${RESET_FG}`;
-
-	// 右侧箭头区（鼠标可点；键盘 ←→ 等价）
-	const arrowText = arrows ? (focused ? `${SKY_BLUE}${ARROW_ZONE}${RESET_FG}` : `${MUTED}${ARROW_ZONE}${RESET_FG}`) : "";
-	const arrowWidth = visibleWidth(ARROW_ZONE);
-	// 值先给箭头让位：箭头是固定短语，值可以被截断
-	const fixed =
-		visibleWidth(mark) + visibleWidth(label) + pad.length + (arrows ? arrowWidth + 1 : 0);
-	const valueBudget = Math.max(4, width - fixed);
-	const valueCol = visibleWidth(mark) + visibleWidth(label) + pad.length;
-
-	let value = cell.value;
-	if (editing) {
-		// 文本编辑：光标用一条细竖线表示（不闪烁，避免额外定时器）。
-		// 草稿超过可见宽度时做水平滚动窗口，保证光标始终可见（否则改名时
-		// 长名字会把光标和正在输入的部分截到右边看不见）。
-		const chars = Array.from(draft);
-		if (selectAll && chars.length > 0) {
-			// 全选态：反显整段（下一次输入就整体替换）
-			value = `${SELECT_ALL_ON}${theme.fg("text", chars.join(""))}${SELECT_ALL_OFF}${SKY_BLUE}▏${RESET_FG}`;
-		} else {
-			let start = 0;
-			if (visibleWidth(draft) + 1 > valueBudget) {
-				let used = 1;
-				start = cursor;
-				while (start > 0) {
-					const charWidth = visibleWidth(chars[start - 1]!);
-					if (used + charWidth > valueBudget) break;
-					used += charWidth;
-					start -= 1;
-				}
-			}
-			let end = cursor;
-			let used = 1;
-			for (let i = start; i < cursor; i++) used += visibleWidth(chars[i]!);
-			while (end < chars.length) {
-				const charWidth = visibleWidth(chars[end]!);
-				if (used + charWidth > valueBudget) break;
-				used += charWidth;
-				end += 1;
-			}
-			const before = chars.slice(start, cursor).join("");
-			const after = chars.slice(cursor, end).join("");
-			value = `${theme.fg("text", before)}${SKY_BLUE}▏${RESET_FG}${theme.fg("text", after)}`;
-		}
-	} else if (focused) {
-		value = `${SKY_BLUE}${stripAnsi(cell.value)}${RESET_FG}`;
-	}
-
-	const valueText = truncateToWidth(value, valueBudget, "…");
-
-	const left = `${mark}${label}${pad}${valueText}`;
-	if (!arrows) return { text: truncateToWidth(left, width, "…"), valueCol };
-
-	// 箭头右对齐；但"自然宽度"只算到箭头为止（否则整行会被撑满、弹窗跟着变宽）
-	const natural = visibleWidth(left) + arrowWidth + 1;
-	const gap = Math.max(1, width - visibleWidth(left) - arrowWidth);
-	const text = truncateToWidth(`${left}${" ".repeat(gap)}${arrowText}`, width, "…");
-	const arrowsCol = Math.max(0, visibleWidth(left) + gap);
-	return { text, arrowsCol, valueCol, minWidth: natural };
-}
-
-
-
-export interface BuildOptions {
-	focus?: EditableField;
-	editing?: boolean;
-	/** 双击改名后的"全选"状态：渲染成反显，第一次输入即整体替换 */
-	selectAll?: boolean;
-	draft?: string;
-	cursor?: number;
-	/** 内联下拉：插在指定字段行之后（行文本已由 SelectList 渲染好）。 */
-	dropdown?: { after: EditableField; lines: string[] };
-	/** 量宽度时假装"总是有箭头"，避免切换模型后面板变窄。 */
-	forceArrows?: boolean;
-}
-
-/** 组装面板内容行（不含边框）。 */
-export function buildSessionInfoRows(
-	view: SessionInfoView,
-	theme: Theme,
-	width: number,
-	options: BuildOptions = {},
-): ContentRow[] {
-	const stats = view.stats;
-	const inner = Math.max(1, width);
-	const plain = (value: string) => theme.fg("text", value);
-	const focused = options.focus;
-
-	const thinkingColor = THINKING_COLORS[view.thought];
-	const thoughtValue = thinkingColor
-		? `${fg24(thinkingColor, view.thought)}${RESET_FG}`
-		: plain(view.thought);
-	const levelCount = supportedThinkingLevels(view.model).length;
-
-	// 当前模型可能不在可切换列表里（例如没配凭据），此时显示真实模型而不是列表首项
-	const listed = view.models[view.modelIndex];
-	const current = view.model;
-	const sameAsListed =
-		listed && current && listed.provider === current.provider && listed.id === current.id;
-	const model = current && !sameAsListed ? current : (listed ?? current);
-	const modelValue = plain(modelLabel(model));
-	const nameValue = view.sessionName ? plain(view.sessionName) : `${MUTED}未命名${RESET_FG}`;
-
-	// 「加载」区的值：空 → `--`；有名字就 ` · ` 连接（截断交给 cellsLine）。
-	const loadedValue = (names: readonly string[]): string =>
-		names.length === 0 ? `${MUTED}--${RESET_FG}` : plain(names.join(" · "));
-
-	const rows: ContentRow[] = [];
-
-	// ---- 概览（可改项 + 只读汇总） ----
-	// 可编辑行统一用 fieldRow：右侧带 ‹ › 点击箭头（键盘 ←→ 等价）
-	const pushField = (
-		row: { text: string; arrowsCol?: number; valueCol?: number },
-		field: EditableField,
-	) => {
-		rows.push({ ...row, field });
-		if (options.dropdown?.after === field) {
-			for (const line of options.dropdown.lines) rows.push({ text: line, dropdown: true });
-		}
-	};
-
-	rows.push({ text: `${IND}${DIM_GRAY}概览${RESET_FG}` });
-	pushField(
-		fieldRow(
-			{ label: "模型", value: modelValue },
-			"model",
-			focused,
-			false,
-			"",
-			0,
-			theme,
-			inner,
-			options.forceArrows === true || view.models.length > 1,
-		),
-		"model",
-	);
-	pushField(
-		fieldRow(
-			{ label: "思考", value: thoughtValue },
-			"thinking",
-			focused,
-			false,
-			"",
-			0,
-			theme,
-			inner,
-			options.forceArrows === true || levelCount > 1,
-		),
-		"thinking",
-	);
-	pushField(
-		fieldRow(
-			{ label: "会话", value: nameValue },
-			"name",
-			focused,
-			options.editing === true && focused === "name",
-			options.draft ?? view.sessionName,
-			options.cursor ?? 0,
-			theme,
-			inner,
-			false,
-			options.selectAll === true,
-		),
-		"name",
-	);
-	// 会话**创建时间**（绝对时刻）：一行放不下（`2026年11月19日 10时00分00秒` 在
-	// 窄面板里会被截断），所以拆两行——日期一行、时刻一行。
-	// 拿不到创建时间时退回相对时长（wallMs），此时只占一行。
-	if (stats.createdAt > 0) {
-		rows.push({
-			text: cellsLine(
-				[{ label: "创建", value: plain(formatDateOnly(stats.createdAt)) }],
-				inner,
-			),
-		});
-		rows.push({
-			text: cellsLine(
-				[
-					{ label: "", value: plain(formatTimeOnly(stats.createdAt)) },
-					{ label: "分支", value: plain(`${view.entryCount} 条目`) },
-				],
-				inner,
-			),
-		});
-	} else {
-		rows.push({
-			text: cellsLine(
-				[
-					{ label: "创建", value: plain(formatDuration(stats.wallMs)) },
-					{ label: "分支", value: plain(`${view.entryCount} 条目`) },
-				],
-				inner,
-			),
-		});
-	}
-	rows.push({
-		text: cellsLine(
-			[
-				{
-					label: "目录",
-					value: plain(shortenPathLine(formatCwd(view.cwd), Math.max(8, inner - LABEL_WIDTH))),
-				},
-			],
-			inner,
-		),
-	});
-	rows.push({ text: "" });
-
-	// ---- 加载（当前会话） ----
-	rows.push({ text: `${IND}${DIM_GRAY}加载${RESET_FG}` });
-	rows.push({ text: cellsLine([{ label: "技能", value: loadedValue(view.resources.skills) }], inner) });
-	rows.push({ text: cellsLine([{ label: "扩展", value: loadedValue(view.resources.extensions) }], inner) });
-	rows.push({ text: cellsLine([{ label: "MCP", value: loadedValue(view.resources.mcp) }], inner) });
-
-	return rows.map((row) => ({ ...row, text: truncateToWidth(row.text, inner, "…") }));
-}
-
-/** 内容行 → 带边框的完整弹窗行（宽度 = inner + FRAME_EXTRA，必然居中可算）。 */
-export function framePanel(
-	rows: ContentRow[],
-	inner: number,
-	title: string,
-	hint: string,
-	viewport: number,
-	top: number,
-): string[] {
-	const total = inner + FRAME_EXTRA;
-
-	const topFill = Math.max(0, total - 4 - visibleWidth(title) - 1);
-	const titleLine = `${BORDER}╭─ ${SKY_BLUE}${BOLD_ON}${title}${BOLD_OFF}${RESET_FG}${BORDER} ${"─".repeat(topFill)}╮${RESET_FG}`;
-
-	const position =
-		rows.length > viewport
-			? `  ${top + 1}-${Math.min(rows.length, top + viewport)}/${rows.length}`
-			: "";
-	// 提示过长时先截提示，否则会把底边撑宽。hint 可能自带成功/失败色；
-	// position 单独用 MUTED，避免主题颜色一直延伸到右侧。
-	const hintText = truncateToWidth(`${hint}${MUTED}${position}${RESET_FG}`, Math.max(0, total - 5), "…");
-	const bottomFill = Math.max(0, total - 5 - visibleWidth(hintText));
-	const bottomLine = `${BORDER}╰─ ${MUTED}${hintText}${RESET_FG}${BORDER} ${"─".repeat(bottomFill)}╯${RESET_FG}`;
-
-	const body = rows
-		.slice(top, top + viewport)
-		.map((row) => `${BORDER}│${RESET_FG} ${fitToWidth(row.text, inner)} ${BORDER}│${RESET_FG}`);
-
-	return [titleLine, ...body, bottomLine];
-}
-
-/** 可见内容行数：终端行数扣掉上下边框（2）+ overlay margin（2）。 */
-export function panelViewport(terminalRows: number, lineCount: number): number {
-	// overlay 还有 margin:1 与 maxHeight:95%；留 4 行才能保证底边框（含 Esc 提示）
-	// 不被 pi 的 maxHeight 截掉。
-	const available = Math.max(1, terminalRows - 4);
-	return Math.max(1, Math.min(lineCount, available));
-}
-
-/** 夹住滚动位置。 */
-export function clampScroll(top: number, lineCount: number, viewport: number): number {
-	return Math.max(0, Math.min(top, Math.max(0, lineCount - viewport)));
-}
-
-/** 内容宽度：取最长行，夹在 [MIN_INNER, MAX_INNER] 与终端宽度之间。 */
-export function panelInnerWidth(maxRowWidth: number, terminalCols: number): number {
-	const byTerminal = Math.max(MIN_INNER, terminalCols - FRAME_EXTRA - TERMINAL_MARGIN);
-	return Math.max(MIN_INNER, Math.min(MAX_INNER, byTerminal, Math.max(MIN_INNER, maxRowWidth)));
-}
-
-// ---- 组件 ------------------------------------------------------------------
-
-const HINT_IDLE = "Enter 列表/改名 · ←→ 快切 · r 刷新 · Esc 关闭";
-const HINT_EDITING = "输入名称 · Enter 保存 · Esc 取消";
-
-/** 扫描失败 / 拿不到时的空清单。 */
-const EMPTY_RESOURCES: SessionResources = { skills: [], extensions: [], mcp: [] };
-
-/** 扩展用 `pi.registerMcpServer()` 注册的 MCP 名单（老版本 pi 没有这个 API）。 */
 function mcpServersFromApi(pi: ExtensionAPI): string[] {
 	try {
 		const servers = pi.getMcpServers?.() ?? [];
@@ -626,7 +158,7 @@ class SessionInfoPanel implements Component {
 		// 底边框文案：编辑态 > 最近一次操作结果 > 默认提示。
 		// 切换模型是异步的，这期间**不打断**当前文案（以前会闪一下 "…"）。
 		const hint = this.editing ? HINT_EDITING : (this.message ?? HINT_IDLE);
-		return framePanel(this.rows, this.width - FRAME_EXTRA, "会话信息", hint, viewport, this.top);
+		return framePanel(this.rows, this.width - FRAME_EXTRA, this.theme, "会话信息", hint, viewport, this.top);
 	}
 
 	/** 组件希望占的宽度（含边框）：由内容最长行决定，供 overlayOptions 居中。 */
@@ -684,17 +216,18 @@ class SessionInfoPanel implements Component {
 		const total = boxInner + DROPDOWN_PAD * 2 + 2;
 		const left = " ".repeat(DROPDOWN_PAD);
 		const topFill = Math.max(0, total - 4);
-		const lines: string[] = [`${BORDER}${left}╭${"─".repeat(topFill)}╮${RESET_FG}`];
+		const border = (text: string) => this.theme.fg("borderMuted", text);
+		const lines: string[] = [`${border(`${left}╭${"─".repeat(topFill)}╮`)}`];
 		for (const line of body) {
 			lines.push(
-				`${BORDER}${left}│${RESET_FG} ${fitToWidth(line, boxInner)} ${BORDER}│${RESET_FG}`,
+				`${border(`${left}│`)} ${fitToWidth(line, boxInner)} ${border("│")}`,
 			);
 		}
 		const hint = state.query ? ` 过滤：${state.query}` : " ↑↓ 选择 · 输入过滤 · Enter 确认 · Esc 取消";
 		const hintText = truncateToWidth(hint, Math.max(0, total - 5), "…");
 		const bottomFill = Math.max(0, total - 5 - visibleWidth(hintText));
 		lines.push(
-			`${BORDER}${left}╰─${MUTED}${hintText}${RESET_FG}${BORDER}${"─".repeat(bottomFill)}╯${RESET_FG}`,
+			`${border(`${left}╰─`)}${this.theme.fg("muted", hintText)}${border(`${"─".repeat(bottomFill)}╯`)}`,
 		);
 		return lines;
 	}
@@ -787,7 +320,7 @@ class SessionInfoPanel implements Component {
 			// 会话名没有"快切"的概念：cycle 对 name 直接 return，
 			// 这里给个提示，避免按 ←→ 看起来静默无反应。
 			if (this.focus === "name") {
-				this.message = `${MUTED}Enter 改名，Tab 切换字段${RESET_FG}`;
+				this.message = this.theme.fg("muted", "Enter 改名，Tab 切换字段");
 				this.requestRender();
 				return;
 			}
@@ -1301,7 +834,7 @@ class SessionInfoPanel implements Component {
 
 		const levels = supportedThinkingLevels(this.view.model);
 		if (levels.length <= 1) {
-			this.message = `${MUTED}该模型只有 off${RESET_FG}`;
+			this.message = this.theme.fg("muted", "该模型只有 off");
 			this.requestRender();
 			return;
 		}
@@ -1346,11 +879,11 @@ class SessionInfoPanel implements Component {
 			// 扫描失败：保留上一次的清单
 		}
 		if (this.closed) return;
-		try {
-			this.refresh();
-		} catch {
-			// ctx 已失效（/reload）：保持当前面板内容。
-		}
+		// 只换资源清单，**不重跑 `collectSessionInfoView()`**：那会再建一次
+		// `buildSessionProjection()`（O(会话规模)），而 `r` 刚在 handleInput 里
+		// 刷过一次同步快照，第二次结果会被完全覆盖。
+		this.view = { ...this.view, resources: this.resources };
+		this.requestRender();
 	}
 
 	/** 关闭面板：置位后飞行中的异步回调不再碰 TUI。 */
@@ -1428,3 +961,4 @@ export function setupSessionInfoPanel(pi: ExtensionAPI): void {
 		},
 	});
 }
+

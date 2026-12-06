@@ -100,6 +100,15 @@ if [ -f "$target/ui-style.ts" ]; then
 	echo "已备份线上 → $backup"
 fi
 
+# backups/ 不进版本控制，避免无限增长：只保留最近 N 份（默认 20，可用
+# UI_STYLE_BACKUPS_KEEP 覆盖）。按 mtime 倒序，删掉第 N+1 份及更旧的。
+keep="${UI_STYLE_BACKUPS_KEEP:-20}"
+if ls -1t "$backup_dir"/ui-style.live-*.tgz >/dev/null 2>&1; then
+	ls -1t "$backup_dir"/ui-style.live-*.tgz | tail -n +$((keep + 1)) | while IFS= read -r old; do
+		rm -f -- "$old"
+	done
+fi
+
 mkdir -p "$target"
 cp "$repo/extensions/ui-style.ts" "$target/ui-style.ts"
 rm -rf "$target/$module_dir"

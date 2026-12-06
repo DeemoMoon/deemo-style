@@ -14,14 +14,13 @@ import {
 	liveClockText,
 	formatTokens,
 	ICON_CLOCK,
-	contentFingerprint,
+	tailFingerprint,
+	cacheHitRateFromTotals,
 	mixRgb,
 	normalizeNewlines,
 	RESET_FG,
-	shimmerText,
 	sgr,
-	BOLD_OFF,
-	BOLD_ON,
+	blockTitle,
 	BAD_RED,
 	OK_GREEN,
 	WARN_YELLOW,
@@ -132,11 +131,10 @@ export function isChildActive(child: SubagentChildLike): boolean {
 }
 
 
-/** 缓存命中率（%）；没有缓存读写时返回 undefined（显示 `--`，不误报 0%）。 */
+/** 缓存命中率（%）；没有缓存读写时返回 undefined（显示 `--`，不误报 0%）。
+ * 公式与 session-stats 共用 cacheHitRateFromTotals，别各写一遍。 */
 export function cacheHitRate(usage: SubagentUsageLike): number | undefined {
-	const prompt = usage.input + usage.cacheRead + usage.cacheWrite;
-	if (prompt <= 0 || (usage.cacheRead === 0 && usage.cacheWrite === 0)) return undefined;
-	return (usage.cacheRead / prompt) * 100;
+	return cacheHitRateFromTotals(usage.input, usage.cacheRead, usage.cacheWrite);
 }
 
 /** 从 messages 里翻最近一次 thinkingLevel（子代理自己的思考强度）。 */
@@ -177,58 +175,58 @@ export function displayItems(messages: SubagentMessageLike[]): DisplayItem[] {
 }
 
 /**
- * 执行内容文本的缓存（键 = messages 数组引用 + 长度 + 末条引用 + 内容指纹）。
+ * 执行内容文本的缓存（键 = messages 数组引用 + 一份轻量结构快照）。
  *
  * 每帧至少被问 3 次（块的 cacheKey、LiveTailView 的 cacheKey 与 renderLines），
- * 每次都全量遍历 messages 太贵。流式时数组是新对象、或末条消息被替换，于是缓存
- * 自然失效；历史回放时数组引用稳定，命中后几乎零成本。
+ * 长会话下每次全量拼一个 O(正文) 大字符串太贵。这里改成只存“结构快照”：
+ * role / 每个 content part 的 text 引用或 toolCall 名，命中时逐项 `===` 比较——
+ * **不复制正文、不做 contentFingerprint 切片、不 join 大字符串**，分配量从
+ * O(正文字节) 降到 O(part 数)。
  *
- * 只比长度/末条引用会漏掉“中间消息被原地等长改写”；这里在快路径上再比一次
- * 轻量指纹（每条 text 的长度 + 首/中/尾片段），不扫描全文，也不分配完整文本。
+ * 保留“中间消息被原地等长改写也要失效”的语义（不能只看长度/末条）：结构快照里
+ * 存的是每段 text 本身，中间那条改了值就会在逐项比较里暴露（tests 有钉）。
  */
 interface ActivityCacheEntry {
-	length: number;
-	last: SubagentMessageLike | undefined;
-	signature: string;
+	parts: readonly (string | number)[];
 	text: string;
 }
 
 const activityCache = new WeakMap<SubagentMessageLike[], ActivityCacheEntry>();
 
-/** 内容指纹：覆盖每条消息的 role / content 条数 / text 片段 / toolCall 名。 */
-function activitySignature(messages: SubagentMessageLike[]): string {
-	const parts: string[] = [];
+/** 把 messages 压成一条“轻量结构”数组（只放引用/计数，不复制正文）。 */
+function activityParts(messages: readonly SubagentMessageLike[]): (string | number)[] {
+	const parts: (string | number)[] = [];
 	for (const message of messages) {
 		const content = message.content ?? [];
-		parts.push(message.role ?? "", String(content.length));
+		parts.push(message.role ?? "", content.length);
 		for (const part of content) {
-			if (part.type === "text") parts.push("t", contentFingerprint(part.text ?? ""));
-			else if (part.type === "toolCall") parts.push("c", String(part.name ?? "tool"));
+			if (part.type === "text") parts.push("t", part.text ?? "");
+			else if (part.type === "toolCall") parts.push("c", part.name ?? "tool");
 		}
 	}
-	return parts.join("\u0000");
+	return parts;
+}
+
+function sameActivityParts(
+	a: readonly (string | number)[],
+	b: readonly (string | number)[],
+): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
 }
 
 /** 执行内容文本：text 与 `→ 工具` 摘要拼成一段（滚动窗口用）。 */
 export function childActivityText(messages: SubagentMessageLike[]): string {
 	const cached = activityCache.get(messages);
-	const last = messages[messages.length - 1];
-	let signature: string | undefined;
-	if (cached !== undefined && cached.length === messages.length && cached.last === last) {
-		signature = activitySignature(messages);
-		if (cached.signature === signature) return cached.text;
-	}
-	const parts: string[] = [];
+	const parts = activityParts(messages);
+	if (cached !== undefined && sameActivityParts(cached.parts, parts)) return cached.text;
+	const out: string[] = [];
 	for (const item of displayItems(messages)) {
-		parts.push(item.type === "text" ? item.text : `→ ${item.name}`);
+		out.push(item.type === "text" ? item.text : `→ ${item.name}`);
 	}
-	const text = parts.join("\n");
-	activityCache.set(messages, {
-		length: messages.length,
-		last,
-		signature: signature ?? activitySignature(messages),
-		text,
-	});
+	const text = out.join("\n");
+	activityCache.set(messages, { parts, text });
 	return text;
 }
 
@@ -275,7 +273,7 @@ export function childStateSignature(child: SubagentChildLike): string {
  *
  * 以前两处各拼一份 status/usage/activity/frame，改一处忘另一处就会冻屏；
  * 现在字段顺序和指纹口径都只在这里定义。`running` 时带 50ms 帧号，保证耗时
- * 和扫光继续动；内容用 `contentFingerprint`（采样指纹，能覆盖流式重写的
+ * 和扫光继续动；内容用 `tailFingerprint`（尾部加权指纹，重点覆盖末尾的流式改写），
  * 常见位置，不保证发现所有等长改写——见 text.ts 的说明）。
  */
 export function childCacheSignature(
@@ -294,8 +292,8 @@ export function childCacheSignature(
 		options.expanded === undefined ? "" : options.expanded ? 1 : 0,
 		childStateSignature(child),
 		options.running ? Math.floor(Date.now() / 50) : 0,
-		contentFingerprint(activity, 16),
-		options.resultText === undefined ? "" : contentFingerprint(options.resultText, 16),
+		tailFingerprint(activity),
+		options.resultText === undefined ? "" : tailFingerprint(options.resultText),
 	].join("\u0000");
 }
 
@@ -430,13 +428,17 @@ function modeLabel(
 /** 标题 = 正文（运行中整行扫光）+ 行尾状态标记（标记不参与扫光）。 */
 function titleWithMark(plain: string, mark: StatusMark, clock: BlockClock, running: boolean): string {
 	if (running) {
-		// 状态标记**一起进扫光**：高光带从标题一路扫到 󰈑，字形不再是"贴在
-		// 扫光外面"的独立色块（早期版本把标记拼在 shimmerText 之后，扫光扫不到它）。
-		const full = `${plain} · ${statusMarkGlyph(mark)}`;
-		return `${BOLD_ON}${shimmerText(full, ACCENT_SUBAGENT, clock.startedAt)}${BOLD_OFF}${RESET_FG}`;
+		// 状态标记**一起进扫光**：高光带从标题一路扫到 󰈑（作为 blockTitle 的 extra 拼在末尾）。
+		return blockTitle({
+			label: plain,
+			accent: ACCENT_SUBAGENT,
+			running: true,
+			startedAt: clock.startedAt,
+			extras: [statusMarkGlyph(mark)],
+		});
 	}
-	const body = `${sgr(ACCENT_SUBAGENT)}${BOLD_ON}${plain}${BOLD_OFF}`;
-	return `${body}${RESET_FG}${statusMarkText(mark)}`;
+	// 结束态：平色标题 + 降亮度的状态标记（statusMarkText 自带 ` · ✓`，不参与扫光）。
+	return `${blockTitle({ label: plain, accent: ACCENT_SUBAGENT, running: false })}${statusMarkText(mark)}`;
 }
 
 /**

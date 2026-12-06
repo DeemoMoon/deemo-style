@@ -13,10 +13,11 @@
  *   - `activeMs`：逐轮累加"用户提问 → 该轮最后一个条目"，即真正在生成/执行的时间；
  *   - `wallMs`：首条 → 最后一条的墙钟跨度，包含用户思考和中途离开；
  *   - `sessionAgeMs`：**会话创建 → 现在**的时长（由调用方传入创建时间），
- *     用于信息面板的"时长"——它比 `wallMs` 更符合"这个会话开了多久"的直觉。
+ *     注意：信息面板现显示的是 `createdAt` 的**绝对时刻**（日期/时刻两行），
+ *     不是这个相对时长（避免与创建时间重复）；它保留给需要相对时长的调用方与单测。
  */
 
-import { promptTokens, type InfoMessageLike, type UsageLike } from "./core.ts";
+import { cacheHitRateFromTotals, promptTokens, type InfoMessageLike, type UsageLike } from "./core.ts";
 
 /** pi 的 usage 里多带一个 cost（美元）。 */
 export interface StatUsageLike extends UsageLike {
@@ -26,6 +27,8 @@ export interface StatUsageLike extends UsageLike {
 /** 统计只关心的条目形状。 */
 export interface StatEntryLike {
 	type?: string;
+	/** `type: "usage"` 的来源分类（如 subagent / cache_warm）。 */
+	kind?: string;
 	usage?: StatUsageLike;
 	message?: InfoMessageLike;
 	timestamp?: string;
@@ -187,10 +190,12 @@ function trackEntryTime(stats: SessionStats, tracker: TurnTracker, entry: StatEn
 
 /** 遍历完条目后收尾：最后一轮补尾 + 缓存命中率 + 墙钟跨度。 */
 function finalizeStats(stats: SessionStats, tracker: TurnTracker, now: number): void {
-	stats.cacheHitRate =
-		stats.hasCache && stats.promptTokens > 0
-			? (stats.cacheReadTokens / stats.promptTokens) * 100
-			: undefined;
+	// 命中率口径与子代理底行共用 cacheHitRateFromTotals（不要再各写一遍公式）。
+	stats.cacheHitRate = cacheHitRateFromTotals(
+		stats.inputTokens,
+		stats.cacheReadTokens,
+		stats.cacheWriteTokens,
+	);
 
 	// 最后一轮还没被下一条用户消息收尾：
 	//   - 最后一条是 user / toolResult（真正还在生成或跑工具）且距现在 ≤ ACTIVE_TAIL_MS
@@ -228,6 +233,8 @@ export function createSessionStatsComputer(): (
 	let lastEntry: StatEntryLike | undefined;
 	let base = emptyStats();
 	let tracker: TurnTracker = { first: 0, last: 0, turnStart: 0, turnEnd: 0 };
+	/** 上次已算末条的时间戳：末条被就地改写（如 `/tree` 后改时间）时要能立即发现。 */
+	let lastEntryTime = -1;
 	/** 距上次全量重算调用了几次（防止就地改写历史 entry 后一直按旧值累加）。 */
 	let sinceFullRecompute = 0;
 	/** 全量重算间隔（调用次数）。 */
@@ -241,16 +248,21 @@ export function createSessionStatsComputer(): (
 		sinceFullRecompute += 1;
 		// 前缀续算只校验"最后一个已算条目还是同一个对象"，挡不住"历史条目被就地改写"
 		// （compaction/会话编辑会改 timestamp）。周期性全量重算兜底，成本摊薄后无感。
+		// 另外额外校验**末条时间戳**：末条被就地改写（信息面板按 r 改最后一条时间戳）
+		// 要立即生效，不能等到第 20 次。
 		const forceFull = sinceFullRecompute >= FULL_RECOMPUTE_EVERY;
+		const lastObj = computedLength > 0 ? entries[computedLength - 1] : undefined;
 		const canExtend =
 			!forceFull &&
 			computedLength > 0 &&
 			entries.length >= computedLength &&
-			entries[computedLength - 1] === lastEntry;
+			lastObj === lastEntry &&
+			entryTime(lastObj!) === lastEntryTime;
 		if (!canExtend) {
 			base = emptyStats();
 			tracker = { first: 0, last: 0, turnStart: 0, turnEnd: 0 };
 			computedLength = 0;
+			lastEntryTime = -1;
 			sinceFullRecompute = 0;
 		}
 		for (let i = computedLength; i < entries.length; i++) {
@@ -260,6 +272,7 @@ export function createSessionStatsComputer(): (
 		}
 		computedLength = entries.length;
 		lastEntry = entries.length > 0 ? entries[entries.length - 1] : undefined;
+		lastEntryTime = lastEntry !== undefined ? entryTime(lastEntry) : -1;
 
 		// finalize 会改 stats（补最后一轮 + 派生值），所以作用在副本上，
 		// 缓存里的 base 只保留"已完成条目"的累积。
@@ -309,4 +322,89 @@ export function computeSessionStats(
 	stats.createdAt = valid ? createdAt : 0;
 	stats.sessionAgeMs = valid ? Math.max(0, now - createdAt) : 0;
 	return stats;
+}
+
+/** 外部用量的分类汇总（`pi.appendUsage()` / cache_warm 等 `type: "usage"` 条目）。 */
+export interface UsageKindStat {
+	kind: string;
+	cost: number;
+	totalTokens: number;
+	count: number;
+}
+
+/**
+ * 按 `kind` 汇总外部用量，用于信息面板的“费用来源”拆分（子代理 / cache_warm…）。
+ *
+ * 只统计 `type: "usage"` 条目（消息自带的 usage 已经包含在总费用里，不在这里
+ * 重复归属）。按费用降序、再看 token 降序。
+ */
+export function collectUsageByKind(
+	entries: readonly StatEntryLike[],
+): UsageKindStat[] {
+	const byKind = new Map<string, UsageKindStat>();
+	for (const entry of entries) accumulateUsageByKind(byKind, entry);
+	return sortUsageByKind(byKind);
+}
+
+/** 单条 `type:"usage"` 计入 kind 汇总（collect 与增量器共用同一份口径）。 */
+function accumulateUsageByKind(
+	byKind: Map<string, UsageKindStat>,
+	entry: StatEntryLike,
+): void {
+	if (entry.type !== "usage" || !entry.usage) return;
+	const kind = entry.kind && entry.kind.length > 0 ? entry.kind : "usage";
+	const record = byKind.get(kind) ?? { kind, cost: 0, totalTokens: 0, count: 0 };
+	const usage = entry.usage;
+	record.cost += usage.cost?.total ?? 0;
+	record.totalTokens +=
+		(usage.input ?? 0) +
+		(usage.output ?? 0) +
+		(usage.cacheRead ?? 0) +
+		(usage.cacheWrite ?? 0);
+	record.count += 1;
+	byKind.set(kind, record);
+}
+
+function sortUsageByKind(byKind: Map<string, UsageKindStat>): UsageKindStat[] {
+	return [...byKind.values()].sort(
+		(a, b) => b.cost - a.cost || b.totalTokens - a.totalTokens,
+	);
+}
+
+/**
+ * 有状态的 usage-by-kind 汇总器：分支 append-only，新分支只要是同一前缀
+ * （`entries[已累加长度-1]` 还是同一个对象引用）就只处理尾巴，与
+ * `createSessionStatsComputer()` 同构。信息面板每次刷新、每帧不再重扫全分支。
+ *
+ * 每次返回都是新数组（元素是新对象）：调用方可随意读，不污染缓存。
+ */
+export function createUsageByKindComputer(): (
+	entries: readonly StatEntryLike[],
+) => UsageKindStat[] {
+	let computedLength = 0;
+	let lastEntry: StatEntryLike | undefined;
+	let byKind = new Map<string, UsageKindStat>();
+	let sinceFullRecompute = 0;
+	const FULL_RECOMPUTE_EVERY = 20;
+
+	return (entries: readonly StatEntryLike[]): UsageKindStat[] => {
+		sinceFullRecompute += 1;
+		const forceFull = sinceFullRecompute >= FULL_RECOMPUTE_EVERY;
+		const canExtend =
+			!forceFull &&
+			computedLength > 0 &&
+			entries.length >= computedLength &&
+			entries[computedLength - 1] === lastEntry;
+		if (!canExtend) {
+			byKind = new Map();
+			computedLength = 0;
+			sinceFullRecompute = 0;
+		}
+		for (let i = computedLength; i < entries.length; i++) {
+			accumulateUsageByKind(byKind, entries[i]!);
+		}
+		computedLength = entries.length;
+		lastEntry = entries.length > 0 ? entries[entries.length - 1] : undefined;
+		return sortUsageByKind(byKind).map((record) => ({ ...record }));
+	};
 }
