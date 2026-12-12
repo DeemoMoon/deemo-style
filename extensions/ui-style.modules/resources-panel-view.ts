@@ -10,6 +10,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { ACCENT_GREEN, fg24, MUTED, RESET_FG } from "./theme.ts";
 import { formatTokens } from "./text.ts";
+import { isMcpTool, mcpServerName, toolDeclChars, type ToolLike } from "./pi-shapes.ts";
 
 export type ResourceSkillState = "loaded" | "enabled" | "disabled";
 
@@ -20,15 +21,6 @@ export interface ResourceSkillInput {
 	descriptionChars?: number;
 }
 
-/** 工具清单里我们需要的字段（`pi.getAllTools()` 的子集）。 */
-export interface ResourceToolLike {
-	name: string;
-	description?: string;
-	parameters?: unknown;
-	outputSchema?: unknown;
-	sourceInfo?: { source?: string; path?: string };
-	namespace?: unknown;
-}
 
 export interface ResourcePanelInput {
 	skills: readonly ResourceSkillInput[];
@@ -39,7 +31,7 @@ export interface ResourcePanelInput {
 	/** 已连接的 MCP server 名。 */
 	mcpNames: readonly string[];
 	/** 工具全量清单；调用方拿不到时传空数组并把 `toolsKnown` 置 false。 */
-	tools: readonly ResourceToolLike[];
+	tools: readonly ToolLike[];
 	toolsKnown: boolean;
 }
 
@@ -99,13 +91,6 @@ interface ToolAgg {
 	chars: number;
 }
 
-const toolDeclChars = (tool: ResourceToolLike): number =>
-	JSON.stringify({
-		description: tool.description ?? "",
-		parameters: tool.parameters ?? null,
-		outputSchema: tool.outputSchema ?? null,
-	}).length;
-
 const pathBasename = (path: string): string => {
 	const file = path.split(/[\\/]/).pop() ?? path;
 	return file.replace(/\.(?:ts|js|mts|cts)$/, "");
@@ -113,7 +98,7 @@ const pathBasename = (path: string): string => {
 /** 扩展名在扫描里是 basename（含 `.ts`）；比较时两边都归一化掉扩展名。 */
 const normalizeExt = (name: string): string => name.replace(/\.(?:ts|js|mts|cts)$/, "");
 
-function aggregateTools(tools: readonly ResourceToolLike[]): {
+function aggregateTools(tools: readonly ToolLike[]): {
 	byExtension: Map<string, ToolAgg>;
 	byServer: Map<string, ToolAgg>;
 } {
@@ -122,8 +107,8 @@ function aggregateTools(tools: readonly ResourceToolLike[]): {
 	for (const tool of tools) {
 		const chars = toolDeclChars(tool);
 		const name = tool.name ?? "";
-		if (name.startsWith("mcp__")) {
-			const server = name.split("__")[1] ?? name;
+		if (isMcpTool(tool)) {
+			const server = mcpServerName(name);
 			const agg = byServer.get(server) ?? { count: 0, chars: 0 };
 			agg.count += 1;
 			agg.chars += chars;
@@ -211,13 +196,13 @@ function wrapItems(items: readonly string[], firstIndent: string, contIndent: st
 	const lines: string[] = [];
 	let current = firstIndent;
 	let empty = true;
-	const maxWidth = Math.max(firstIndent.length + 2, width);
+	const maxWidth = Math.max(visibleWidth(firstIndent) + 2, width);
 	for (const rawItem of items) {
 		const indent = empty ? firstIndent : contIndent;
 		const avail = Math.max(1, maxWidth - visibleWidth(indent) - 2);
 		const item = visibleWidth(rawItem) > avail ? truncateToWidth(rawItem, avail, "…") : rawItem;
 		const candidate = empty ? `${current}${item}` : `${current}  ${item}`;
-		if (!empty && candidate.length > maxWidth) {
+		if (!empty && visibleWidth(candidate) > maxWidth) {
 			lines.push(current);
 			current = `${contIndent}${item}`;
 		} else {
@@ -246,9 +231,8 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 		});
 		lines.push(...wrapItems(items, `  ${label}${pad}`, " ".repeat(10), width));
 	};
-	const plain = (text: string) => text;
 	groupLine("已载", model.loaded, (text) => fg24(ACCENT_GREEN, text));
-	groupLine("启用", model.enabled, plain);
+	groupLine("启用", model.enabled, (text) => text);
 	groupLine("未启用", model.disabled, (text) => `${MUTED}${text}${RESET_FG}`);
 
 	lines.push("");

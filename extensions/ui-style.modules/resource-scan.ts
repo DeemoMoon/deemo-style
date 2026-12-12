@@ -473,8 +473,21 @@ async function parseSkill(file: string): Promise<{ name: string; modelInvocation
 	const block = frontmatter?.[1] ?? "";
 	const nameMatch = /^name\s*:\s*(.+?)\s*$/im.exec(block);
 	const name = nameMatch ? unquote(nameMatch[1].trim()) : basename(dirname(file));
-	const descriptionMatch = /^description\s*:\s*(.+?)\s*$/im.exec(block);
-	const descriptionChars = descriptionMatch ? unquote(descriptionMatch[1].trim()).length : 0;
+	// description 既可能是单行，也可能是 YAML 块（`|` / `>`）：后者把后续缩进行并进来。
+	const descriptionMatch = /^description\s*:\s*(.*)$/im.exec(block);
+	let descriptionText = descriptionMatch ? unquote(descriptionMatch[1].trim()) : "";
+	if (descriptionMatch && /^[|>][+-]?\s*$/.test(descriptionText)) {
+		const lines = block.split(/\r?\n/);
+		const start = lines.findIndex((line) => /^description\s*:/i.test(line));
+		const collected: string[] = [];
+		for (let i = start + 1; i < lines.length; i += 1) {
+			const line = lines[i] ?? "";
+			if (/^\S/.test(line)) break;
+			collected.push(line.trim());
+		}
+		descriptionText = collected.filter(Boolean).join(" ");
+	}
+	const descriptionChars = descriptionText.length;
 	const disabled =
 		/^(?:disable-model-invocation|disableModelInvocation)\s*:\s*(?:true|yes|on)\s*$/im.test(
 			block,

@@ -9,7 +9,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { CONTEXT_PART_COLORS } from "./context-breakdown.ts";
-import { fg24 } from "./theme.ts";
+import { DIM_GRAY_RGB, fg24 } from "./theme.ts";
 import { formatTokens } from "./text.ts";
 
 export type ContextCategoryKey = "system" | "project" | "tools" | "mcp" | "skills" | "messages" | "other";
@@ -76,8 +76,6 @@ const CATEGORY_COLORS: Record<ContextCategoryKey, readonly [number, number, numb
 
 const GRID_CELLS = 100;
 const TOP_ITEMS = 8;
-/** 压缩预留的暗色（与 7 类分类色区分；只此一处）。 */
-const RESERVE_RGB = [110, 110, 110] as const;
 
 /** 最大余数法：把 `total` 个格子按权重分给各项，返回每项格数（和恰为 total）。 */
 export function largestRemainder(weights: readonly number[], total: number): number[] {
@@ -99,7 +97,8 @@ export function largestRemainder(weights: readonly number[], total: number): num
 
 export function buildContextPanelModel(input: ContextPanelInput): ContextPanelModel {
 	const windowTokens = Math.max(0, input.windowTokens);
-	const categories = input.categories.filter((category) => category.chars > 0);
+	// 7 类固定输出（即使某类为 0，汇总也保持 7 行）。
+	const categories = input.categories;
 	const totalChars = categories.reduce((acc, category) => acc + category.chars, 0);
 	const estimated = input.usedTokens === null;
 	const baseTokens = estimated ? Math.ceil(totalChars / 4) : (input.usedTokens as number);
@@ -195,7 +194,7 @@ function padRight(text: string, width: number): string {
 
 function gridLines(model: ContextPanelModel, theme: Theme): string[] {
 	const cell = (index: number): string => {
-		if (index === -1) return fg24(RESERVE_RGB, "⛀");
+		if (index === -1) return fg24(DIM_GRAY_RGB, "⛀");
 		if (index === -2) return theme.fg("dim", "⛶");
 		const key = model.categories[index]?.key;
 		if (!key) return theme.fg("dim", "⛶");
@@ -215,7 +214,7 @@ function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
 		const swatch = fg24(CATEGORY_COLORS[category.key], "⛁");
 		return `${swatch} ${padRight(category.label, 12)}${formatTokens(category.tokens).padStart(7)}${pct(category.percent).padStart(7)}`;
 	});
-	const reserveSwatch = fg24(RESERVE_RGB, "⛀");
+	const reserveSwatch = fg24(DIM_GRAY_RGB, "⛀");
 	const reserveText = model.reserveTokens === null ? "--" : formatTokens(model.reserveTokens);
 	const reservePctText = model.reserveTokens === null ? "--" : pct(model.reservePercent);
 	const reserveLabel = model.compactionEnabled === false ? "压缩预留（关）" : "压缩预留";

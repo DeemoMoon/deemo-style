@@ -2341,6 +2341,9 @@ test("上下文面板：alt+c 打开后渲染网格与 7 类汇总，降级路�
 	const text = strip(component.render(74).join("\n"));
 	assert.ok(text.includes("系统提示词"), text);
 	assert.ok(text.includes("剩余"), text);
+	// 降级：没有系统提示选项 → 整段；没有压缩设置 → 预留 --
+	assert.ok(text.includes("整段（无法细分）"), text);
+	assert.ok(text.includes("--"), text);
 	for (const width of [40, 80, 120]) {
 		for (const line of component.render(width)) {
 			assert.ok(visibleWidth(line) <= width, `width=${width} 超宽：${visibleWidth(line)}`);

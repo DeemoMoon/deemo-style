@@ -186,7 +186,7 @@ export class OverlayPanelView implements Component {
 }
 
 /** 按内容（或调用方指定）算浮层内宽，夹在 min/max 之间。 */
-export function overlayInnerWidth(spec: OverlaySpec): number {
+function overlayInnerWidth(spec: OverlaySpec): number {
 	const widest = spec.lines.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
 	const wanted = spec.innerWidth ?? widest;
 	return Math.min(MAX_OVERLAY_INNER, Math.max(MIN_OVERLAY_INNER, Math.round(wanted)));

@@ -11,7 +11,7 @@ import { contextBreakdown, type ContextMessageLike, type ContextPartKey } from "
 import { contextUsageCached } from "./text.ts";
 import { openOverlay } from "./overlay.ts";
 import { buildContextPanelModel, renderContextPanelLines, type ContextCategoryInput } from "./context-panel-view.ts";
-import type { ContextUsageLike } from "./pi-shapes.ts";
+import { isMcpTool, toolDeclChars as declChars, type ContextUsageLike, type ToolLike } from "./pi-shapes.ts";
 
 const PANEL_INNER_WIDTH = 74;
 const fallbackTheme = { fg: (_token: string, text: string): string => text } as unknown as Theme;
@@ -24,15 +24,6 @@ const SECTION_LABELS: Record<string, string> = {
 	addendum: "补充说明",
 	model: "模型段",
 };
-
-interface ToolLike {
-	name: string;
-	description?: string;
-	parameters?: unknown;
-	outputSchema?: unknown;
-	sourceInfo?: { source?: string };
-	namespace?: unknown;
-}
 
 function projectionMessages(ctx: ExtensionContext): ContextMessageLike[] {
 	try {
@@ -80,14 +71,6 @@ function allTools(pi: ExtensionAPI): ToolLike[] {
 	}
 }
 
-const toolChars = (tool: ToolLike): number =>
-	JSON.stringify({
-		description: tool.description ?? "",
-		parameters: tool.parameters ?? null,
-		outputSchema: tool.outputSchema ?? null,
-	}).length;
-
-const isMcp = (tool: ToolLike): boolean => (tool.name ?? "").startsWith("mcp__");
 
 function compactionSettings(pi: ExtensionAPI): { reserveTokens: number | null; enabled?: boolean } {
 	try {
@@ -107,17 +90,16 @@ function compactionSettings(pi: ExtensionAPI): { reserveTokens: number | null; e
 const partChars = (parts: Map<string, number>, key: ContextPartKey): number => parts.get(key) ?? 0;
 
 /** 组装 7 类输入。 */
-export function collectContextCategories(input: {
+function collectContextCategories(input: {
 	breakdownParts: readonly { key: ContextPartKey; chars: number }[];
 	options: ReturnType<typeof systemPromptOptions>;
 	tools: readonly ToolLike[];
 }): ContextCategoryInput[] {
 	const parts = new Map(input.breakdownParts.map((part) => [part.key as string, part.chars]));
 	const options = input.options;
-	const mcpTools = input.tools.filter(isMcp);
-	const otherTools = input.tools.filter((tool) => !isMcp(tool));
-	const mcpChars = mcpTools.reduce((acc, tool) => acc + toolChars(tool), 0);
-	const toolCharsSum = otherTools.reduce((acc, tool) => acc + toolChars(tool), 0);
+	const mcpTools = input.tools.filter(isMcpTool);
+	const otherTools = input.tools.filter((tool) => !isMcpTool(tool));
+	const mcpChars = mcpTools.reduce((acc, tool) => acc + declChars(tool), 0);
 
 	const categories: ContextCategoryInput[] = [];
 	const add = (key: ContextCategoryInput["key"], label: string, chars: number, items: ContextCategoryInput["items"]) => {
@@ -159,15 +141,18 @@ export function collectContextCategories(input: {
 	add("project", "项目上下文", projectChars, projectItems);
 
 	// 工具定义：非 MCP 工具声明；差额归「工具规则/包装」。
-	const toolsChars = Math.max(0, partChars(parts, "tools") - mcpChars);
-	const toolItems = otherTools.map((tool) => ({ label: tool.name ?? "?", chars: toolChars(tool) }));
+	const declaredToolsChars = Math.max(0, partChars(parts, "tools") - mcpChars);
+	const toolItems = otherTools.map((tool) => ({ label: tool.name ?? "?", chars: declChars(tool) }));
 	const toolCovered = toolItems.reduce((acc, item) => acc + item.chars, 0);
-	if (toolItems.length === 0) toolItems.push({ label: "整段（无法细分）", chars: toolsChars });
-	else if (toolCovered < toolsChars) toolItems.push({ label: "工具规则/包装", chars: toolsChars - toolCovered });
+	if (toolItems.length === 0) toolItems.push({ label: "整段（无法细分）", chars: declaredToolsChars });
+	else if (toolCovered < declaredToolsChars) toolItems.push({ label: "工具规则/包装", chars: declaredToolsChars - toolCovered });
+	// 类合计取「明细之和」：getAllTools 的声明可能比 projection 多（hidden tools 等），
+	// 取较宽的一边才能保证「类合计 = 明细和」（工单 05）。
+	const toolsChars = toolItems.reduce((acc, item) => acc + item.chars, 0);
 	add("tools", "工具定义", toolsChars, toolItems);
 
 	// MCP 工具：按工具（名称）。
-	add("mcp", "MCP 工具", mcpChars, mcpTools.map((tool) => ({ label: tool.name ?? "?", chars: toolChars(tool) })));
+	add("mcp", "MCP 工具", mcpChars, mcpTools.map((tool) => ({ label: tool.name ?? "?", chars: declChars(tool) })));
 
 	// 技能提示词：按技能（description 长度）。
 	const skillsChars = partChars(parts, "skills");

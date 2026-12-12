@@ -7,6 +7,7 @@
  */
 
 import { visibleWidth } from "@earendil-works/pi-tui";
+import type { ToolLike } from "./pi-shapes.ts";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { collectSessionResources, collectSkillEntries } from "./resource-cache.ts";
 import { openOverlay } from "./overlay.ts";
@@ -14,7 +15,6 @@ import {
 	buildResourcesPanelModel,
 	collectLoadedSkillChars,
 	renderResourcesPanelLines,
-	type ResourceToolLike,
 } from "./resources-panel-view.ts";
 
 /** 资源面板的最大内宽（内容自适应，不超过它）。 */
@@ -32,12 +32,12 @@ function mcpNames(pi: ExtensionAPI): string[] {
 }
 
 /** 工具全量清单；`known=false` 表示这个 pi/测试桩没有该能力，面板只列名字。 */
-function allTools(pi: ExtensionAPI): { tools: ResourceToolLike[]; known: boolean } {
+function allTools(pi: ExtensionAPI): { tools: ToolLike[]; known: boolean } {
 	try {
 		const fn = (pi as unknown as { getAllTools?: () => unknown }).getAllTools;
 		if (typeof fn !== "function") return { tools: [], known: false };
 		const value = fn.call(pi);
-		return { tools: Array.isArray(value) ? (value as ResourceToolLike[]) : [], known: true };
+		return { tools: Array.isArray(value) ? (value as ToolLike[]) : [], known: true };
 	} catch {
 		return { tools: [], known: false };
 	}
