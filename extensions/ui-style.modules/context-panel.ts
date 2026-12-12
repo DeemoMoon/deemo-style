@@ -13,7 +13,9 @@ import { openOverlay } from "./overlay.ts";
 import { buildContextPanelModel, renderContextPanelLines, type ContextCategoryInput } from "./context-panel-view.ts";
 import { isMcpTool, toolDeclChars as declChars, type ContextUsageLike, type ToolLike } from "./pi-shapes.ts";
 
-const PANEL_INNER_WIDTH = 74;
+// 面板默认内宽 90（三列明细更舒展）；终端不够宽时按列数收缩。
+const PANEL_INNER_WIDTH = 90;
+const PANEL_MIN_INNER = 60;
 const fallbackTheme = { fg: (_token: string, text: string): string => text } as unknown as Theme;
 
 const SECTION_LABELS: Record<string, string> = {
@@ -224,12 +226,16 @@ export async function showContextPanel(pi: ExtensionAPI, ctx: ExtensionContext):
 		reserveTokens: compaction.reserveTokens,
 		compactionEnabled: compaction.enabled,
 	});
-	const lines = renderContextPanelLines(model, PANEL_INNER_WIDTH, theme);
+	const terminalCols = process.stdout.columns ?? 0;
+	const inner = terminalCols > 0
+		? Math.max(PANEL_MIN_INNER, Math.min(PANEL_INNER_WIDTH, terminalCols - 8))
+		: PANEL_INNER_WIDTH;
+	const lines = renderContextPanelLines(model, inner, theme);
 	await openOverlay(ctx, {
 		title: "上下文占用",
 		lines,
 		hint: "↑↓ 滚动 · PgUp/PgDn 翻页 · Esc 关闭",
-		innerWidth: PANEL_INNER_WIDTH,
+		innerWidth: inner,
 	});
 }
 

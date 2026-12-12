@@ -267,19 +267,29 @@ function detailLines(model: ContextPanelModel, width: number, theme: Theme): str
 }
 
 /** 渲染整个面板（不含浮层边框）。 */
+/** 把一行按整体宽度居中（左侧补空格）。 */
+function centerLine(line: string, width: number): string {
+	const pad = Math.max(0, Math.floor((width - visibleWidth(line)) / 2));
+	return `${" ".repeat(pad)}${line}`.trimEnd();
+}
+
 export function renderContextPanelLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
 	const grid = gridLines(model, theme);
 	const summary = summaryLines(model, theme);
-	const columnWidth = columnWidthOf(width);
+	const gridWidth = grid.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
 	const header = `${model.estimated ? "估算 · " : ""}上下文窗口 ${formatTokens(model.windowTokens)} · 已用 ${formatTokens(model.baseTokens)} (${pct(model.percent)})`;
-	const lines: string[] = [header, ""];
-	// 顶部：网格块 + 汇总；汇总的起始列与下方第二列明细的起始列对齐（2 缩进 + 22 列 + 2 间隔）。
-	const summaryColumnStart = columnWidth + 4;
-	const gridBlockWidth = summaryColumnStart - 2;
+	const lines: string[] = [centerLine(header, width), ""];
+	// 顶部：网格 + 汇总作为一个整体在面板里水平居中（窗口加宽后不再贴左）。
 	const rowCount = Math.max(grid.length, summary.length);
+	const topWidth = Math.max(
+		...Array.from({ length: rowCount }, (_, i) =>
+			visibleWidth(`${padRight(grid[i] ?? "", gridWidth)}  ${summary[i] ?? ""}`.trimEnd()),
+		),
+	);
+	const topPad = Math.max(0, Math.floor((width - topWidth) / 2));
 	for (let i = 0; i < rowCount; i += 1) {
-		const left = padRight(grid[i] ?? "", gridBlockWidth);
-		lines.push(`${left}  ${summary[i] ?? ""}`.trimEnd());
+		const row = `${padRight(grid[i] ?? "", gridWidth)}  ${summary[i] ?? ""}`.trimEnd();
+		lines.push(`${" ".repeat(topPad)}${row}`);
 	}
 	lines.push("");
 	lines.push(...detailLines(model, width, theme));
