@@ -203,11 +203,6 @@ interface RuntimePrototype {
 			children?: readonly RuntimeChild[];
 			parts?: ReadonlyArray<readonly string[]>;
 		};
-		/** 更早 pi-tui 的旧字段名（已废弃，仅兼容）：直接带每块高度。 */
-		mouseLayout?: {
-			width: number;
-			children?: Array<{ component: RuntimeChild; height: number }>;
-		};
 		removeChild?: (component: RuntimeChild) => void;
 	};
 	/** 渲染缓存失效计数：pi 里所有内容/流式状态变化都经过 updateContent，每次 +1。 */
@@ -395,7 +390,7 @@ export function stripBackgroundSgr(line: string): string {
 }
 
 /**
- * 一次遍历同时得到两样东西（旧实现是两个函数各自走一遍 mouseLayout）：
+ * 一次遍历同时得到两样东西（旧实现是两个函数各自走一遍布局）：
  *
  * - `mask`：行级 thinking 掩码。contentContainer 里被 MouseRegion 包裹的子组件都是
  *   thinking 块（折叠预览或展开正文），它们的行不加 GUTTER，让块左边缘与助手
@@ -414,8 +409,11 @@ interface AssistantContentLayout {
 /**
  * 取 contentContainer 的“子块 + 高度”布局。
  *
- * 优先用 pi-tui 刚渲染完的布局缓存（`childLines.parts`），直接拿每块行数；
- * 没有时才退到旧字段 `mouseLayout`，最后才兜底逐块 `render` 量高（成本最高）。
+ * 用 pi-tui 刚渲染完的布局缓存（`childLines.parts`，1.6+）直接拿每块行数；
+ * 缓存对不上（宽度变了 / 还没渲染过）时才兜底逐块 `render` 量高（成本最高）。
+ *
+ * 更早的 pi-tui 有一个 `mouseLayout` 字段能直接给每块高度，但 1.6.1 与 1.10.0
+ * 的实现里都已不存在（本项目也不再支持 1.6 之前的版本），所以这条回退已删。
  */
 function contentChildLayout(
 	container: NonNullable<RuntimePrototype["contentContainer"]>,
@@ -430,11 +428,6 @@ function contentChildLayout(
 			component,
 			height: lines.parts?.[index]?.length ?? 0,
 		}));
-	}
-
-	const layout = container.mouseLayout;
-	if (layout?.width === width && Array.isArray(layout.children)) {
-		return layout.children;
 	}
 
 	return container.children?.map((child) => ({
@@ -792,7 +785,7 @@ export function patchAssistantMessageStyle(): void {
 		try {
 			return renderStyled.call(this, width);
 		} catch {
-			// pi 改了内部结构（contentContainer / mouseLayout / outputPad …）时，
+			// pi 改了内部结构（contentContainer / childLines / outputPad …）时，
 			// 宁可退回原生渲染，也不要因为一层样式把整条消息打没。
 			this.__piAssistantStyleCache = undefined;
 			return originalRender.call(this, width);
@@ -940,7 +933,7 @@ export function patchAssistantMessageStyle(): void {
 				if (!Number.isFinite(event.width) || event.width <= GUTTER + 2) {
 					return originalHandleMouse.call(this, event);
 				}
-				// 子组件布局宽度是 contentWidth，按它换算才能命中 Container 的 mouseLayout 缓存。
+				// 子组件布局宽度是 contentWidth，按它换算才能命中 Container 的 childLines 缓存。
 				const innerWidth = event.width - GUTTER;
 				if (innerWidth <= 0) return originalHandleMouse.call(this, event);
 

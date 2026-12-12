@@ -78,6 +78,7 @@ import { CachedView } from "./tail.ts";
 import { hitRateText } from "./context-bar.ts";
 import { captureOverlayUi, showChildResultOverlay } from "./subagent-result-overlay.ts";
 import { SIGNATURE_TICK_FAST_MS } from "./motion.ts";
+import { expandKey } from "./pi-shapes.ts";
 import {
 	cacheHitRate,
 	childCacheSignature,
@@ -451,8 +452,8 @@ class MultiAgentView extends CachedView {
 				`${UI_INDENT}${CHILD_NEST}${PREVIEW_CONNECTOR_REST}${this.theme.fg(
 					"muted",
 					this.details.mode === "chain"
-						? `… 还有 ${hidden} 步（Ctrl+O 展开全部）`
-						: `… 还有 ${hidden} 个子代理（Ctrl+O 展开全部）`,
+						? `… 还有 ${hidden} 步（${expandKey()} 展开全部）`
+						: `… 还有 ${hidden} 个子代理（${expandKey()} 展开全部）`,
 				)}`,
 			);
 		}
@@ -622,8 +623,8 @@ class SubagentResultView extends CachedView {
 				`${UI_INDENT}${CHILD_NEST}${PREVIEW_CONNECTOR_REST}${theme.fg(
 					"muted",
 					this.details.mode === "chain"
-						? `… 还有 ${hidden} 步（Ctrl+O 展开全部）`
-						: `… 还有 ${hidden} 个子代理（Ctrl+O 展开全部）`,
+						? `… 还有 ${hidden} 步（${expandKey()} 展开全部）`
+						: `… 还有 ${hidden} 个子代理（${expandKey()} 展开全部）`,
 				)}`,
 			);
 		}

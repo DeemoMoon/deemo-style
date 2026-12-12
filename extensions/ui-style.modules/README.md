@@ -31,7 +31,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `subagent-result-overlay.ts` | 子代理结果弹窗（只读结论 + 鼠标/键盘/滚轮） |
 | `subagent-panel.ts` | **子代理面板外壳**：`HeaderView`（call 区标题+任务）、进度点与状态行、窗口选择（并行固定前 3 块 / 链式只看当前步）、块渲染缓存、渲染器注册 |
 | `edit-preview.ts` | edit 工具的**执行中 diff 预览**：参数归一、与 pi edit 同语义的精确/fuzzy 匹配、唯一命中/重叠检查、unified diff；独立成模块便于单测 |
-| `assistant.ts` | 助手消息原型补丁（悬挂缩进 / 去背景 / 思考块折叠预览 / 鼠标坐标换算）；用 pi-tui `Container.childLines.parts` 复用刚渲染的布局量高度（旧字段 `mouseLayout` 仅作兼容回退） |
+| `assistant.ts` | 助手消息原型补丁（悬挂缩进 / 去背景 / 思考块折叠预览 / 鼠标坐标换算）；用 pi-tui `Container.childLines.parts` 复用刚渲染的布局量高度（更早的 `mouseLayout` 回退已删：1.6.1 与 1.10.0 都没有该字段） |
 | `skill-banner.ts` | 技能调用横幅原型补丁 |
 | `bash-exec.ts` | `!` 内联命令的绿色圆角框（原型补丁） |
 | `user-message.ts` | 用户消息样式 + markdown 变换（加粗/图标/h3~h6 改写）；主题 token 的改写走 `patchMapSlots`（可逆，且 pi 换外观产生的多个 Theme 实例逐个还原） |
@@ -105,7 +105,7 @@ bash tests/run.sh   # 在仓库根目录
 
 这几个地方深度依赖 pi 的私有结构，`pi` 升级后优先检查：
 
-1. `assistant.ts`：`contentContainer` / `childLines`（旧版 `mouseLayout`，仅回退）/ `thinkingVisibilityOverrides`
+1. `assistant.ts`：`contentContainer` / `childLines` / `thinkingVisibilityOverrides`
    / `outputPad` / `isStreaming` / `setHideThinkingBlock`，以及 render 里
    OSC133 标记的位置（`renderStyled` 有 try/catch 回退到原生渲染）。
 2. `bash-exec.ts`：**完全替换**了 `BashExecutionComponent.updateDisplay`，

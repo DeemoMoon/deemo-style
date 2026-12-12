@@ -11,7 +11,7 @@
  *   - 拿不准某字段是否存在时先在本文件里声明成可选，调用点再做存在性判断。
  */
 
-import { keyHint } from "@earendil-works/pi-coding-agent";
+import { keyHint, keyText } from "@earendil-works/pi-coding-agent";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 /** pi 的上下文占用快照。 */
@@ -77,4 +77,15 @@ export type KeyHintFn = (binding: string, description: string) => string;
 /** 优先用调用方给的 keyHint（来自渲染上下文），否则退回包里的实现。 */
 export function resolveKeyHint(hint: KeyHintFn | undefined): KeyHintFn {
 	return hint ?? (keyHint as unknown as KeyHintFn);
+}
+
+/**
+ * 展开键的显示文本（工具输出 / 子代理块的「还有 N 行（… 展开）」提示用）。
+ *
+ * `keyText()` 在键位未初始化时（例如单测里直接渲染组件）返回空串，这里退回默认
+ * 值，免得渲染出「（ 展开）」。生产环境里它会跟着用户的 keybindings.json 走 ——
+ * 硬编码 "Ctrl+O" 在用户改键后就是错的（pi 1.10 自己也修了同类问题）。
+ */
+export function expandKey(): string {
+	return keyText("app.tools.expand") || "ctrl+o";
 }

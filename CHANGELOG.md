@@ -2,6 +2,14 @@
 
 ## [未发布]
 
+### 工程：pi 1.10.0 适配核对
+
+- **结论：1.10.0 下不用改代码就能跑**。用 pi 1.10.0 + pi-tui 1.10.0 跑完整套：static-check、`tsc`（默认 / `--strict`）、207 用例全绿。API 面 1.6.1 → 1.10.0 只新增 4 个导出（`PendingNamespace` / `SHELL_COMMAND_ENV_VAR` / `SystemPromptModel` / `UsageRecord`），**没有删除任何导出**；1.10 的 breaking change（codemode `reachesTools`）我们没用到；其 `session_compact_failed` 事件我们早已监听。
+- **测试默认跑在哪个 pi 上**（真隐患）：本机 `pi` 是 pnpm 的 shell shim，`tests/run.sh` 原来只认符号链接，认不出它 → 默认直接报「找不到 pi 包」，而历史测试跑的是 `pi-web-access` 里那份 **1.6.1** 副本。现在脚本会解析 shim 里的 `NODE_PATH`，默认就能跑在**本机实际安装的 pi**（1.10.0）上；`PI_PACKAGE_DIR` / `PI_DEPS_DIR` 显式覆盖仍然生效。装出来的包不带 `@types/node` 时，从本机其它项目借一份，类型检查才不会误报。
+- README 的版本要求从「1.5.x / 1.6.x」改成「1.6.x – 1.10.x（在 1.10.0 上开发与测试）」。
+- 删掉 `assistant.ts` 的 `mouseLayout` 回退分支：pi-tui 1.6.1 与 1.10.0 的产物里都没有这个字段（本项目也不支持 1.6 之前的版本），现在只保留 `childLines.parts` + 兜底逐块渲染两条。
+- 展开提示不再硬编码 `Ctrl+O`：改用 `keyText("app.tools.expand")`（键位未初始化时退回 `ctrl+o`），与 pi 1.10 修掉的是同一类问题——用户改键后提示不会再说错。
+
 ### 工程：把「文档脱节」变成检查（retro）
 
 - `tests/static-check.mjs` 新增三条文档一致性检查（都是本轮靠人工评审才发现的问题，各出现 4 / 4 / 1 次）：

@@ -27,6 +27,7 @@ import {
 } from "./text.ts";
 import type { BlockClock } from "./text.ts";
 import { textVersion } from "./content-version.ts";
+import { expandKey } from "./pi-shapes.ts";
 import {
 	CachedView,
 	LiveTailView,
@@ -168,7 +169,7 @@ export function conclusionLines(
 	const lines = head.lines.flatMap((line) => wrapStyled(line, "text"));
 	if (head.remaining > 0) {
 		lines.push(
-			`${body}${theme.fg("muted", `... 还有 ${head.remaining} 行（Ctrl+O 展开）`)}`,
+			`${body}${theme.fg("muted", `... 还有 ${head.remaining} 行（${expandKey()} 展开）`)}`,
 		);
 	}
 	return lines;
