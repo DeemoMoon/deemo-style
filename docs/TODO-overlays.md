@@ -79,10 +79,10 @@ await ctx.ui.custom(
 
 | # | 面板 | 内容 | 数据来源 | 成本 | 评价 |
 |---|---|---|---|---|---|
-| 1 | **环境信息面板**（`alt+i`） | 模型 `id(provider)` / 思考等级 / 会话名 / 会话总时长 / 分支 / cwd / 已加载技能 / 扩展 / MCP 清单 | `ctx.model`、`ctx.thinkingLevel`、`ctx.sessionManager.*`、`computeSessionStats()`、`collectSessionResources()`（startup.ts + mcp.json） | ~120 | **✅ 已实现**（`info-panel.ts` + `session-stats.ts` + `startup.ts` 的资源扫描，`alt+i`；带边框居中、可改会话名/模型/思考强度、模型与思考用 `SelectList` 内联下拉、支持鼠标点击） |
+| 1 | **环境信息面板**（`alt+i`） | 模型 `id(provider)` / 思考等级 / 会话名 / 会话总时长 / 分支 / cwd / 已加载技能 / 扩展 / MCP 清单 | `ctx.model`、`ctx.thinkingLevel`、`ctx.sessionManager.*`、`computeSessionStats()`、`collectSessionResources()`（resource-cache.ts + mcp.json） | ~120 | **✅ 已实现**（`info-panel.ts` + `session-stats.ts` + `resource-scan.ts` 的资源扫描，`alt+i`；带边框居中、可改会话名/模型/思考强度、模型与思考用 `SelectList` 内联下拉、支持鼠标点击） |
 | 2 | 环境面板「可改」版 | 同 1，且能改 | 同上 + `pi.setModel/setThinkingLevel/setSessionName/setActiveTools` | ~200 | 省掉 `/model`、`/thinking` 两步 |
 | 3 | 消息/轮次浏览器 | 本轮或最近 N 轮完整对话（正文 Markdown、思考可切、工具压一行） | `sessionManager.getBranch()` | ~300 | 工作量最大，见 §4 |
-| 4 | 技能/扩展清单 | 名字、启用状态、路径、SKILL.md 首行 | 复用 `startup.ts` 的 `collectStartupData()` | ~150 | 回车预览；**不建议**在这里写 settings |
+| 4 | 技能/扩展清单 | 名字、启用状态、路径、SKILL.md 首行 | 复用 `resource-scan.ts` 的 `collectStartupData()` | ~150 | 回车预览；**不建议**在这里写 settings |
 | 5 | 诊断面板（`alt+d`） | 实时 tok/s、首字延迟、token/字符校准、缓存命中、信息条内部状态、重绘节拍、上次工具耗时 | 扩展内部数据（infobar/statusline/clock） | ~150 | 排查"卡/计时跳"用 |
 | 6 | 悬浮 HUD（`nonCapturing`） | 右上角常驻：tok/s 迷你条、上下文占用、模型/思考等级 | 同 1/5 | ~120 | 视觉收益大但会遮挡内容 |
 | 7 | 危险操作确认 | "确定清空会话/丢弃未完成工具调用吗" + 上下文摘要 | `ctx.ui.confirm` 或自制 | ~60 | 小手滑防护 |

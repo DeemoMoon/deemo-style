@@ -4,10 +4,10 @@
 
 ### 架构深化 04：startup 拆成 扫描 / 缓存 / 渲染（C5）
 
-- `startup.ts` 1,089 行 → **67 行**，只留生命周期接线（session_start 取缓存或触发扫描、喂数据给 header、reload 清缓存）。
+- `startup.ts` 1,089 行 → **65 行**，只留生命周期接线（session_start 取缓存或触发扫描、喂数据给 header、reload 清缓存）。
 - 三件事各归其位：`resource-scan.ts`（发现：settings 规则 / 上下文文件 / 技能树 / 扩展 / mcp.json）、`resource-cache.ts`（真 LRU + in-flight 去重 + 两个对外数据源）、`startup-view.ts`（logo + 清单渲染 + `StartupHeader`）。
 - 副产品：「MCP 每次现读」这条策略从"和缓存混在同一个函数里"变成模块文档里的显式约定；缓存那两个 Map 不再对外暴露，改为 `cachedStartupData()` / `clearStartupCache()` —— `setupStartupHeader` 不再直接摸 Map。
-- 行为零变化：模块数 35 → 38，206 用例全绿，static-check 与 `tsc`（默认 / `--strict`）通过。
+- 行为零变化：模块数 35 → 38，207 用例全绿（原 206 + 新增缓存用例 1），static-check 与 `tsc`（默认 / `--strict`）通过。
 
 ### 架构深化 05：切模型的待收敛值——判定保持字段
 

@@ -1,8 +1,10 @@
 /**
  * 资源扫描：启动页与信息面板共用的「发现」层。
  *
- * 只做**发现**（异步读盘、解析 settings、扫技能树/扩展目录/mcp.json），不碰任何
- * 渲染与缓存。拆自上游 `startup.ts`（工单 04）：那里同时是屏幕、数据服务与缓存。
+ * 只做**发现**（异步读盘、解析 settings、扫技能树/扩展目录/mcp.json），不碰渲染，
+ * 也不持有**资源缓存**（那在 `resource-cache.ts`）。本文件里唯一的 Map 是
+ * `wildcardCache`：把 settings 里的通配符编译成正则后记住，属于模式匹配的一部分，
+ * 不是扫描结果缓存。
  */
 
 import { readFile as readFileAsync, readdir, realpath, stat } from "node:fs/promises";

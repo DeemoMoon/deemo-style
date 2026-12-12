@@ -2078,6 +2078,30 @@ test("启动资源：扫描技能；force 会重扫技能", async () => {
 	assert.ok(forced.skills.includes("baz"), `force 后应读到新技能：${forced.skills.join(",")}`);
 });
 
+test("启动资源缓存：并发只扫一次、命中复用同一份、force 真重扫、clear 后不再返回旧数据", async () => {
+	const cache = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/resource-cache.ts", import.meta.url)));
+	const dir = mkdtempSync(join(tmpdir(), "ui-style-cache-"));
+	mkdirSync(join(dir, ".agents", "skills", "one"), { recursive: true });
+	writeFileSync(join(dir, ".agents", "skills", "one", "SKILL.md"), "# one\n");
+
+	// in-flight 去重：两个并发调用必须共用同一次扫描（同一份数据对象）。
+	const [a, b] = await Promise.all([cache.getStartupData(dir), cache.getStartupData(dir)]);
+	assert.equal(a, b, "并发调用必须共用同一次扫描");
+	assert.equal(cache.cachedStartupData(dir), a, "扫描完成后必须回填缓存");
+
+	// 命中：不再扫，直接给同一份。
+	assert.equal(await cache.getStartupData(dir), a, "命中缓存必须返回同一份数据");
+
+	// force：真重扫（新对象），并替换缓存里的那份。
+	const forced = await cache.getStartupData(dir, true);
+	assert.notEqual(forced, a, "force 必须真的重扫");
+	assert.equal(cache.cachedStartupData(dir), forced, "force 的结果要成为新的缓存值");
+
+	// clear：reload 之后不能再读到旧清单。
+	cache.clearStartupCache();
+	assert.equal(cache.cachedStartupData(dir), undefined, "清缓存后不能再读到旧数据");
+});
+
 test("#3 edit 展开态：diff 只在 result 区出现一次（不再重复）", async () => {
 	const panel = resolvePanel("edit", () => undefined);
 	const args = { path: "/tmp/b.ts", edits: [{ oldText: "x", newText: "UNIQUE_ADDED_LINE" }] };

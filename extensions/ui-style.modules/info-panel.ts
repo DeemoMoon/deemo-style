@@ -17,7 +17,7 @@
  *   - 创建 → **会话创建时间**（绝对时刻，取自会话 header 时间戳；拿不到时退回 `wallMs`
  *     相对时长）；分支 → `createSessionStatsComputer(getBranch())`（与状态栏同一套增量实现）；
  *   - 模型/思考 → `ctx.model` / `pi.getThinkingLevel()`；
- *   - 技能 / 扩展 / MCP → `collectSessionResources()`（startup.ts，与启动页共享
+ *   - 技能 / 扩展 / MCP → `collectSessionResources()`（resource-cache.ts，与启动页共享
  *     扫描缓存；MCP 另读用户级/项目级 mcp.json 与 `pi.getMcpServers()`）；
  *   - 打开时取一次快照，按 `r` 重新取（不做常驻刷新，避免与 pi 的帧循环打架）。
  *     资源清单在**打开前**就 await 到手：面板宽度打开时定死（重绘纪律），

@@ -223,7 +223,7 @@ extensions/ui-style.modules/
   resource-scan.ts  资源扫描（settings 规则 / 技能 / 扩展 / mcp.json）
   resource-cache.ts 按 cwd 的扫描缓存 + 两个数据源
   startup-view.ts   启动页渲染（logo + 清单）
-  startup.ts        启动页生命周期（约 60 行）
+  startup.ts        启动页生命周期（65 行）
   info-panel.ts     会话信息面板（alt+i，组件与交互）
   info-panel-view.ts 信息面板的数据与纯渲染层（采集 / 纯函数 / 增量统计器）
   reading.ts        长回复结束后跳回开头

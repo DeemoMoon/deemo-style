@@ -158,7 +158,7 @@ export interface SessionInfoView {
 	sessionDir?: string;
 	stats: SessionStats;
 	entryCount: number;
-	/** 当前会话已加载的技能 / 扩展 / MCP（startup.ts 的扫描口径）。 */
+	/** 当前会话已加载的技能 / 扩展 / MCP（resource-scan.ts 的扫描口径）。 */
 	resources: SessionResources;
 	/** 可切换的模型列表（scoped 优先）。 */
 	models: ModelLike[];

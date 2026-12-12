@@ -221,6 +221,6 @@ export interface ThemeLike {
 
 /**
  * 文件系统路径是否大小写不敏感（Windows / macOS）。
- * 统一出处：path-text.ts 的 home 缩写与 startup.ts 的路径归一都用它，避免两份 drift。
+ * 统一出处：path-text.ts 的 home 缩写与 resource-scan.ts 的路径归一都用它，避免两份 drift。
  */
 export const CASE_INSENSITIVE_FS = process.platform === "win32" || process.platform === "darwin";

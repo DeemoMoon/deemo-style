@@ -13,7 +13,7 @@
  *
  * 本模块只做「纯逻辑 + 着色」：从消息内容里认出已完全加载的技能名、把一条技能按状态
  * 着色（只显示名字，不带状态符号：完全加载绿色 / 启用正常色 / 未启用灰色）。「有哪些
- * 技能 / 是否启用」由 startup.ts 的扫描负责（`collectSkillEntries`）。
+ * 技能 / 是否启用」由 resource-scan.ts 的扫描负责（经 resource-cache.ts 的 `collectSkillEntries` 取）。
  */
 
 import {
@@ -32,7 +32,7 @@ export interface SkillStatus {
 	state: SkillLoadState;
 }
 
-/** 扫描到的技能清单条目（startup.ts 的 `collectSkillEntries` 产出，这里只取要用到的两项）。 */
+/** 扫描到的技能清单条目（`resource-cache.ts` 的 `collectSkillEntries` 产出，这里只取要用到的两项）。 */
 export interface SkillEntryLike {
 	name: string;
 	enabled: boolean;

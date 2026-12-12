@@ -160,7 +160,7 @@ class StatusLineFooter implements Component {
 	private cwdText: { raw: string; short: string } = { raw: "", short: "" };
 
 	/**
-	 * 技能清单（异步从 startup.ts 的按 cwd 扫描缓存取；undefined = 还没拿到）。
+	 * 技能清单（异步从 resource-cache.ts 的按 cwd 扫描缓存取；undefined = 还没拿到）。
 	 * 是否「完全加载」是会话级信息，另由 `loadedSkills` 维护。
 	 */
 	private skillEntries: Array<{ name: string; enabled: boolean }> | undefined;
@@ -250,7 +250,7 @@ class StatusLineFooter implements Component {
 	}
 
 	/**
-	 * 异步取一次技能清单（与启动页/信息面板共享 startup.ts 的按 cwd 扫描缓存）。
+	 * 异步取一次技能清单（与启动页/信息面板共享 resource-cache.ts 的按 cwd 扫描缓存）。
 	 * 命中缓存时几乎立即 resolve；拿不到就当作空清单，不影响其他行。
 	 */
 	private ensureSkills(cwd: string): void {
