@@ -41,7 +41,7 @@ export const FEATURES = {
 	jumpToReplyStart: true,
 	/** 运行中块的标题扫光（图标 + 工具名 / 思考中 / `!` 短命令）。 */
 	shimmerTitle: true,
-	/** 上下文占用面板（`alt+c`，只注册快捷键）：占用网格 + 7 类汇总 + 明细。 */
+	/** 上下文占用面板（`/context` 命令）：占用网格 + 7 类汇总 + 明细。 */
 	contextPanel: true,
 	/** 技能、扩展与 MCP 面板（`alt+r`，只注册快捷键）。 */
 	resourcesPanel: true,

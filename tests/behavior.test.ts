@@ -2297,15 +2297,14 @@ test("#7 原型补丁：unpatch 有所有权校验（别人改过就不动），
 	patchAssistantMessageStyle();
 });
 
-test("对外只注册 alt+i / alt+c / alt+r 快捷键，不注册任何 /命令", () => {
+test("对外只注册 alt+i / alt+r 快捷键与 /context 命令", () => {
 	assert.ok(shortcuts.get("alt+i"), "应注册 alt+i");
-	assert.ok(shortcuts.get("alt+c"), "应注册 alt+c");
 	assert.ok(shortcuts.get("alt+r"), "应注册 alt+r");
-	assert.equal(commands.size, 0, `不应注册命令：${[...commands.keys()].join(",")}`);
+	assert.equal(shortcuts.get("alt+c"), undefined, "上下文面板改为命令，不再占快捷键");
+	assert.deepEqual([...commands.keys()], ["context"], "只应注册 /context 命令");
 });
 
-test("上下文面板：alt+c 打开后渲染网格与 7 类汇总，降级路径不崩", async () => {
-	const { showContextPanel } = await import("../extensions/ui-style.modules/context-panel.ts");
+test("上下文面板：/context 命令打开后按系统提示选项精确细分", async () => {
 	let component;
 	const tui = { requestRender() {}, terminal: { rows: 40 } };
 	const sessionManager = {
@@ -2335,16 +2334,24 @@ test("上下文面板：alt+c 打开后渲染网格与 7 类汇总，降级路�
 			},
 		},
 	};
-	// 不给 getSystemPromptOptions / getAllTools / getSettings：走降级路径。
-	const pi = {};
-	await showContextPanel(pi, ctx);
+	ctx.getSystemPromptOptions = () => ({
+		sections: { preamble: "x".repeat(400), rules: "y".repeat(200) },
+		contextFiles: [{ path: "/p/AGENTS.md", content: "z".repeat(400) }],
+		skills: [{ name: "tdd", description: "d".repeat(120) }],
+		appendSystemPrompt: "",
+	});
+	const pi = { getAllTools: () => [], getSettings: () => ({ compaction: { reserveTokens: 16000 } }) };
+	const command = commands.get("context");
+	assert.ok(command, "应注册 /context");
+	await command.handler("", ctx);
 	assert.ok(component, "面板没挂上");
 	const text = strip(component.render(74).join("\n"));
 	assert.ok(text.includes("系统提示词"), text);
 	assert.ok(text.includes("剩余"), text);
-	// 降级：系统提示选项拿不到时，用投影 sections 细分（不再整段）；压缩设置缺失 → 预留 --
+	// 精确细分：系统段落、上下文文件、技能名都应出现在明细里。
 	assert.ok(text.includes("基础说明"), text);
-	assert.ok(text.includes("--"), text);
+	assert.ok(text.includes("AGENTS.md"), text);
+	assert.ok(text.includes("tdd"), text);
 	for (const width of [40, 80, 120]) {
 		for (const line of component.render(width)) {
 			assert.ok(visibleWidth(line) <= width, `width=${width} 超宽：${visibleWidth(line)}`);
