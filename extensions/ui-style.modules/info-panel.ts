@@ -81,8 +81,8 @@ import {
 	panelViewport,
 	reconcileModel,
 } from "./info-panel-view.ts";
-// 拆出后仍从本模块对外暴露纯渲染/数据 API（tests 与外部按旧路径 import）。
-export * from "./info-panel-view.ts";
+// 拆出后纯渲染/数据 API 留在 info-panel-view.ts（测试与外部直接 import 那里，
+// 本模块不再做转出：共享层刚因同样的理由删掉 barrel，见 ADR-0002）。
 
 function mcpServersFromApi(pi: ExtensionAPI): string[] {
 	try {
@@ -860,7 +860,7 @@ class SessionInfoPanel implements Component {
 	private refresh(clearMessage = true): void {
 		if (this.closed) return;
 		const next = collectSessionInfoView(this.ctx, this.pi.getThinkingLevel(), this.resources);
-		// 刚切模型时 `ctx.model` 可能还慢一帧，收敛规则住遵 info-panel-view 的纯函数里。
+		// 刚切模型时 `ctx.model` 可能还慢一帧，收敛规则在 info-panel-view 的纯函数里。
 		const reconciled = reconcileModel(next, this.modelOverride);
 		this.modelOverride = reconciled.override;
 		this.view = reconciled.view;

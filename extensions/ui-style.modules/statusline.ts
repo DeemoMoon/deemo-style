@@ -286,11 +286,6 @@ class StatusLineFooter implements Component {
 		}
 	}
 
-	/** 合并「扫描到的技能清单」与「已完全加载集合」：规则都在 skill-status.ts 里。 */
-	private skillStatuses(): SkillStatus[] {
-		return buildSkillStatuses(this.skillEntries, this.loadedSkills);
-	}
-
 	/** 技能条：只列技能名（完全加载绿 / 启用正常色 / 未启用灰），无符号；无技能时返回空串。 */
 	private skillSegment(statuses: readonly SkillStatus[]): string {
 		if (!FEATURES.statuslineSkills || statuses.length === 0) return "";
@@ -307,7 +302,10 @@ class StatusLineFooter implements Component {
 		innerWidth: number,
 		separator: string,
 	): string {
-		const statuses = FEATURES.statuslineSkills ? this.skillStatuses() : [];
+		// 三态合并规则全在 skill-status.ts 里（buildSkillStatuses）。
+		const statuses = FEATURES.statuslineSkills
+			? buildSkillStatuses(this.skillEntries, this.loadedSkills)
+			: [];
 		const skillSeg = this.skillSegment(statuses);
 		const sepWidth = visibleWidth(separator);
 

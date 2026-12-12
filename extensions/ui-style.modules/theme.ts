@@ -23,7 +23,7 @@ export const FEATURES = {
 	infoBar: true,
 	/** 输入框下方状态栏。 */
 	statusline: true,
-	/** 状态栏第三行目录后面追加「技能加载三态」（未启用 / 启用 / 完全加载）。 */
+	/** 状态栏第二行（原第三行已并入）目录后面追加「技能加载三态」（未启用 / 启用 / 完全加载）。 */
 	statuslineSkills: true,
 	/** 启动页资源清单。 */
 	startupHeader: true,

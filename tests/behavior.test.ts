@@ -4225,7 +4225,7 @@ test("子代理结果弹窗：滚轮滚动生效、连点只开一个窗口", as
 });
 
 test("信息面板：显示会话创建的具体日期时间（拿不到时退回相对时长）", async () => {
-	const { buildSessionInfoRows } = await import("../extensions/ui-style.modules/info-panel.ts");
+	const { buildSessionInfoRows } = await import("../extensions/ui-style.modules/info-panel-view.ts");
 	const { emptyStats } = await import("../extensions/ui-style.modules/session-stats.ts");
 
 	const base = emptyStats();

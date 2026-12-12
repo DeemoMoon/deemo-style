@@ -108,7 +108,12 @@ interface MapSlot {
 
 const mapSlots = new WeakMap<Map<string, string>, Map<string, MapSlot>>();
 
-/** 写入若干 Map 条目（幂等；失权后重新接管时仍以 pi 的原值为 original）。 */
+/**
+ * 写入若干 Map 条目（幂等）。
+ *
+ * 失权（有人改写过）后重新接管时，`original` 记的是**当时表里的值**，而不是最初
+ * 那个 —— 与原型槽位同规则：记账认「谁持有」，不认「最初是谁」。
+ */
 export function patchMapSlots(map: Map<string, string>, entries: Readonly<Record<string, string>>): void {
 	let slots = mapSlots.get(map);
 	for (const [key, value] of Object.entries(entries)) {

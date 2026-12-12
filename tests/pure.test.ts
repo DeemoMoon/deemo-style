@@ -73,7 +73,7 @@ import {
 	clampScroll,
 	panelViewport,
 	reconcileModel,
-} from "../extensions/ui-style.modules/info-panel.ts";
+} from "../extensions/ui-style.modules/info-panel-view.ts";
 import { collectUsageByKind, computeSessionStats } from "../extensions/ui-style.modules/session-stats.ts";
 import { transformUserMarkdown } from "../extensions/ui-style.modules/user-message.ts";
 import { childActivityText, childActivityVersion, childCacheSignature } from "../extensions/ui-style.modules/subagent-data.ts";
@@ -1339,7 +1339,7 @@ test("patchPrototypeSlots：patch 中途部分失权，unpatch 只恢复仍持�
 	assert.equal(proto.b, originalB, "仍持有的 b 恢复原方法");
 });
 
-test("patchPrototypeSlots 用在共享对象上（命令菜单 selectedText）：重打不叠层，unpatch 回原函数", () => {
+test("patchPrototypeSlots 用在共享对象上（命令菜单 selectedText）：接管不叠层，unpatch 回原函数", () => {
 	const calls: string[] = [];
 	const listTheme = {
 		selectedText: (text: string): string => {

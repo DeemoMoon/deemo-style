@@ -2,7 +2,7 @@
  * 十、输入框上方信息条（tokens / 速度 / 首字延迟 / 耗时）
  *
  * 所有数字都来自事件与统一节拍 tick；render 只读缓存，不做 O(会话规模)
- * 的查询（getContextUsage 走 core 的共享缓存）。
+ * 的查询（getContextUsage 走 `text.ts` 的共享缓存 contextUsageCached）。
  */
 
 import {
@@ -327,7 +327,7 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 	let tui: TUI | undefined;
 	/** 当前是否在 TUI 模式：非 TUI（print/json）没有 widget 可刷，别空转 100ms 定时器。 */
 	let tuiMode = false;
-	/** 统一动画节拍的退订函数（见 core.subscribeAnimationTick）。 */
+	/** 统一动画节拍的退订函数（见 text.ts 的 subscribeAnimationTick）。 */
 	let unsubscribeTick: (() => void) | undefined;
 	let lastRenderAt = 0;
 	/** tick 空转去重：上次触发重渲染时的廉价显示快照。 */

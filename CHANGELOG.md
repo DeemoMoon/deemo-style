@@ -2,6 +2,16 @@
 
 ## [未发布]
 
+### 评审修复：code-review 两轴（Standards / Spec）
+
+- **与 ADR 对齐**：`info-panel.ts` 不再 `export * from "./info-panel-view.ts"`（测试与外部直接 import 视图模块；与 ADR-0002 一致）；`restoreSelectListThemes` 取消导出（无消费者）。ADR-0001 的「生命周期」段校正为：工厂期补丁走 `withPrototypePatch`，主题 token / selectList 这类「随实例/外观才出现」的补丁由各自模块在 `session_shutdown` 回滚。同时在 ADR 里记下「两份已打补丁实例 Set」为**已知取舍、暂不去重**。
+- **注释与实现对齐**：`prototype-patch.ts` 里「失权后重新接管仍以 pi 原值为 original」改为实际语义（记的是当时表里的值，与原型槽位同规则）。
+- **术语/错字**：`GLOSSARY.md` 的「收口」统一为「收敛」（代码与 CHANGELOG 一直用后者）；测试名「重打不叠层」→「接管不叠层」（重打是 `_Avoid_` 词）；`info-panel.ts`「住遵」→「住在」、CHANGELOG「可钒」→「可验」。
+- **过时注释**：`infobar` / `editor` / `context-breakdown` / `TODO-overlays` 里仍指向已删除的 `core.ts`；`theme` / `skill-status` / `startup` 里仍说「状态栏第三行」（早已并入第二行）。
+- **直通包装**：`statusline.skillStatuses()` 内联为直接调 `buildSkillStatuses`。
+- **遗留（转 issue，不在本轮）**：共享层 25 个零消费者导出未降级（C2 的「Worth exploring」部分）；C7 卡片标题「把 `modelOverride` 从私有字段搬到接口上」只做了 reducer，字段仍在组件里。
+- 静态检查、tsc（默认与 `--strict`）、203 用例全绿。
+
 ### 架构深化第三轮：删掉共享层 barrel（C2）
 
 - **C2**：`core.ts`（6 行 `export *`、148 个名字、0 行实现）删除，23 个模块与两个测试文件改为直接从共享层 6 个平级文件 import（`theme` / `text` / `content-version` / `tail` / `path-text` / `prototype-patch`）。共改写 365 个 import 名字，**行为零变化**。
@@ -13,7 +23,7 @@
 ### 架构深化第二轮：三态与模型收敛提回接口后面
 
 - **C3（技能三态）**：`buildSkillStatuses(entries, loaded)` 从 `statusline` 的私有方法搬回 `skill-status.ts` 作纯函数。旧拆分只把类型与着色放进模块，真正会错的三态合并（含「扫描清单里没有但已加载」的兑底）留在 579 行的组件里且零测试；现在三条规则与测试同居，组件只剩拼接与截断。
-- **C7（模型收敛）**：`reconcileModel(view, override)` 提成 `info-panel-view.ts` 的纯函数（ctx 追上即清 / 未追上即覆盖并换下标 / 清单外只换模型且不就地改写入参）。旧实现在 `refresh()` 的私有分支里，而测试桩的 `ctx.model` 从不滞后，**那个分支在测试里结构上不可达**；现在三条规则各自可钒。
+- **C7（模型收敛）**：`reconcileModel(view, override)` 提成 `info-panel-view.ts` 的纯函数（ctx 追上即清 / 未追上即覆盖并换下标 / 清单外只换模型且不就地改写入参）。旧实现在 `refresh()` 的私有分支里，而测试桩的 `ctx.model` 从不滞后，**那个分支在测试里结构上不可达**；现在三条规则各自可验。
 - **C7（位置参数）**：`fieldRow` 从 10 个位置参数（调用点混排 `false`/`""`/`0`）改为 `FieldRowOptions`，与同模块的 `BuildOptions` 同风格。
 - **测试**：201 → 203（`buildSkillStatuses` 三条规则 / `reconcileModel` 四种分支）；`tsc` 默认与 `--strict` 均 0 错。
 - **测试（外部口径）**：`contextBreakdown` 里「pi 对 `!!` 也是 0」这条**外部假设**改为按版本断言 —— pi 1.9 起 `estimateTokens()` 不再看 `excludeFromContext`（`convertToLlm` 仍会把 `!!` 跳过），本仓库自己的口径仍是 0。本机 pi 1.9.x 下它此前一直红，现在 203/203 全绿。

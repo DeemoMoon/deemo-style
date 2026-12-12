@@ -215,7 +215,7 @@ pi 包：/home/linuxbrew/.linuxbrew/Cellar/pi-coding-agent/1.5.2/libexec/lib/nod
 | 项 | 现状 | 为什么先不做 |
 |---|---|---|
 | **`ansi.ts` 拆分** | ANSI 剥离/清洗仍在 `text.ts`（`stripAnsi` / `cleanText` / `hasVisibleText` / `stripBom` / `OSC_CSI_SOURCE`）。`path-text.ts` / `prototype-patch.ts` 已经拆出去了，`core.ts` barrel 也已删 | 常量之间有引用关系，抽取时连续两次把 import 块改坏；等有稳定测试基线后一次性做 |
-| **`TailWindowView` 合并** | `core.LiveTailView` 与 `assistant.ThinkingPreviewView` 各自维护"尾部 + ⎿ + 渐变 + 光标" | 两者差异比看起来大（思考块有渐变和 run 计时，工具框有 `LIVE_PANEL_LINES` 与光标），合并要重写两个类的缓存键，风险高于收益 |
+| **`TailWindowView` 合并** | `tail.LiveTailView` 与 `assistant.ThinkingPreviewView` 各自维护"尾部 + ⎿ + 渐变 + 光标" | 两者差异比看起来大（思考块有渐变和 run 计时，工具框有 `LIVE_PANEL_LINES` 与光标），合并要重写两个类的缓存键，风险高于收益 |
 | **`PANEL_FACTORIES` 收敛** | `write`/`edit`/`ls` 仍是特例工厂，其余走 `simplePanel` | 表驱动已经足够短，收敛只是省几行 |
 
 已完成的拆分：`path-text.ts`（路径显示）、`levels.ts`（思考档位 + 能力过滤）、`context-bar.ts`（色条 + 档位阈值）、

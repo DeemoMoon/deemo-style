@@ -85,7 +85,7 @@ _Avoid_: 别把两者都叫「百分比」；`levelOf` 属占用率，`hitRateTe
 `disabled` 未启用 / `enabled` 启用（只有名称+描述进了系统提示）/ `loaded` 完全加载（正文已注入当前会话）三态；合并规则由 `buildSkillStatuses()` 决定。
 _Avoid_: 已加载/未加载（二态说法会把 `enabled` 整档漏掉）
 
-**收口（reconcile）**：
+**收敛（reconcile）**：
 刚切换模型时 `ctx.model` 可能慢一帧，用本地权威值收敛显示（`reconcileModel()`）；ctx 追上后本地值即作废。
 _Avoid_: 同步、对齐（「对齐」在本仓库专指列宽对齐）
 
