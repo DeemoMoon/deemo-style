@@ -249,25 +249,29 @@ function detailLines(model: ContextPanelModel, width: number, theme: Theme): str
 	const columnWidth = columnWidthOf(width);
 	for (const category of model.categories) {
 		lines.push(`${category.label} ${formatTokens(category.tokens)} · ${pct(category.percent)}`);
-		const cells = category.items.map((item) => {
-			const text = `${item.label} ${formatTokens(item.tokens)} ${pct(item.percent)}`;
-			return visibleWidth(text) > columnWidth ? truncateToWidth(text, columnWidth, "…") : text;
-		});
-		// 子项缩进 2 列；列宽按**本类内容**取各列最宽项（封顶为均分宽度），
-		// 既保持列内对齐，又不让短项之间拖出大段空白。
-		const rows: string[][] = [];
-		for (let i = 0; i < cells.length; i += 3) {
-			rows.push([cells[i] ?? "", cells[i + 1] ?? "", cells[i + 2] ?? ""].filter(Boolean));
-		}
-		const colWidths: number[] = [];
-		for (const row of rows) {
-			row.forEach((text, index) => {
-				colWidths[index] = Math.max(colWidths[index] ?? 0, visibleWidth(text));
-			});
-		}
-		for (const row of rows) {
-			const text = row.map((cell, index) => padRight(cell, colWidths[index] ?? 0)).join("  ");
-			lines.push(`  ${text}`.trimEnd());
+		const fields = category.items.map((item) => ({
+			name: item.label,
+			size: formatTokens(item.tokens),
+			pct: pct(item.percent),
+		}));
+		// 名字 / 大小 / 百分比各自成列：名字左对齐，大小与百分比右对齐；三列宽度
+		// 取本类最宽项，整体封顶在均分宽度内，保证一行仍放得下三项。
+		const sizeWidth = fields.reduce((max, field) => Math.max(max, visibleWidth(field.size)), 0);
+		const pctWidth = fields.reduce((max, field) => Math.max(max, visibleWidth(field.pct)), 0);
+		const nameBudget = Math.max(8, columnWidth - sizeWidth - pctWidth - 4);
+		const nameWidth = fields.reduce((max, field) => Math.max(max, visibleWidth(field.name)), 0);
+		const shownName = Math.min(nameWidth, nameBudget);
+		const itemWidth = shownName + 2 + sizeWidth + 2 + pctWidth;
+		const itemText = (field: { name: string; size: string; pct: string }): string => {
+			const name = visibleWidth(field.name) > shownName
+				? truncateToWidth(field.name, shownName, "…")
+				: field.name;
+			return `${padRight(name, shownName)}  ${field.size.padStart(sizeWidth)}  ${field.pct.padStart(pctWidth)}`;
+		};
+		const perRow = Math.max(1, Math.min(3, Math.floor((width - 2 + 2) / (itemWidth + 2))));
+		for (let i = 0; i < fields.length; i += perRow) {
+			const row = fields.slice(i, i + perRow).map((field) => padRight(itemText(field), itemWidth));
+			lines.push(`  ${row.join("  ")}`.trimEnd());
 		}
 	}
 	return lines;
