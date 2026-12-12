@@ -894,7 +894,7 @@ test("buildSessionInfoRows：窄宽度下不超宽，长会话名被截断", () 
 	// Token 三件套与缓存三件套
 	assert.ok(wide.includes("输入"), wide);
 	assert.ok(wide.includes("输出"), wide);
-	assert.ok(wide.includes("Total"), wide);
+	assert.ok(wide.includes("总计"), wide);
 	assert.ok(wide.includes("命中率"), wide);
 	assert.ok(wide.includes("92.5%"), wide);
 	// 费用与来源拆分

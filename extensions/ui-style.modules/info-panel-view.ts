@@ -52,7 +52,7 @@ export const DROPDOWN_PAD = 2;
 
 /**
  * pi 的 usage.cost 单位是美元；显示 ￥ 前按此近似汇率换算。
- * 固定值，会随真实汇率漂移，不用于对账（费用/Total 从状态栏移过来后就放这里）。
+ * 固定值，会随真实汇率漂移，不用于对账（费用/总计从状态栏移过来后就放这里）。
  */
 const USD_TO_CNY = 7.2;
 
@@ -501,13 +501,13 @@ export function buildSessionInfoRows(
 		),
 	});
 	// Token：输入 = prompt 总量（input + 缓存读 + 缓存写，缓存也是输入的一部分），
-	// 输出 = 生成 token；Total = 输入 + 输出。
+	// 输出 = 生成 token；总计 = 输入 + 输出。
 	rows.push({
 		text: cellsLine(
 			[
 				{ label: "输入", value: plain(formatTokens(stats.promptTokens)) },
 				{ label: "输出", value: plain(formatTokens(stats.outputTokens)) },
-				{ label: "Total", value: plain(formatTokens(stats.totalTokens)) },
+				{ label: "总计", value: plain(formatTokens(stats.totalTokens)) },
 			],
 			inner,
 			theme,
