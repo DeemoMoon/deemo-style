@@ -2612,8 +2612,17 @@ test("context panel：明细 Top 8 + 其余合计，渲染含三种字形且不�
 		reserveTokens: null,
 	});
 	const labels = model.categories[0]!.items.map((item) => item.label);
-	assert.equal(labels.length, 9, "Top 8 + 其余 1 行");
-	assert.equal(labels[8], "其余 2 个");
+	assert.equal(labels.length, 10, "上下文文件全列，不套 Top 8");
+	// 技能与工具才套 Top 8：10 个技能 → 8 + 其余合计。
+	const skillModel = buildContextPanelModel({
+		categories: [{ key: "skills" as const, label: "技能提示词", chars: 1000, items: Array.from({ length: 10 }, (_, i) => ({ label: `s-${i}`, chars: 100 - i })) }],
+		windowTokens: 100_000,
+		usedTokens: 10_000,
+		reserveTokens: null,
+	});
+	const skillLabels = skillModel.categories[0]!.items.map((item) => item.label);
+	assert.equal(skillLabels.length, 9);
+	assert.equal(skillLabels[8], "其余 2 个合计");
 	const text = renderContextPanelLines(model, 74, plainTheme);
 	assert.ok(text.some((line) => line.includes("⛁")));
 	assert.ok(text.some((line) => line.includes("⛶")));

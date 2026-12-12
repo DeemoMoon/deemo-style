@@ -110,6 +110,8 @@ const pathBasename = (path: string): string => {
 	const file = path.split(/[\\/]/).pop() ?? path;
 	return file.replace(/\.(?:ts|js|mts|cts)$/, "");
 };
+/** 扩展名在扫描里是 basename（含 `.ts`）；比较时两边都归一化掉扩展名。 */
+const normalizeExt = (name: string): string => name.replace(/\.(?:ts|js|mts|cts)$/, "");
 
 function aggregateTools(tools: readonly ResourceToolLike[]): {
 	byExtension: Map<string, ToolAgg>;
@@ -130,7 +132,7 @@ function aggregateTools(tools: readonly ResourceToolLike[]): {
 		}
 		const source = tool.sourceInfo;
 		if (source?.source !== "extension") continue;
-		const ext = pathBasename(source.path ?? "");
+		const ext = normalizeExt(pathBasename(source.path ?? ""));
 		if (!ext) continue;
 		const agg = byExtension.get(ext) ?? { count: 0, chars: 0 };
 		agg.count += 1;
@@ -168,13 +170,14 @@ export function buildResourcesPanelModel(input: ResourcePanelInput): ResourcePan
 	const extensions: ResourceExtraRow[] = [...input.extensionNames]
 		.sort((a, b) => a.localeCompare(b))
 		.map((name) => {
-			const agg = byExtension.get(name);
+			const agg = byExtension.get(normalizeExt(name));
 			if (!input.toolsKnown || agg === undefined || agg.count === 0) return { name };
 			return { name, toolCount: agg.count, sizeTokens: charsToTokens(agg.chars) };
 		});
 
 	const serverNames = new Set<string>([...input.mcpNames, ...byServer.keys()]);
 	const mcp: ResourceExtraRow[] = [...serverNames].sort((a, b) => a.localeCompare(b)).map((name) => {
+		if (!input.toolsKnown) return { name };
 		const agg = byServer.get(name);
 		return {
 			name,
@@ -183,10 +186,10 @@ export function buildResourcesPanelModel(input: ResourcePanelInput): ResourcePan
 		};
 	});
 
-	const byName2 = (rows: ResourceSkillRow[]) => rows.sort((a, b) => a.name.localeCompare(b.name));
-	byName2(loaded);
-	byName2(enabled);
-	byName2(disabled);
+	const sortRows = (rows: ResourceSkillRow[]) => rows.sort((a, b) => a.name.localeCompare(b.name));
+	sortRows(loaded);
+	sortRows(enabled);
+	sortRows(disabled);
 
 	return {
 		counts: {
@@ -259,8 +262,10 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 	const mcpItems =
 		model.mcp.length === 0
 			? ["--"]
-			: model.mcp.map(
-					(row) => `${row.name} · ${row.toolCount ?? 0} 工具 · ${formatTokens(row.sizeTokens ?? 0)}`,
+			: model.mcp.map((row) =>
+					row.toolCount === undefined
+						? row.name
+						: `${row.name} · ${row.toolCount} 工具 · ${formatTokens(row.sizeTokens ?? 0)}`,
 				);
 	const mcpPad = " ".repeat(Math.max(0, 7 - `MCP ${model.mcp.length}`.length));
 	lines.push(...wrapItems(mcpItems, `MCP ${model.mcp.length}${mcpPad}`, " ".repeat(11), width));

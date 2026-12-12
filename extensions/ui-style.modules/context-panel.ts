@@ -209,6 +209,8 @@ export function collectContextCategories(input: {
 	const otherItems: { label: string; chars: number }[] = [];
 	for (const item of extensionSectionItems) otherItems.push({ label: `扩展 · ${item.label}`, chars: item.chars });
 	if (partChars(parts, "other") > 0) otherItems.push({ label: "压缩/分支摘要", chars: partChars(parts, "other") });
+	const otherCovered = otherItems.reduce((acc, item) => acc + item.chars, 0);
+	if (otherCovered < otherChars) otherItems.push({ label: "其它", chars: otherChars - otherCovered });
 	add("other", "其他", otherChars, otherItems);
 
 	return categories;

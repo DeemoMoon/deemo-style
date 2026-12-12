@@ -6,6 +6,7 @@
  * 可滚动，打开时取一次快照，不做常驻刷新。
  */
 
+import { visibleWidth } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { collectSessionResources, collectSkillEntries } from "./resource-cache.ts";
 import { openOverlay } from "./overlay.ts";
@@ -84,7 +85,7 @@ export async function showResourcesPanel(pi: ExtensionAPI, ctx: ExtensionContext
 
 	// 先按最大内宽排版，再按实际最长行收窄到内容宽度（不低于下限）。
 	const wideLines = renderResourcesPanelLines(model, MAX_INNER, theme);
-	const widest = wideLines.reduce((max, line) => Math.max(max, line.length), 0);
+	const widest = wideLines.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
 	const inner = Math.min(MAX_INNER, Math.max(MIN_INNER, widest));
 	const lines = inner === MAX_INNER ? wideLines : renderResourcesPanelLines(model, inner, theme);
 

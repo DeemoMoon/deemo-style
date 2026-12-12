@@ -88,7 +88,7 @@ export class OverlayPanelView implements Component {
 
 	/** 组件希望占的宽度（含边框）：由内容最长行决定，供 overlayOptions 居中。 */
 	preferredWidth(): number {
-		return overlayWidthFor(this.spec);
+		return overlayWidthFor({ ...this.spec, lines: this.lines });
 	}
 
 	private terminalRows(): number {

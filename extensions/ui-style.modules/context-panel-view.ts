@@ -76,6 +76,8 @@ const CATEGORY_COLORS: Record<ContextCategoryKey, readonly [number, number, numb
 
 const GRID_CELLS = 100;
 const TOP_ITEMS = 8;
+/** 压缩预留的暗色（与 7 类分类色区分；只此一处）。 */
+const RESERVE_RGB = [110, 110, 110] as const;
 
 /** 最大余数法：把 `total` 个格子按权重分给各项，返回每项格数（和恰为 total）。 */
 export function largestRemainder(weights: readonly number[], total: number): number[] {
@@ -99,7 +101,7 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 	const windowTokens = Math.max(0, input.windowTokens);
 	const categories = input.categories.filter((category) => category.chars > 0);
 	const totalChars = categories.reduce((acc, category) => acc + category.chars, 0);
-	const estimated = input.usedTokens === null || input.usedTokens <= 0;
+	const estimated = input.usedTokens === null;
 	const baseTokens = estimated ? Math.ceil(totalChars / 4) : (input.usedTokens as number);
 
 	const models: ContextCategoryModel[] = categories.map((category) => {
@@ -141,8 +143,9 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 		const items = [...category.items]
 			.filter((item) => item.chars > 0)
 			.sort((a, b) => b.chars - a.chars);
-		const head = items.slice(0, TOP_ITEMS);
-		const rest = items.slice(TOP_ITEMS);
+		const limit = model.key === "skills" || model.key === "tools" ? TOP_ITEMS : Number.POSITIVE_INFINITY;
+		const head = items.slice(0, limit);
+		const rest = items.slice(limit);
 		const converted = head.map((item) => {
 			const tokens = model.chars > 0 ? Math.round((model.tokens * item.chars) / model.chars) : 0;
 			return {
@@ -156,7 +159,7 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 			const restChars = rest.reduce((acc, item) => acc + item.chars, 0);
 			const tokens = model.chars > 0 ? Math.round((model.tokens * restChars) / model.chars) : 0;
 			converted.push({
-				label: `其余 ${rest.length} 个`,
+				label: `其余 ${rest.length} 个合计`,
 				chars: restChars,
 				tokens,
 				percent: windowTokens > 0 ? (tokens / windowTokens) * 100 : 0,
@@ -192,7 +195,7 @@ function padRight(text: string, width: number): string {
 
 function gridLines(model: ContextPanelModel, theme: Theme): string[] {
 	const cell = (index: number): string => {
-		if (index === -1) return fg24([110, 110, 110], "⛀");
+		if (index === -1) return fg24(RESERVE_RGB, "⛀");
 		if (index === -2) return theme.fg("dim", "⛶");
 		const key = model.categories[index]?.key;
 		if (!key) return theme.fg("dim", "⛶");
@@ -212,9 +215,12 @@ function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
 		const swatch = fg24(CATEGORY_COLORS[category.key], "⛁");
 		return `${swatch} ${padRight(category.label, 12)}${formatTokens(category.tokens).padStart(7)}${pct(category.percent).padStart(7)}`;
 	});
-	const reserveSwatch = fg24([110, 110, 110], "⛀");
+	const reserveSwatch = fg24(RESERVE_RGB, "⛀");
+	const reserveText = model.reserveTokens === null ? "--" : formatTokens(model.reserveTokens);
+	const reservePctText = model.reserveTokens === null ? "--" : pct(model.reservePercent);
+	const reserveLabel = model.compactionEnabled === false ? "压缩预留（关）" : "压缩预留";
 	lines.push(
-		`${reserveSwatch} ${padRight("压缩预留", 12)}${formatTokens(model.reserveTokens ?? 0).padStart(7)}${pct(model.reservePercent).padStart(7)}`,
+		`${reserveSwatch} ${padRight(reserveLabel, 12)}${reserveText.padStart(7)}${reservePctText.padStart(7)}`,
 	);
 	lines.push(`${theme.fg("dim", "⛶")} ${padRight("剩余", 12)}${formatTokens(model.freeTokens).padStart(7)}${pct(model.freePercent).padStart(7)}`);
 	return lines;
@@ -222,7 +228,7 @@ function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
 
 function detailLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
 	const lines: string[] = ["明细（类合计降序，类内按大小降序）"];
-	const columnWidth = Math.max(12, Math.floor((width - 2) / 2));
+	const columnWidth = Math.max(12, Math.floor((width - 4) / 2));
 	for (const category of model.categories) {
 		lines.push(`${category.label} ${formatTokens(category.tokens)} · ${pct(category.percent)}`);
 		const cells = category.items.map((item) => {
