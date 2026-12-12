@@ -32,11 +32,13 @@ import {
 } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 import {
-	compactionLabel,
 	cosWave,
-	getActiveCompactionReason,
 	subscribeAnimationTick,
 } from "./text.ts";
+import {
+	compactionLabel,
+	getActiveCompactionReason,
+} from "./compaction-state.ts";
 import {
 	patchPrototypeSlots,
 	prototypeOriginal,

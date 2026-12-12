@@ -3818,7 +3818,7 @@ test("压缩块标题带时钟耗时（紫 + 扫光），输入框指示只有�
 });
 
 test("压缩文案按原因区分：手动 / 自动（阈值）/ 溢出恢复", async () => {
-	const { compactionLabel, setActiveCompactionReason } = await import("../extensions/ui-style.modules/text.ts");
+	const { compactionLabel, setActiveCompactionReason } = await import("../extensions/ui-style.modules/compaction-state.ts");
 	const { CompactionIndicatorView } = await import("../extensions/ui-style.modules/summary-blocks.ts");
 	const { compactionTitle } = await import("../extensions/ui-style.modules/summary-blocks.ts");
 	const { patchSummaryStatusIndicators, unpatchSummaryStatusIndicators } = await import("../extensions/ui-style.modules/editor.ts");

@@ -124,31 +124,6 @@ export function resetContextUsageCache(): void {
 // 现在我们的三个消费方共用同一个 interval，pi 的 TUI 又会在 16ms 窗口内合并
 // 重复请求，所以任务期间的帧率从“几个 timer 之和”降到“取最小间隔”（见 ANIMATION_TICK_MS）。
 
-/**
- * 压缩的触发原因（pi 的 `session_before_compact` / `session_compact` 都带 `reason`）。
- *
- * 三条路径共用同一套渲染，但文案要区分：手动 / 阈值自动 / 溢出恢复。
- * 这个状态由 `summary-blocks.ts` 在事件里写、`editor.ts` 的指示器补丁读
- * （Loader 补丁拿不到结构化 reason，只能读共享状态）。
- */
-export type CompactionReason = "manual" | "threshold" | "overflow";
-
-let activeCompactionReason: CompactionReason | undefined;
-
-export function setActiveCompactionReason(reason: CompactionReason | undefined): void {
-	activeCompactionReason = reason;
-}
-
-export function getActiveCompactionReason(): CompactionReason | undefined {
-	return activeCompactionReason;
-}
-
-/** 压缩文案（进行中 / 完成）按原因区分；未提供原因按手动处理。 */
-export function compactionLabel(reason: CompactionReason | undefined, phase: "running" | "done"): string {
-	if (reason === "overflow") return phase === "running" ? "溢出恢复中" : "溢出恢复完成";
-	if (reason === "threshold") return phase === "running" ? "自动压缩中" : "自动压缩完成";
-	return phase === "running" ? "压缩上下文中" : "压缩完成";
-}
 
 /**
  * 节拍间隔（毫秒）：取各消费方需要的最小值。

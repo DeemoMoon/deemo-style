@@ -6,9 +6,9 @@
 
 ## 结构
 
-共享层是 7 个**平级模块**：`ansi.ts`（控制序列）、`theme.ts`（视觉原料 + 开关）、
+共享层是 8 个**平级模块**：`ansi.ts`（控制序列）、`theme.ts`（视觉原料 + 开关）、
 `text.ts`（格式化 / 预览 / 节拍）、`content-version.ts`（缓存键）、`tail.ts`（按宽度缓存与尾窗）、
-`path-text.ts`（路径显示）、`prototype-patch.ts`（补丁槽位接缝）。**本目录没有 barrel**（原 `core.ts` 已删）：消费者直接
+`path-text.ts`（路径显示）、`prototype-patch.ts`（补丁槽位接缝）、`compaction-state.ts`（压缩原因与文案）。**本目录没有 barrel**（原 `core.ts` 已删）：消费者直接
 import 需要的那一个，import 语句本身就是「我要哪一层」的说明书，`export *` 的同名静默遮蔽
 也就不存在了。
 
@@ -21,6 +21,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `tail.ts` | `CachedView`（按宽度缓存 + 统一截宽）、`WidthKeyCache`（宽度+签名→行 的通用缓存）、`LiveTailView`（运行中的 tail -f 窗口）、`IndentedPreviewView` |
 | `path-text.ts` | 路径显示（`shortenPathLine` 等）：目录太长时从左侧砍、保住末尾项目名；原本就单独成模块 |
 | `prototype-patch.ts` | **补丁槽位接缝**：`patchPrototypeSlots`/`unpatchPrototypeSlots`/`prototypeOriginal`（原型方法或共享对象上的字段，如 `theme.selectList.selectedText`）与 `patchMapSlots`/`unpatchMapSlots`（Map 条目，如主题 `fgAnsi`/`bgAnsi` 的 token）。幂等、只恢复仍归我们所有的、任何路径都清账；原值对 Map 记在模块级 WeakMap（不污染 token 表）。时序仍由 `lifecycle.ts` 管 |
+| `compaction-state.ts` | **压缩原因**（`manual` / `threshold` / `overflow`）这个会话级可变状态 + 按原因区分的文案：压缩摘要块在事件里写、输入框 Loader 指示器补丁读（Loader 拿不到结构化 reason）。以前住在 `text.ts` 的「统一动画节拍」一节下面，与节拍无关 |
 | `panels.ts` | 工具面板（bash / codemode / read / write / edit / grep / find / ls / powershell）；收起态统一 3 行尾窗，展开态 ls 用圆角框 |
 | `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 过程摘要），可单测（结论取头 `conclusionHead` 已移回 `text.ts`） |
 | `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 标题 + `⎿` 固定 5 行窗口（折叠）/ 全文（展开）；另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」） |

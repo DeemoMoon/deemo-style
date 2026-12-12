@@ -2,6 +2,14 @@
 
 ## [未发布]
 
+### 架构深化 06：压缩原因离开文本模块
+
+- `CompactionReason`（`manual` / `threshold` / `overflow`）这个会话级可变状态与它的文案整块搬到新的 `compaction-state.ts`：压缩摘要块在事件里写、输入框 Loader 指示器读，两边直连同一处。
+- 动机：它以前住在 `text.ts` 的「统一动画节拍」一节**下面**，与节拍器毫无关系——节标题与内容已经对不上，而这正是“桶装工具”的物证。
+- `text.ts` 的节拍一节现在只剩节拍本身（`ANIMATION_TICK_MS` + 订阅/退订）。
+- 行为零变化：模块数 32 → 33，204 用例全绿，static-check 与 `tsc`（默认 / `--strict`）通过。
+- 工单：`.scratch/architecture-deepening/issues/06`（已勾完，解锁 07）。
+
 ### 架构深化 02：ANSI / 控制字符层独立成块
 
 - `text.ts` 里的 ANSI 一族（`stripAnsi` / `cleanText` / `hasVisibleText` / `stripBom` + `OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `LEADING_*` / `CONTROL_CHARS`）整块移入新的 `ansi.ts`（共享层第 7 个平级模块，纯字符串、零依赖）。

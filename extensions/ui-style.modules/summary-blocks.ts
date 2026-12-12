@@ -49,7 +49,6 @@ import type {
 	ThemeLike,
 } from "./theme.ts";
 import {
-	compactionLabel,
 	connectorLines,
 	formatPanelDuration,
 	liveTitle,
@@ -59,12 +58,13 @@ import {
 	formatTokens,
 	normalizeNewlines,
 	blockTitle,
+} from "./text.ts";
+import {
+	compactionLabel,
 	setActiveCompactionReason,
-} from "./text.ts";
-import type {
-	BlockClock,
-	CompactionReason,
-} from "./text.ts";
+} from "./compaction-state.ts";
+import type { BlockClock } from "./text.ts";
+import type { CompactionReason } from "./compaction-state.ts";
 import { textVersion } from "./content-version.ts";
 import { CachedView } from "./tail.ts";
 import {
