@@ -1,10 +1,29 @@
 #!/usr/bin/env bash
-# 提交前跑单测（静态检查 + 195 个用例，约 3 秒）。
+# 提交前跑单测（静态检查 + tsc + 全部用例，约 3 秒）。
+#
+# 默认只在失败时打印完整输出：通过时只留一行摘要，别让 200 行用例淹没提交信息。
+# 想看全部输出：PRECOMMIT_VERBOSE=1 git commit ...
+#
+# 依赖在 pi 包之外（pnpm 提升布局）时设 PI_DEPS_DIR / PI_PACKAGE_DIR，见 tests/run.sh。
 #
 # 启用：git config core.hooksPath scripts/hooks
 # 临时跳过：git commit --no-verify
 set -euo pipefail
 
 repo="$(git rev-parse --show-toplevel)"
-echo "[pre-commit] 跑测试…"
-bash "$repo/tests/run.sh"
+
+if out="$(bash "$repo/tests/run.sh" 2>&1)"; then
+	if [ "${PRECOMMIT_VERBOSE:-0}" = "1" ]; then
+		printf '%s\n' "$out"
+	else
+		# 摘要：用例数 + 类型检查结论（两行都在 run.sh 的输出里）。
+		cases="$(printf '%s\n' "$out" | grep -c '^✔' || true)"
+		tsc_line="$(printf '%s\n' "$out" | grep -E '^tsc' | head -1 || true)"
+		echo "[pre-commit] 通过：${cases} 个用例${tsc_line:+，$tsc_line}"
+	fi
+	exit 0
+fi
+
+echo "[pre-commit] 失败：完整输出如下" >&2
+printf '%s\n' "$out" >&2
+exit 1
