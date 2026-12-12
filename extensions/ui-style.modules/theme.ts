@@ -190,7 +190,7 @@ export const PANEL_PREVIEW_LINES = 2;
 /** `!` 命令框折叠预览行数（与 pi 原行为一致）。 */
 export const EXEC_PREVIEW_LINES = 20;
 /** 技能横幅折叠预览行数。 */
-export const SKILL_PREVIEW_LINES = 4;
+export const SKILL_PREVIEW_LINES = 3;
 /**
  * 折叠预览的 ⎿ 连接符（工具面板 / 思考块 / 技能横幅共用；ls 框无连接符）：
  * 块缩进之后空 2 列接 ⎿，⎿ 之后再空 2 列接正文，因此正文可用宽度 =

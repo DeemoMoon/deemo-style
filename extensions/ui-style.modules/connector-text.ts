@@ -15,7 +15,7 @@ import {
 	PREVIEW_CONNECTOR_WIDTH,
 } from "./theme.ts";
 import type { ThemeLike } from "./theme.ts";
-import { collapsePreviewLines, moreLinesNoun } from "./text-preview.ts";
+import { collapsePreviewLines } from "./text-preview.ts";
 import { resolveKeyHint } from "./pi-shapes.ts";
 import type { KeyHintFn } from "./pi-shapes.ts";
 
@@ -153,9 +153,9 @@ export function formatIndentedPreview(
 	const visibleLines = withPrefix(lines);
 	if (remaining > 0) {
 		const hint =
-			`${theme.fg("muted", `... (${remaining} more ${moreLinesNoun(remaining)}, `)}` +
-			`${resolveKeyHint(options.keyHint)("app.tools.expand", "to expand")}` +
-			`${theme.fg("muted", ")")}`;
+			`${theme.fg("muted", `... 还有 ${remaining} 行（`)}` +
+			`${resolveKeyHint(options.keyHint)("app.tools.expand", "展开")}` +
+			`${theme.fg("muted", "）")}`;
 		for (const segment of wrapTextWithAnsi(hint, contentWidth)) {
 			visibleLines.push(`${nextPrefix}${segment}`);
 		}

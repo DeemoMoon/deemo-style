@@ -12,7 +12,6 @@ import { type Component, visibleWidth, wrapTextWithAnsi } from "@earendil-works/
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
 	ACCENT_GREEN,
-	BAD_RED,
 	ICON_CLOCK,
 	RESET_FG,
 	sgr,
@@ -254,7 +253,7 @@ export class LsBoxView extends CachedView {
 
 	protected override renderLines(outerWidth: number): string[] {
 		const width = outerWidth - UI_INDENT_WIDTH;
-		const borderColor = this.isError ? sgr(BAD_RED) : sgr(ACCENT_GREEN);
+		const borderColor = sgr(ACCENT_GREEN);
 		if (width < 4) {
 			// 窄到放不下边框：退化成一行纯文本。
 			// 注意不能直接按字符切 output——里面可能带换行，切出来会在行中嵌换行符，

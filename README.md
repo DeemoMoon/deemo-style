@@ -228,7 +228,7 @@ extensions/ui-style.modules/
   panel-views.ts    工具面板的视图层（标题/组合视图/ls 圆角框/web 参数行与结果窗口）
   panel-kit.ts      面板工具集（计时、状态结算、标题/正文装配、结果区前置）
   panels.ts         本地工具面板（read/write/edit/grep/find/ls/bash/codemode/powershell）+ 注册
-  web-tool-panel.ts web_search / web_fetch 的面板（标题 + 参数行 + 4 行窗口）
+  web-tool-panel.ts web_search / web_fetch 的面板（标题 + 参数行 + 3 行窗口）
   edit-preview.ts   edit 工具的执行中 diff 预览（与 pi edit 语义对齐）
   render-stats.ts   助手消息的渲染行数统计（reading.ts 跳回开头时读）
   thinking-preview.ts 思考块：计时 / 折叠预览 / 标题

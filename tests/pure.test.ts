@@ -237,11 +237,11 @@ test("moreLinesNoun 单复数", () => {
 });
 
 test("formatIndentedPreview：优先使用调用方传入的 keyHint", () => {
-	const out = formatIndentedPreview(["a", "b", "c", "d", "e"], false, false, plainTheme, 40, {
+	const out = formatIndentedPreview(["a", "b", "c", "d", "e"], false, false, plainTheme, 80, {
 		keyHint: (binding, description) => `[${binding}:${description}]`,
 	});
 	const text = out.join("\n");
-	assert.ok(text.includes("[app.tools.expand:to expand]"), text);
+	assert.ok(text.includes("[app.tools.expand:展开]"), text);
 });
 test("formatIndentedPreview：空/错误/展开/折叠四种形态", () => {
 	const empty = formatIndentedPreview([""], false, false, plainTheme, 40);
@@ -256,7 +256,7 @@ test("formatIndentedPreview：空/错误/展开/折叠四种形态", () => {
 	const folded = formatIndentedPreview(["a", "b", "c"], false, false, plainTheme, 60);
 	assert.equal(folded[0], "  ⎿  a");
 	assert.equal(folded[1], "     b");
-	assert.match(folded[2] ?? "", /\.\.\. \(1 more line, .*to expand.*\)/);
+	assert.match(folded[2] ?? "", /\.\.\. 还有 1 行（.*展开.*）/);
 });
 
 test("BlockClock：开始幂等、结束定格", () => {

@@ -74,7 +74,7 @@ export class ArgLineView extends CachedView {
 }
 
 /**
- * web 工具结果的 4 行窗口。
+ * web 工具结果的 3 行窗口。
  *
  * 与其它工具面板的尾窗（`LiveTailView`）差别：搜索结果是**按相关性排序的清单**、
  * 抓取的网页正文则是"从头读起"，**头部**才是要看的（尾窗只会露出末尾的碎片）。所以：
@@ -113,7 +113,7 @@ export class SearchWindowView extends CachedView {
 		//   - 完成态从头往后取（相关性最高的在前）；
 		//   - 运行中**从尾往前**累积（每帧全量 wrap 几千行再截尾，是白烧 CPU）。
 		// 空行不占窗口：抓取的正文开头常是「# 标题 / 空行 / 来源：… / 空行 / ## 小节」，
-		// 4 行窗口里塞两个空行就等于只剩 2 行内容。窗口是"预览"，不是原文排版。
+		// 3 行窗口里塞空行就等于白占。窗口是"预览"，不是原文排版。
 		const rows: string[] = [];
 		for (let index = 0; index < this.sourceLines.length; index++) {
 			const line = this.sourceLines[this.tail ? this.sourceLines.length - 1 - index : index]!;

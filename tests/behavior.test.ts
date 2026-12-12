@@ -4653,7 +4653,7 @@ test("web_search 面板：图标+标题+时钟、第二行 query、完成后 3 �
 	});
 	const callLines = panel.renderCall(running.args, theme, running).render(80).map(strip);
 	assert.equal(callLines.length, 2, `应是两行（标题 + query），实际 ${callLines.length} 行\n${callLines.join("\n")}`);
-	assert.match(callLines[0], /搜索中/, `运行中标题应是「搜索中」：${callLines[0]}`);
+	assert.match(callLines[0], /Search/, `运行中标题应是「搜索中」：${callLines[0]}`);
 	assert.match(callLines[0], /1\.2s|1\.3s/, `标题应含耗时：${callLines[0]}`);
 	assert.ok(!callLines[0].includes("执行中"), "有 query 后不该再有“执行中”占位");
 	assert.match(callLines[1], /⎿\s+DeepSeek V4 site:github\.com/, "第二行应是 ⎿ + 查询词");
@@ -4756,14 +4756,14 @@ test("标题随状态变：搜索中/搜索结果、抓取中/抓取结果（回
 		panelContext({ args, state: { startedAt: Date.now() - startedAgo }, isPartial: true });
 	const finished = (args) => panelContext({ args, state: { startedAt: 1000, endedAt: 2200 } });
 
-	assert.match(label("web_search", running({ query: "q" }, 1200)), /搜索中/);
-	assert.match(label("web_search", finished({ query: "q" })), /搜索结果/);
-	assert.match(label("web_fetch", running({ url: "https://x.com" }, 800)), /抓取中/);
-	assert.match(label("web_fetch", finished({ url: "https://x.com" })), /抓取结果/);
+	assert.match(label("web_search", running({ query: "q" }, 1200)), /Search/);
+	assert.match(label("web_search", finished({ query: "q" })), /Search/);
+	assert.match(label("web_fetch", running({ url: "https://x.com" }, 800)), /Fetch/);
+	assert.match(label("web_fetch", finished({ url: "https://x.com" })), /Fetch/);
 
 	// 历史回放：startedAt 缺失（既没开始也没结束）→ 按"已完成"显示，不会闪一下“XX中”
 	const replay = panelContext({ args: { query: "q" }, state: {}, isPartial: false });
-	assert.match(label("web_search", replay), /搜索结果/);
+	assert.match(label("web_search", replay), /Search/);
 
 	// 其它面板的标题不受影响（没有 labelWhen 就走固定名）
 	assert.match(label("bash", running({ command: "ls" }, 500)), /Bash/);
@@ -4782,7 +4782,7 @@ test("web_fetch 面板：第二行是 URL，窗口 3 行取头部，空内容/�
 	});
 	const callLines = panel.renderCall(running.args, theme, running).render(80).map(strip);
 	assert.equal(callLines.length, 2, `应是两行，实际 ${callLines.length}`);
-	assert.match(callLines[0] ?? "", /抓取中 · .*2\.6s/);
+	assert.match(callLines[0] ?? "", /Fetch · .*2\.6s/);
 	assert.match(callLines[1] ?? "", /⎿\s+https:\/\/api-docs\.deepseek\.com/);
 
 	// ② 完成：3 行窗口取头部（正文从头读起）

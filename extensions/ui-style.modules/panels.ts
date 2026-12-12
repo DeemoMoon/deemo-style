@@ -130,15 +130,13 @@ const PANEL_SPECS: Record<string, PanelHeaderSpec> = {
 	// 标题随状态变（"搜索中" → "搜索结果"），因为这两个工具的过程名和结果名本来就不一样。
 	web_search: {
 		icon: ICON_WEB,
-		label: "搜索",
-		labelWhen: { running: "搜索中", done: "搜索结果" },
+		label: "Search",
 		accent: ACCENT_CYAN,
 		showClock: true,
 	},
 	web_fetch: {
 		icon: ICON_WEB,
-		label: "抓取",
-		labelWhen: { running: "抓取中", done: "抓取结果" },
+		label: "Fetch",
 		accent: ACCENT_CYAN,
 		showClock: true,
 	},

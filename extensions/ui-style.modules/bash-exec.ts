@@ -381,10 +381,10 @@ class ExecBoxView {
 			// 展开态已经按 1000 行 / 50KB 封顶，再按 Ctrl+O 只会收起，不会出现更多；
 			// 这里明确说是输出上限，而不是继续骗用户“to expand”。
 			if (this.inst.expanded) {
-				statusParts.push(`${MUTED}... ${hiddenCount} lines hidden (output limit)${RESET_FG}`);
+				statusParts.push(`${MUTED}... ${hiddenCount} 行未显示（输出上限）${RESET_FG}`);
 			} else {
 				const hint = keyHint("app.tools.expand", "to expand");
-				statusParts.push(`${MUTED}... ${hiddenCount} more lines (${hint})${RESET_FG}`);
+				statusParts.push(`${MUTED}... ${hiddenCount} 行未显示（${hint}）${RESET_FG}`);
 			}
 		}
 		if (this.inst.status === "cancelled") {
