@@ -2,6 +2,12 @@
 
 ## [未发布]
 
+### 架构深化 05：切模型的待收敛值——判定保持字段
+
+- 结论：`modelOverride` **留在组件私有字段**。它是渲染状态（面板关闭即销毁、跨会话无意义），而跨面板的规则已经全部在纯函数 `reconcileModel` 里；包成状态对象只会多一层没有行为的转发。
+- 判断写在 `reconcileModel` 的文档注释里（附「为什么不写 ADR」），组件的字段注释加了指路；`refresh()` 本来就已经只剩两行。
+- 这是工单 05 允许的第二条交付路径（「判定保持现状 + 记录理由」）。行为零变化：206 用例全绿，static-check 与 `tsc`（默认 / `--strict`）通过。
+
 ### 架构深化 01：收窄共享层导出面（C2 遗留）
 
 - 16 个「没有任何 import 方」的导出逐个定性：15 个降级为模块私有（`OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `CONTROL_CHARS` / `ASCII_ONLY` / `outputCache` / `getTextComponent` / `BlockTitleSpec` / `PreviewSource` / `ConnectorLineOptions` / `MESSAGE_ICON_WIDTH` / `BLOCK_INDENT_WIDTH` / `SKY_BLUE_RGB` / `PREVIEW_CONNECTOR_LEAD` / `LiveTailSource` / `LiveTailOptions`），1 个真死（`THINKING_YELLOW`）删掉。

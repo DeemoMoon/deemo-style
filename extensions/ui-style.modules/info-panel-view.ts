@@ -188,6 +188,13 @@ export interface ModelReconcile {
  *
  * 三条规则以前分别散在 `refresh()` 的 if/else 里，而测试桩的 `ctx.model` 从不滞后，
  * 那个分支在测试里根本不可达；提成纯函数后才能直接钉住三种情况。
+ *
+ * **为什么"待收敛值"本身仍留在组件私有字段**（`info-panel.ts` 的 `modelOverride`）：
+ * 它是**渲染状态**——面板一关就没了，跨面板/跨会话没有意义，也不属于任何域概念。
+ * 把它包成一个小状态对象只会多一层没有任何行为的转发（Middle Man），而规则已经在
+ * 本函数里；`refresh()` 现在只剩「跑一遍纯函数、把结果写回去」两行。
+ * 这个判断记在工单 05 的 Comments 里，**没有**写成 ADR：它不满足「难以回退 /
+ * 不写下来会让人困惑」的门槛，以后有人想包成对象时改回去也很便宜。
  */
 export function reconcileModel(
 	view: SessionInfoView,

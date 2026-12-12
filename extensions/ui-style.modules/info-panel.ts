@@ -115,7 +115,7 @@ class SessionInfoPanel implements Component {
 	/** 箭头列（下拉打开时用来算 x 偏移） */
 	private hits: { field?: EditableField; arrowsCol?: number; valueCol?: number }[] = [];
 	/**
-	 * 刚切换成功的模型。
+	 * 刚切换成功的模型（**渲染状态**，规则在 `reconcileModel` 里；见工单 05 的结论）。
 	 * `ctx.model` 是实时值，但在 setModel 落地的同一 tick 里可能还是旧值；
 	 * 记一份本地权威值，等 ctx 追上后自动失效，避免"按 → 一直停在同一个模型"。
 	 */
