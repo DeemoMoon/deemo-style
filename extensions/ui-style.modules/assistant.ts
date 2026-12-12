@@ -281,6 +281,52 @@ function isAssistantCacheValid(
  * 一次“思考片段”的计时。unknown 表示进程内没有观测到它的流式过程
  * （历史重放），此时没有可信耗时，只显示“思考”不显示时间。
  */
+/** 鼠标换算所需的布局信息（就是渲染缓存里那三样）。 */
+export interface MouseLayoutLike {
+	rawLineOf: readonly number[];
+	lineShift: readonly number[];
+	rawHeight: number;
+}
+
+/** 换算后的坐标（可直接展开进行原生事件）。 */
+export interface RawMouseTarget {
+	x: number;
+	y: number;
+	width: number;
+	height?: number;
+}
+
+/**
+ * 把**显示坐标**换算回「未打补丁时」的坐标。
+ *
+ * 补丁把正文右移了 GUTTER、思考块右移了 UI_INDENT、还删掉了围栏边框行；鼠标事件的
+ * 坐标若不反向换算，点击展开/链接就会整体偏移。三种情况：
+ *
+ *   - 宽度不足以做缩进（窄屏走原生渲染）→ `undefined`，调用方原样转发；
+ *   - 没有可用布局（上一帧没渲染过 / 版本不符）→ 按正文位移近似；
+ *   - 有布局 → 用 `rawLineOf[y]` 找回原始行、用 `lineShift[y]` 换算水平位移。
+ *
+ * 坐标可能小于缩进宽度（点在图标左侧），一律钳到 0，否则会把负坐标传给子组件。
+ */
+export function mapMouseToRaw(
+	event: { x: number; y: number; width: number },
+	layout: MouseLayoutLike | undefined,
+): RawMouseTarget | undefined {
+	if (!Number.isFinite(event.width) || event.width <= GUTTER + 2) return undefined;
+	const innerWidth = event.width - GUTTER;
+	if (innerWidth <= 0) return undefined;
+	const approxX = Math.max(0, event.x - GUTTER);
+	if (layout === undefined) return { x: approxX, y: event.y, width: innerWidth };
+	const rawY = layout.rawLineOf[event.y];
+	if (rawY === undefined) return { x: approxX, y: event.y, width: innerWidth };
+	return {
+		x: Math.max(0, event.x - (layout.lineShift[event.y] ?? GUTTER)),
+		y: rawY,
+		width: innerWidth,
+		height: layout.rawHeight,
+	};
+}
+
 interface ThinkingTiming extends BlockClock {
 	unknown?: boolean;
 	/**
@@ -929,42 +975,19 @@ export function patchAssistantMessageStyle(): void {
 	if (originalHandleMouse) {
 		patchedHandleMouse = function (this: RuntimePrototype, event: MouseEventLike): unknown {
 			try {
-				// 窄屏下 render 走原生渲染（不加缩进），鼠标坐标也不该再减 GUTTER。
-				if (!Number.isFinite(event.width) || event.width <= GUTTER + 2) {
-					return originalHandleMouse.call(this, event);
-				}
-				// 子组件布局宽度是 contentWidth，按它换算才能命中 Container 的 childLines 缓存。
-				const innerWidth = event.width - GUTTER;
-				if (innerWidth <= 0) return originalHandleMouse.call(this, event);
-
 				// 布局信息必须与显示宽度、内容版本、结构版本全部对上才能用来换算。
 				const cache = this.__piAssistantStyleCache;
-				// 事件坐标可能小于缩进宽度（点在图标左侧）：钳到 0，否则会把负坐标传给子组件。
-				const approxX = Math.max(0, event.x - GUTTER);
-				if (!isAssistantCacheValid(cache, event.width, this.__piAssistantStyleVersion ?? 0)) {
-					// 没有可用的布局信息：按正文的位移近似（最常见的情况）。
-					return originalHandleMouse.call(this, {
-						...event,
-						x: approxX,
-						width: innerWidth,
-					});
-				}
-
-				const rawY = cache.rawLineOf[event.y];
-				if (rawY === undefined) {
-					return originalHandleMouse.call(this, {
-						...event,
-						x: approxX,
-						width: innerWidth,
-					});
-				}
-				return originalHandleMouse.call(this, {
-					...event,
-					x: Math.max(0, event.x - (cache.lineShift[event.y] ?? GUTTER)),
-					y: rawY,
-					width: innerWidth,
-					height: cache.rawHeight,
-				});
+				const layout = isAssistantCacheValid(
+					cache,
+					event.width,
+					this.__piAssistantStyleVersion ?? 0,
+				)
+					? cache
+					: undefined;
+				const target = mapMouseToRaw(event, layout);
+				// undefined = 窄屏走原生渲染，坐标原样转发。
+				if (target === undefined) return originalHandleMouse.call(this, event);
+				return originalHandleMouse.call(this, { ...event, ...target });
 			} catch {
 				// 鼠标换算依赖 pi 的私有布局；失败就按原坐标交给 pi，不能把异常抛给输入循环。
 				return originalHandleMouse.call(this, event);

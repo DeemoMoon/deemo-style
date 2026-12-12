@@ -1283,6 +1283,36 @@ test("阅读辅助：回复首行在视口内时向下扫，高于视口时向�
 	assert.equal(replyStartScrollDirection(20, 20), -1);
 });
 
+test("mapMouseToRaw：窄屏不换算 / 无布局按正文位移近似 / 有布局按 lineShift 与 rawLineOf", async () => {
+	const { mapMouseToRaw } = await import("../extensions/ui-style.modules/assistant.ts");
+	const { GUTTER } = await import("../extensions/ui-style.modules/theme.ts");
+	const ev = (x: number, y: number, width: number) => ({ x, y, width });
+
+	// 窄屏（<= GUTTER + 2）走原生渲染，坐标不该再减缩进。
+	assert.equal(mapMouseToRaw(ev(10, 2, GUTTER + 2), undefined), undefined, "窄屏必须原样转发");
+	assert.equal(mapMouseToRaw(ev(10, 2, Number.NaN), undefined), undefined, "非法宽度必须原样转发");
+
+	// 没有布局：按正文位移近似，且负坐标钳到 0。
+	assert.deepEqual(mapMouseToRaw(ev(10, 2, 80), undefined), { x: 10 - GUTTER, y: 2, width: 80 - GUTTER });
+	assert.deepEqual(
+		mapMouseToRaw(ev(0, 2, 80), undefined),
+		{ x: 0, y: 2, width: 80 - GUTTER },
+		"点在图标左侧时不能把负坐标传给子组件",
+	);
+
+	// 有布局：y 找回原始行、x 用该行的位移换算，并把原始高度一起带上。
+	const layout = { rawLineOf: [5, 6], lineShift: [2, GUTTER], rawHeight: 9 };
+	assert.deepEqual(mapMouseToRaw(ev(4, 0, 80), layout), { x: 2, y: 5, width: 80 - GUTTER, height: 9 });
+	assert.deepEqual(mapMouseToRaw(ev(4, 1, 80), layout), {
+		x: 4 - GUTTER,
+		y: 6,
+		width: 80 - GUTTER,
+		height: 9,
+	});
+	// 越界行（布局里没有）→ 退近似，且不能带 height。
+	assert.deepEqual(mapMouseToRaw(ev(4, 7, 80), layout), { x: 4 - GUTTER, y: 7, width: 80 - GUTTER });
+});
+
 test("#5 stripBackgroundSgr：47 / 100 / 48;2 与非法 mode", () => {
 	const cases = [
 		// 普通背景色被剥掉，前景保留

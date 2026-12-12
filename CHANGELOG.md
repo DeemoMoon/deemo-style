@@ -2,6 +2,15 @@
 
 ## [未发布]
 
+### 深化：assistant 的鼠标换算提成纯函数
+
+- `assistant.ts` 里把**显示坐标**换算回「未打补丁时」坐标的逻辑，从 `patchedHandleMouse`
+  内联的 ~50 行里抽成 `mapMouseToRaw(event, layout)`。这段以前只能靠构造真实组件的行为
+  测试间接撞到，而它正是「点击展开/链接整体偏几列」这类 bug 的所在。
+- 三条规则显式化：窄屏（宽度 ≤ 内边距 + 2）不换算、无布局时按正文位移近似、有布局时用
+  `rawLineOf[y]` 找回原始行并按 `lineShift[y]` 换算水平位移；坐标一律钳到 0。
+- 新增 1 条纯用例（6 种输入），覆盖上面三条 + 越界行 + 非法宽度。208 用例全绿。
+
 ### 工程：pi 1.10.0 适配核对
 
 - **结论：1.10.0 下不用改代码就能跑**。用 pi 1.10.0 + pi-tui 1.10.0 跑完整套：static-check、`tsc`（默认 / `--strict`）、207 用例全绿。API 面 1.6.1 → 1.10.0 只新增 4 个导出（`PendingNamespace` / `SHELL_COMMAND_ENV_VAR` / `SystemPromptModel` / `UsageRecord`），**没有删除任何导出**；1.10 的 breaking change（codemode `reachesTools`）我们没用到；其 `session_compact_failed` 事件我们早已监听。
