@@ -2295,19 +2295,19 @@ test("countSkillStates：已启用含完全加载、总数含未启用，三数�
 		{ name: "c", state: "disabled" },
 		{ name: "d", state: "enabled" },
 	];
-	// loaded=1；enabled = loaded + enabled = 1 + 2 = 3；total 含 disabled = 4。
-	assert.deepEqual(countSkillStates(statuses), { loaded: 1, enabled: 3, total: 4 });
+	// loaded=1；enabledWithLoaded = loaded + enabled = 1 + 2 = 3；total 含 disabled = 4。
+	assert.deepEqual(countSkillStates(statuses), { loaded: 1, enabledWithLoaded: 3, total: 4 });
 
 	// 空清单：三个都是 0（真零要不要隐藏由 formatSkillCounts 决定，不在这层）。
-	assert.deepEqual(countSkillStates([]), { loaded: 0, enabled: 0, total: 0 });
+	assert.deepEqual(countSkillStates([]), { loaded: 0, enabledWithLoaded: 0, total: 0 });
 
-	// 全是 loaded：enabled 与 total 必须跟上（loaded ⊆ enabled ⊆ total）。
+	// 全是 loaded：enabledWithLoaded 与 total 必须跟上（loaded ≤ enabledWithLoaded ≤ total）。
 	assert.deepEqual(
 		countSkillStates([
 			{ name: "x", state: "loaded" },
 			{ name: "y", state: "loaded" },
 		]),
-		{ loaded: 2, enabled: 2, total: 2 },
+		{ loaded: 2, enabledWithLoaded: 2, total: 2 },
 	);
 });
 
@@ -2315,19 +2315,19 @@ test("formatSkillCounts：Skill(已载/启用/总)，只给 loaded 上绿；未�
 	const GREEN = "\x1b[38;2;95;191;127m";
 
 	// 三个数都知道：只有 loaded 那一位带绿，其余不包 SGR。
-	const known = formatSkillCounts({ loaded: 1, enabled: 2, total: 3 });
+	const known = formatSkillCounts({ loaded: 1, enabledWithLoaded: 2, total: 3 });
 	assert.equal(known, `Skill(${GREEN}1\x1b[39m/2/3)`);
 
 	// loaded=0：不上绿（0 不是“有东西进了上下文”）。
-	assert.equal(formatSkillCounts({ loaded: 0, enabled: 3, total: 3 }), "Skill(0/3/3)");
+	assert.equal(formatSkillCounts({ loaded: 0, enabledWithLoaded: 3, total: 3 }), "Skill(0/3/3)");
 
-	// 扫描未回：enabled/total 写成 -；loaded 仍带绿。
+	// 扫描未回：enabledWithLoaded/total 写成 -；loaded 仍带绿。
 	assert.equal(formatSkillCounts({ loaded: 2 }), `Skill(${GREEN}2\x1b[39m/-/-)`);
 	// 未回且 loaded=0：显示 0/-/-（未知 != 零，不能隐藏）。
 	assert.equal(formatSkillCounts({ loaded: 0 }), "Skill(0/-/-)");
 
 	// 真零：整段空串，由调用方决定连分隔符一起不拼。
-	assert.equal(formatSkillCounts({ loaded: 0, enabled: 0, total: 0 }), "");
+	assert.equal(formatSkillCounts({ loaded: 0, enabledWithLoaded: 0, total: 0 }), "");
 });
 
 test("buildSkillStatuses：清单未到 / 三态合并 / 清单外仍加载，三条规则都住在纯函数里", () => {

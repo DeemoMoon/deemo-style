@@ -68,44 +68,46 @@ export function buildSkillStatuses(
 	return statuses;
 }
 
-/** 状态栏一个技能三个计数：已完全加载 / 已启用（含 loaded）/ 扫描总数（含 disabled）。未知槽位缺省。 */
+/**
+ * 状态栏一个技能三个计数：已完全加载 / 已启用（含已载）/ 扫描总数（含未启用）。未知槽位缺省。
+ *
+ * `enabledWithLoaded` 特意不叫 `enabled`：`SkillStatus.state === "enabled"` 是**不含**
+ * loaded 的三态之一，同一个词两种含义最容易读错（见 GLOSSARY「技能计数」条）。
+ */
 export interface SkillCounts {
 	loaded: number;
-	enabled?: number;
+	enabledWithLoaded?: number;
 	total?: number;
 }
 
 /**
- * 从三态清单算出 `Skill(loaded/enabled/total)` 的三个数。
+ * 从三态清单算出 `Skill(已载/启用/总)` 的三个数。
  *
- * enabled 含 loaded、total 含 disabled，所以恒有 `loaded ≤ enabled ≤ total`——
- * 不会再出现「已加载 5 个但只有 3 个启用」这种自相矛盾的显示。
+ * `enabledWithLoaded` 把「非 disabled」都计入（含 loaded）、`total` 就是条数（含 disabled），
+ * 所以恒有 `loaded ≤ enabledWithLoaded ≤ total`——不会再出现「已加载 5 个但只有 3 个启用」这种自相矛盾的显示。
  */
 export function countSkillStates(statuses: readonly SkillStatus[]): SkillCounts {
 	let loaded = 0;
-	let enabled = 0;
+	let enabledWithLoaded = 0;
 	for (const status of statuses) {
-		if (status.state === "loaded") {
-			loaded += 1;
-			enabled += 1;
-		} else if (status.state === "enabled") {
-			enabled += 1;
-		}
+		if (status.state === "loaded") loaded += 1;
+		// enabled 含 loaded：除 disabled 外都算「名称+描述已进系统提示」。
+		if (status.state !== "disabled") enabledWithLoaded += 1;
 	}
-	return { loaded, enabled, total: statuses.length };
+	return { loaded, enabledWithLoaded, total: statuses.length };
 }
 
 /**
  * 把三个计数拼成状态栏的 `Skill(2/12/28)`。
  *
  * - 只有 loaded 那一位取绿（正文真的进了上下文，且多一个就是多花上下文），其余中性；
- * - 未知槽位（enabled/total 缺省）写成 `-`，“未知”与“0 个”不混；
- * - 真零（total === 0）返回空串，调用方连分隔符一起不拼。
+ * - 未知槽位（enabledWithLoaded/total 缺省）写成 `-`，“未知”与“0 个”不混；
+ * - 真零（已载与总数都是 0）返回空串，调用方连分隔符一起不拼。
  */
 export function formatSkillCounts(counts: SkillCounts): string {
-	if (counts.total === 0) return "";
+	if (counts.loaded === 0 && counts.total === 0) return "";
 	const loaded = counts.loaded > 0 ? fg24(ACCENT_GREEN, String(counts.loaded)) : String(counts.loaded);
-	const enabled = counts.enabled === undefined ? "-" : String(counts.enabled);
+	const enabled = counts.enabledWithLoaded === undefined ? "-" : String(counts.enabledWithLoaded);
 	const total = counts.total === undefined ? "-" : String(counts.total);
 	return `Skill(${loaded}/${enabled}/${total})`;
 }

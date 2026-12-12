@@ -8,6 +8,7 @@
 - 改为只报三个计数：`Skill(已载/启用/总)`（已载取绿、未知写 `-`、真零隐藏整段）。目录拿回被「技能最多占一半」挤掉的宽度。
 - `skill-status.ts`：删 `formatSkillStatus()`（名字下线后仅测试在调，按「审计仅测试导出」删掉），新增 `countSkillStates()` / `formatSkillCounts()`；`buildSkillStatuses()` 不动。
 - 逐名清单待信息面板重设计后提供。
+- 窄到连 `Skill(...)` 尾都放不下时（尾宽 ≥ 行宽）整段丢弃，只留会话名/git/目录。
 - 用例 214 → **216**（pure 102 → 103：删 1 条名字着色、加 `countSkillStates` / `formatSkillCounts` 两条；behavior 112 → 113：加 1 条状态栏渲染）。
 
 ### 文档：README 的数字与发版口径修正

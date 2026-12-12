@@ -1035,14 +1035,15 @@ test("状态栏第二行：技能只显示 Skill(已载/启用/总)，不再铺�
 			`---\nname: ${name}\ndescription: demo\n${i % 2 === 1 ? "disable-model-invocation: true\n" : ""}---\n正文\n`,
 		);
 	}
-	const branch = [
-		{
-			message: {
-				role: "user",
-				content: '<skill name="zzz-loaded" location="/x/SKILL.md">正文</skill>',
-			},
+	// 会话分支可变：先空（0 个已载），再塞一个 `<skill>` 块，验证三个数的增量。
+	let branch = [];
+	let leafId = "leaf-empty";
+	const ghostEntry = {
+		message: {
+			role: "user",
+			content: '<skill name="zzz-loaded" location="/x/SKILL.md">正文</skill>',
 		},
-	];
+	};
 
 	const localHandlers = new Map();
 	const pi = {
@@ -1064,7 +1065,7 @@ test("状态栏第二行：技能只显示 Skill(已载/启用/总)，不再铺�
 		getCwd: () => cwd,
 		getSessionId: () => "session-skill-count",
 		getSessionName: () => "技能计数用例",
-		getLeafId: () => "leaf-skill",
+		getLeafId: () => leafId,
 		getBranch: () => branch,
 		getEntries: () => branch,
 		getLeafEntry: () => undefined,
@@ -1096,17 +1097,41 @@ test("状态栏第二行：技能只显示 Skill(已载/启用/总)，不再铺�
 		await new Promise((resolve) => setTimeout(resolve, 400));
 		assert.ok(footer, "footer 没挂上");
 
-		const raw = footer.render(120)[1] ?? "";
-		const line2 = strip(raw);
-		// loaded=1：branch 里的 zzz-loaded；总数含本机用户级技能，所以只钉“有 1 个已载”。
-		assert.match(line2, /Skill\(1\/\d+\/\d+\)/, line2);
-		assert.ok(raw.includes("\x1b[38;2;95;191;127m1\x1b[39m"), "loaded 数应取绿");
-		// 名字全部下线：12 个 aaa-* 与 zzz-loaded 都不应出现在第二行。
-		for (let i = 0; i < 12; i += 1) {
-			assert.ok(!line2.includes(`aaa-${String(i).padStart(2, "0")}`), line2);
+		const line2 = () => strip(footer.render(120)[1] ?? "");
+		const noNames = (text) => {
+			for (let i = 0; i < 12; i += 1) {
+				assert.ok(!text.includes(`aaa-${String(i).padStart(2, "0")}`), text);
+			}
+			assert.ok(!text.includes("zzz-loaded"), text);
+		};
+
+		// 阶段一：分支无 skill 块 → 0 个已载。总数/启用含本机用户级技能，只取基准值。
+		const before = line2();
+		const beforeMatch = /Skill\(0\/(\d+)\/(\d+)\)/.exec(before);
+		assert.ok(beforeMatch, before);
+		const [, enabled0, total0] = beforeMatch;
+		assert.ok(before.includes("技能计数用例"), before);
+		// 目录没被技能段挤掉（本用例 cwd 的末段）。
+		assert.ok(before.includes("ui-style-skill-count-"), before);
+		noNames(before);
+
+		// 阶段二：塞一个 `<skill>` 块（清单外的 zzz-loaded）→ 已载/启用/总各 +1。
+		branch = [ghostEntry];
+		leafId = "leaf-loaded";
+		for (const handler of localHandlers.get("message_end") ?? []) {
+			await handler({ type: "message_end" });
 		}
-		assert.ok(!line2.includes("zzz-loaded"), line2);
-		assert.ok(line2.includes("技能计数用例"), line2);
+		const after = line2();
+		const afterMatch = /Skill\((\d+)\/(\d+)\/(\d+)\)/.exec(after);
+		assert.ok(afterMatch, after);
+		assert.equal(Number(afterMatch[1]), 1, after);
+		assert.equal(Number(afterMatch[2]), Number(enabled0) + 1, after);
+		assert.equal(Number(afterMatch[3]), Number(total0) + 1, after);
+		// loaded 数取绿。
+		const rawAfter = footer.render(120)[1] ?? "";
+		assert.ok(rawAfter.includes("\x1b[38;2;95;191;127m1\x1b[39m"), "loaded 数应取绿");
+		noNames(after);
+
 		for (const width of [40, 80, 120]) {
 			for (const line of footer.render(width)) {
 				assert.ok(visibleWidth(line) <= width, `width=${width} 超宽：${visibleWidth(line)}`);

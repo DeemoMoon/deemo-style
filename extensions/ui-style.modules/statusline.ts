@@ -164,7 +164,7 @@ class StatusLineFooter implements Component {
 	 * 技能清单（异步从 resource-cache.ts 的按 cwd 扫描缓存取；undefined = 还没拿到）。
 	 * 是否「完全加载」是会话级信息，另由 `loadedSkills` 维护。
 	 */
-	private skillEntries: Array<{ name: string; enabled: boolean }> | undefined;
+	private skillEntries: ReadonlyArray<{ name: string; enabled: boolean }> | undefined;
 	/** 技能清单对应的 cwd（`/cd` 后要重取）。 */
 	private skillsCwd: string | undefined;
 	/** 飞行中的技能清单请求（避免重复发起）。 */
@@ -265,23 +265,22 @@ class StatusLineFooter implements Component {
 		this.skillsPending = true;
 		const requestCwd = cwd;
 		void collectSkillEntries(cwd).then(
-			(entries) => {
-				if (this.disposed || this.skillsCwd !== requestCwd) return;
-				this.skillEntries = entries;
-				this.skillsPending = false;
-				this.recomputeSkillCounts();
-				this.revision += 1;
-				this.tui.requestRender();
-			},
-			() => {
-				if (this.disposed || this.skillsCwd !== requestCwd) return;
-				this.skillEntries = [];
-				this.skillsPending = false;
-				this.recomputeSkillCounts();
-				this.revision += 1;
-				this.tui.requestRender();
-			},
+			(entries) => this.skillsArrived(requestCwd, entries),
+			() => this.skillsArrived(requestCwd, []),
 		);
+	}
+
+	/** 技能清单回来了（成功/失败同一出口）：写入、重算计数、重绘。 */
+	private skillsArrived(
+		requestCwd: string,
+		entries: ReadonlyArray<{ name: string; enabled: boolean }>,
+	): void {
+		if (this.disposed || this.skillsCwd !== requestCwd) return;
+		this.skillEntries = entries;
+		this.skillsPending = false;
+		this.recomputeSkillCounts();
+		this.revision += 1;
+		this.tui.requestRender();
 	}
 
 	/** 从当前分支里找出已「完全加载」的技能（`/skill:name` 展开的 `<skill>` 块）。 */
@@ -297,8 +296,8 @@ class StatusLineFooter implements Component {
 	/**
 	 * 重算第二行的技能计数（扫到的三态清单 + 已加载集合 → 已载/启用/总）。
 	 *
-	 * 清单还没拿到时只知 loaded、另两位未知（显示成 `-`）；真零由 formatSkillCounts
-	 * 返回空串隐藏整段。
+	 * 清单还没拿到时只知 loaded、另两位未知（由 formatSkillCounts 写成 `-`）；真零由
+	 * formatSkillCounts 返回空串隐藏整段。“未知”只在这里判断：扫描是否完成是组件自身状态。
 	 */
 	private recomputeSkillCounts(): void {
 		if (!FEATURES.statuslineSkills || this.disposed) {
