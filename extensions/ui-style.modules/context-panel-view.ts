@@ -280,23 +280,25 @@ function centerLine(line: string, width: number): string {
 	return `${" ".repeat(pad)}${line}`.trimEnd();
 }
 
+/** 在一个固定宽度的区间内居中：左补 + 文本 + 右补（右补保住区块右边界）。 */
+function centerIn(text: string, width: number): string {
+	const body = visibleWidth(text) > width ? truncateToWidth(text, width, "…") : text;
+	const leftPad = Math.max(0, Math.floor((width - visibleWidth(body)) / 2));
+	const rightPad = Math.max(0, width - leftPad - visibleWidth(body));
+	return `${" ".repeat(leftPad)}${body}${" ".repeat(rightPad)}`;
+}
+
 export function renderContextPanelLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
 	const grid = gridLines(model, theme);
 	const summary = summaryLines(model, theme);
-	const gridWidth = grid.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
 	const header = `${model.estimated ? "估算 · " : ""}上下文窗口 ${formatTokens(model.windowTokens)} · 已用 ${formatTokens(model.baseTokens)} (${pct(model.percent)})`;
 	const lines: string[] = [centerLine(header, width), ""];
-	// 顶部：网格 + 汇总作为一个整体在面板里水平居中（窗口加宽后不再贴左）。
+	// 顶部：先把面板左右平分，网格在左半区居中、汇总在右半区居中。
+	const leftHalf = Math.floor(width / 2);
+	const rightHalf = width - leftHalf;
 	const rowCount = Math.max(grid.length, summary.length);
-	const topWidth = Math.max(
-		...Array.from({ length: rowCount }, (_, i) =>
-			visibleWidth(`${padRight(grid[i] ?? "", gridWidth)}   ${summary[i] ?? ""}`.trimEnd()),
-		),
-	);
-	const topPad = Math.max(0, Math.floor((width - topWidth) / 2));
 	for (let i = 0; i < rowCount; i += 1) {
-		const row = `${padRight(grid[i] ?? "", gridWidth)}   ${summary[i] ?? ""}`.trimEnd();
-		lines.push(`${" ".repeat(topPad)}${row}`);
+		lines.push(centerIn(`${grid[i] ?? ""}`, leftHalf) + centerIn(`${summary[i] ?? ""}`, rightHalf));
 	}
 	lines.push("");
 	lines.push(...detailLines(model, width, theme));
