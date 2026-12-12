@@ -2,6 +2,14 @@
 
 ## [未发布]
 
+### 深化：信息条的速度估算提成纯状态机（tps-estimator.ts）
+
+- 这套规则以前全在 `setupInfoBar()` 的事件闭包里（`calibrate`、`max(real, est × ratio)`、首字延迟「只记第一份」、0.2s/0.5s 两道门槛），**零直接测试**——只有把估算器写成纯状态机，才能不等真实 provider 就验证。
+- 新增 `tps-estimator.ts`：`createTpsState` / `startTurn` / `startMessage` / `addDelta` / `endMessage` / `currentSpeed` / `liveOutputTokens` / `resetTps` / `estimateContentChars`。状态是普通对象（渲染侧直接读字段），**规则只在方法里**。
+- 信息条的事件处理缩成「转调」：`message_start` → `startMessage`，`message_update` → `addDelta`，`message_end` → `endMessage`（落账值由它返回），`agent_start` → `startTurn`，`session_shutdown` → `resetTps`。`calibrate` 闭包、`realTokens`/`contentChars`/`ttftMs` 三个局部变量、`getTtft` 透传都删掉了。
+- 新增 1 条纯用例（6 组、20+ 断言）：估算取大、首字延迟只记第一份、结束时的速度与校准（含样本太小与上下限）、实时速度门槛与回落、会话重置、内容字符量级。
+- `infobar.ts` 553 → 500 行。行为零变化：211 用例全绿、49 模块、static-check 与 `tsc` 通过。
+
 ### 深化：info-panel 的鼠标命中提成纯函数
 
 - 新增 `info-panel-mouse.ts`：`classifyPanelMouse(event, layout)` 把一次鼠标事件翻译成动作（滚动 / 转发给下拉 / 收起下拉 / 快切 / 展开下拉 / 聚焦 / 改名 / 交还 pi），`dropdownInnerWidth` 单独给出下拉内容宽度。

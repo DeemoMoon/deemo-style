@@ -45,6 +45,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `bash-exec.ts` | `!` 内联命令的绿色圆角框（原型补丁） |
 | `user-message.ts` | 用户消息样式 + markdown 变换（加粗/图标/h3~h6 改写）；主题 token 的改写走 `patchMapSlots`（可逆，且 pi 换外观产生的多个 Theme 实例逐个还原） |
 | `editor.ts` | 圆角输入框 + 输入符号 + 工作中呼吸文案；圆角框的 `borderColor` 由自己按档位算（`thinkingBorderRgb()`：off 默认 / low 青 / high 黄 / max 红），pi 写入的 7 档 ramp 被忽略；`!` 模式用 `bashMode`；命令菜单选中箭头的 `selectList.selectedText` 是槽位补丁，`session_shutdown` 时还原 |
+| `tps-estimator.ts` | **速度估算**（纯状态机）：流式中按 `已输出字符 × tokensPerChar` 估 tok/s、provider 给了真实 output 就取大；消息结束时用真实 output 算平均速度并校准 tokens/char（样本 <40 字符或没真实 output 不动，比例夹在 [0.12, 1.4]）；首字延迟**只记第一份**；实时速度跑够 0.5s 才显示，太快（<0.2s）不给平均速度。另有 `estimateContentChars`（文本/思考/工具参数，带总量闸门） |
 | `infobar.ts` | 输入框上方信息条；速度图标 3 档字形**各配一色**（≤60 青 / 61~150 黄 / ≥151 红，速度表的"热"隐喻）；沙漏不上色 |
 | `statusline.ts` | 输入框下方状态栏；**第一行左右两块等宽对称**（以左侧元信息宽度为标准）：左 = 模型/思考/缓存（贴左），右 = 上下文百分比 + 色条（贴右），中间留空；第二行会话名/git/目录 + 技能加载三态（原第三行并入）。档位文字不上色，命中率只在 ≥90% 高亮，上下文百分比与色条同色 |
 | `skill-status.ts` | **技能加载三态**（纯逻辑 + 着色）：`disabled` 未启用 / `enabled` 启用（仅名+述）/ `loaded` 完全加载；`buildSkillStatuses()`（扫描清单 + 已加载集合 → 三态，含「清单未到」与「清单外仍加载」两条兑底）/ `formatSkillStatus()` / `extractLoadedSkillNames()`（从 `<skill>` 块认出已加载技能） |

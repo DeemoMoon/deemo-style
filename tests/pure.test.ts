@@ -548,6 +548,102 @@ test("reconcileModel：ctx 追上即清、未追上即覆盖并换下标、清�
 	assert.equal(r3.override, C);
 });
 
+test("TpsEstimator：估算 / 首字延迟 / 校准 / 实时速度 / 落账值", async () => {
+	const {
+		addDelta,
+		createTpsState,
+		currentSpeed,
+		endMessage,
+		estimateContentChars,
+		liveOutputTokens,
+		resetTps,
+		startMessage,
+		startTurn,
+	} = await import("../extensions/ui-style.modules/tps-estimator.ts");
+
+	// ① 估算：按 已输出字符 × tokensPerChar（默认 0.3），provider 给了真实值就取大
+	const state = createTpsState();
+	startMessage(state, 1_000);
+	addDelta(state, 1_200, 100, 0, undefined);
+	assert.equal(state.outputTokens, 30, "100 字符 × 0.3 = 30");
+	addDelta(state, 1_300, 0, 50, undefined);
+	assert.equal(state.outputTokens, 50, "真实 output 更大时取真实值");
+	// 不在流式（startedAt 未设置）时 addDelta 必须无副作用
+	const idle = createTpsState();
+	addDelta(idle, 1_000, 100, 0, undefined);
+	assert.equal(idle.outputTokens, 0);
+
+	// ② 首字延迟：只在第一份 delta 记，后续不覆盖；新一轮（startTurn）清零
+	const ttft = createTpsState();
+	startMessage(ttft, 1_000);
+	addDelta(ttft, 1_250, 10, 0, 900);
+	assert.equal(ttft.ttftMs, 350, "首字 = 首份 delta 的时刻 − agent_start");
+	addDelta(ttft, 2_000, 10, 0, 500);
+	assert.equal(ttft.ttftMs, 350, "后续 delta 不能覆盖首字延迟");
+	startTurn(ttft);
+	assert.equal(ttft.ttftMs, undefined, "新一轮要清零");
+
+	// ③ 结束：用真实 output 算平均速度 + 校准比例；0.2s 以下不采信速度
+	const ended = createTpsState();
+	startMessage(ended, 1_000);
+	addDelta(ended, 2_000, 500, 0, undefined);
+	const first = endMessage(ended, 2_000, 100, 200);
+	assert.deepEqual(first, { output: 100 }, "有真实 output 就用它落账");
+	assert.equal(ended.last, 100, "1s 内 100 token → 100 tok/s");
+	assert.equal(ended.tokensPerChar, 0.5, "100 token / 200 字符 → 0.5，且在 [0.12,1.4] 内");
+	assert.equal(ended.startedAt, undefined, "结束后不再算流式");
+
+	// 太快（<0.2s）不给平均速度；没真实 output 时用估算值落账
+	const fast = createTpsState();
+	startMessage(fast, 1_000);
+	addDelta(fast, 1_100, 300, 0, undefined);
+	const fastOut = endMessage(fast, 1_100, undefined, 0);
+	assert.equal(fastOut.output, 90, "没有真实 output 时用估算值（300 × 0.3）");
+	assert.equal(fast.last, undefined, "0.1s 内跑完不采信速度");
+
+	// 校准：样本太小 / 没有真实 output 时不改比例；比例会被夹到 [0.12, 1.4]
+	const small = createTpsState();
+	startMessage(small, 0);
+	endMessage(small, 1_000, 100, 10);
+	assert.equal(small.tokensPerChar, 0.3, "字符数不足 40 不校准");
+	const clamped = createTpsState();
+	startMessage(clamped, 0);
+	endMessage(clamped, 1_000, 100, 100);
+	assert.equal(clamped.tokensPerChar, 1, "100/100 = 1.0");
+	const low = createTpsState();
+	startMessage(low, 0);
+	endMessage(low, 1_000, 1, 10_000);
+	assert.equal(low.tokensPerChar, 0.12, "比例下限 0.12");
+
+	// ④ 实时速度：跑够 0.5s 才给；非流式回落到上一条消息的平均速度
+	const live = createTpsState();
+	startMessage(live, 1_000);
+	addDelta(live, 1_100, 100, 0, undefined);
+	assert.equal(currentSpeed(live, 1_400), undefined, "0.4s 时先不显示（会乱跳）");
+	assert.equal(Math.round(currentSpeed(live, 2_000) ?? 0), 30, "1s 时 30 token → 30 tok/s");
+	assert.equal(liveOutputTokens(live), 30);
+	endMessage(live, 2_000, 30, 0);
+	assert.equal(liveOutputTokens(live), 0, "结束后实时输出归零");
+	assert.equal(currentSpeed(live, 3_000), 30, "非流式回落成上一条的平均速度");
+
+	// ⑤ 会话重置清空一切（含校准累计）
+	resetTps(live);
+	assert.equal(live.last, undefined);
+	assert.equal(live.tokensPerChar, 0.3);
+
+	// ⑥ 内容字符量级：字符串 / text+thinking 块 / 其它块走 JSON 长度
+	assert.equal(estimateContentChars("abcd"), 4);
+	assert.equal(
+		estimateContentChars([
+			{ type: "text", text: "abc" },
+			{ type: "thinking", thinking: "de" },
+			{ type: "toolCall", name: "x" },
+		]),
+		5 + JSON.stringify({ type: "toolCall", name: "x" }).length,
+	);
+	assert.equal(estimateContentChars(undefined), 0);
+});
+
 test("classifyPanelMouse：坐标换算与判定（滚轮 / 下拉 / 箭头 / 值 / 改名 / 交还 pi）", async () => {
 	const { classifyPanelMouse, dropdownInnerWidth } = await import(
 		"../extensions/ui-style.modules/info-panel-mouse.ts"

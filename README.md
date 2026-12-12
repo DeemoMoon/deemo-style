@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 210 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 211 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -226,6 +226,7 @@ extensions/ui-style.modules/
   subagent-panel.ts 子代理面板外壳 / 渲染器注册
   subagent-result-overlay.ts 子代理结果弹窗
   editor.ts         输入框 + 工作中动画
+  tps-estimator.ts  速度估算（tokens/char 校准、首字延迟、tok/s）+ 内容字符量级
   infobar.ts        输入框上方信息条
   statusline.ts     输入框下方状态栏
   resource-scan.ts  资源扫描（settings 规则 / 技能 / 扩展 / mcp.json）

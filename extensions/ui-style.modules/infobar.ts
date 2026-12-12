@@ -37,11 +37,19 @@ import {
 	HOURGLASS_FRAME_MS,
 	subscribeAnimationTick,
 } from "./motion.ts";
-import type {
-	InfoMessageLike,
-	ThinkingContentLike,
-	UsageLike,
-} from "./pi-shapes.ts";
+import type { InfoMessageLike, UsageLike } from "./pi-shapes.ts";
+import {
+	addDelta,
+	createTpsState,
+	currentSpeed,
+	endMessage,
+	estimateContentChars,
+	liveOutputTokens,
+	resetTps,
+	startMessage,
+	startTurn,
+	type TpsState,
+} from "./tps-estimator.ts";
 
 /** 信息条在 pi 内部的键，session_shutdown / reload 时用来清掉。 */
 const WIDGET_KEY = "input-info-bar";
@@ -109,15 +117,6 @@ const TOKEN_UNIT = "tok";
 /** 分隔符：圆点两侧各留两个空格，让各项之间的距离宽松一些。 */
 const INFO_SEP = "  •  ";
 
-/** 实时输出速度的估算状态。 */
-interface TpsTracker {
-	startedAt: number | undefined;
-	outputTokens: number;
-	estimatedChars: number;
-	tokensPerChar: number;
-	last: number | undefined;
-}
-
 /** 一个“任务”的计时：agent_start -> agent_settled。 */
 interface TaskTimer {
 	startedAt: number | undefined;
@@ -130,52 +129,6 @@ interface TurnStats {
 	input: number;
 	output: number;
 	hasUsage: boolean;
-}
-
-const DEFAULT_TOKENS_PER_CHAR = 0.3;
-const MIN_TOKENS_PER_CHAR = 0.12;
-const MAX_TOKENS_PER_CHAR = 1.4;
-
-/**
- * 只用于校准 tokens/char 比例，量级对就够：超长字符串在 stringify 时截断，
- * 避免一条大文件写入的参数在 message_end 时整段序列化（几 MB 的复制）。
- */
-const ESTIMATE_STRING_LIMIT = 4000;
-
-function safeJsonLengthBounded(value: unknown): number {
-	try {
-		const length = JSON.stringify(value, (_key, val: unknown) =>
-			typeof val === "string" && val.length > ESTIMATE_STRING_LIMIT
-				? val.slice(0, ESTIMATE_STRING_LIMIT)
-				: val,
-		)?.length;
-		return length ?? 0;
-	} catch {
-		return 0;
-	}
-}
-
-/** 统计助手消息内容里的字符数：文本 + 思考 + 工具参数（校准基准）。 */
-function estimateContentChars(content: string | ThinkingContentLike[] | undefined): number {
-	if (typeof content === "string") return content.length;
-	if (!Array.isArray(content)) return 0;
-
-	let chars = 0;
-	// 块级预算：单块内 safeJsonLengthBounded 只截超长字符串，大数组/深嵌套的
-	// 结构本身仍会被全量遍历，所以再加一道总量闸门，超预算就不再往下扫。
-	// 校准是渐进的，少采一块无妨。
-	let budget = 8192;
-	for (const block of content) {
-		if (budget <= 0) break;
-		if (!block || typeof block !== "object") continue;
-		let blockChars = 0;
-		if (block.type === "text") blockChars = (block as { text?: string }).text?.length ?? 0;
-		else if (block.type === "thinking") blockChars = block.thinking?.length ?? 0;
-		else blockChars = safeJsonLengthBounded(block);
-		chars += blockChars;
-		budget -= blockChars;
-	}
-	return chars;
 }
 
 /** 速度档：≤60 天青 / 61~150 黄 / ≥151 红（未知速度也算最低档）。 */
@@ -196,22 +149,19 @@ class InfoBarWidget implements Component {
 	// `--erasableSyntaxOnly` 都会报错；项目约定见 subagent-result-overlay.ts）。
 	private readonly tui: TUI;
 	private readonly theme: Theme;
-	private readonly tps: TpsTracker;
+	private readonly tps: TpsState;
 	private readonly task: TaskTimer;
 	private readonly turn: TurnStats;
 	/** 本轮还没有真实 usage 时，用来顶上的“当前上下文大小”估算。 */
 	private readonly getEstimatedInput: () => number | undefined;
-	/** 最近一轮的首字延迟（毫秒）；本轮还没出首字 / 尚无记录时为 undefined。 */
-	private readonly getTtft: () => number | undefined;
 
 	constructor(
 		tui: TUI,
 		theme: Theme,
-		tps: TpsTracker,
+		tps: TpsState,
 		task: TaskTimer,
 		turn: TurnStats,
 		getEstimatedInput: () => number | undefined,
-		getTtft: () => number | undefined,
 	) {
 		this.tui = tui;
 		this.theme = theme;
@@ -219,7 +169,6 @@ class InfoBarWidget implements Component {
 		this.task = task;
 		this.turn = turn;
 		this.getEstimatedInput = getEstimatedInput;
-		this.getTtft = getTtft;
 	}
 
 	invalidate(): void {}
@@ -228,7 +177,7 @@ class InfoBarWidget implements Component {
 
 	/** 本轮流式中、还没落账的输出 token 估算值。 */
 	private liveOutput(): number {
-		return this.tps.startedAt !== undefined ? this.tps.outputTokens : 0;
+		return liveOutputTokens(this.tps);
 	}
 
 	/**
@@ -246,12 +195,7 @@ class InfoBarWidget implements Component {
 
 	/** 当前速度的数值（tok/s）；流式中不足 0.5s 且没有上一次的速度时为 undefined。 */
 	private speedValue(): number | undefined {
-		const { startedAt, outputTokens, last } = this.tps;
-		if (startedAt !== undefined && outputTokens > 0) {
-			const elapsed = (Date.now() - startedAt) / 1000;
-			if (elapsed >= 0.5) return outputTokens / elapsed;
-		}
-		return last;
+		return currentSpeed(this.tps, Date.now());
 	}
 
 	private currentSpeed(speed: number | undefined): string {
@@ -260,7 +204,7 @@ class InfoBarWidget implements Component {
 
 	/** 首字延迟一格的文案。 */
 	private ttftText(): string {
-		const ttft = this.getTtft();
+		const ttft = this.tps.ttftMs;
 		return ttft !== undefined ? formatPanelDuration(ttft) : "--";
 	}
 
@@ -309,22 +253,9 @@ class InfoBarWidget implements Component {
 }
 
 export function setupInfoBar(pi: ExtensionAPI): void {
-	const tps: TpsTracker = {
-		startedAt: undefined,
-		outputTokens: 0,
-		estimatedChars: 0,
-		tokensPerChar: DEFAULT_TOKENS_PER_CHAR,
-		last: undefined,
-	};
+	const tps = createTpsState();
 	const task: TaskTimer = { startedAt: undefined, endedAt: undefined, running: false };
 	const turn: TurnStats = { input: 0, output: 0, hasUsage: false };
-
-	/** 校准用的累计值：真实 output token 与内容字符数。 */
-	let realTokens = 0;
-	let contentChars = 0;
-
-	/** 最近一轮的首字延迟（毫秒）：本轮从 agent_start 到第一个 token 到达。 */
-	let ttftMs: number | undefined;
 
 	let tui: TUI | undefined;
 	/** 当前是否在 TUI 模式：非 TUI（print/json）没有 widget 可刷，别空转 100ms 定时器。 */
@@ -345,19 +276,13 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 
 	/** 清零信息条状态：切会话后不应残留上一个会话的数字。 */
 	const resetStats = () => {
-		tps.startedAt = undefined;
-		tps.outputTokens = 0;
-		tps.estimatedChars = 0;
-		tps.last = undefined;
+		resetTps(tps);
 		task.startedAt = undefined;
 		task.endedAt = undefined;
 		task.running = false;
 		turn.input = 0;
 		turn.output = 0;
 		turn.hasUsage = false;
-		realTokens = 0;
-		contentChars = 0;
-		ttftMs = undefined;
 		contextTokens = undefined;
 		lastTickSnapshot = "";
 	};
@@ -396,14 +321,6 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 		tui?.requestRender();
 	};
 
-	const calibrate = (output: number, chars: number) => {
-		if (output <= 0 || chars < 40) return;
-		realTokens += output;
-		contentChars += chars;
-		const ratio = realTokens / contentChars;
-		tps.tokensPerChar = Math.min(MAX_TOKENS_PER_CHAR, Math.max(MIN_TOKENS_PER_CHAR, ratio));
-	};
-
 	/**
 	 * 用最新的 usage 更新输入那一格（覆盖而非累加：usage 在 start/update/end
 	 * 各来一次，工具往返后显示最新一轮的 prompt，不会越滚越大）。
@@ -422,10 +339,7 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 	pi.on("message_start", (event) => {
 		const message = event.message as unknown as InfoMessageLike;
 		if (message.role !== "assistant") return;
-		tps.startedAt = Date.now();
-		tps.outputTokens = message.usage?.output ?? 0;
-		tps.estimatedChars = 0;
-		tps.last = undefined;
+		startMessage(tps, Date.now(), message.usage?.output ?? 0);
 
 		// Anthropic 这类 provider 在 message_start 就会带回 input_tokens / cache_*。
 		syncPrompt(message.usage);
@@ -445,19 +359,12 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 			type?: string;
 			delta?: string;
 		};
-		if (
+		const isDelta =
 			streamEvent.type === "text_delta" ||
 			streamEvent.type === "thinking_delta" ||
-			streamEvent.type === "toolcall_delta"
-		) {
-			tps.estimatedChars += streamEvent.delta?.length ?? 0;
-			// 首字延迟：本轮第一个 token 到达的时刻减去 agent_start；
-			// 只记第一份（后续工具往返的新消息不覆盖）。
-			if (ttftMs === undefined) {
-				ttftMs = Math.max(0, Date.now() - (task.startedAt ?? Date.now()));
-			}
-		}
-		tps.outputTokens = Math.max(realOutput, tps.estimatedChars * tps.tokensPerChar);
+			streamEvent.type === "toolcall_delta";
+		// 首字延迟由估算器记（只记第一份：后续工具往返的新消息不覆盖）。
+		addDelta(tps, Date.now(), isDelta ? (streamEvent.delta?.length ?? 0) : 0, realOutput, task.startedAt);
 		syncPrompt(message.usage);
 		requestLiveRender();
 	});
@@ -465,21 +372,17 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 	pi.on("message_end", (event) => {
 		const message = event.message as unknown as InfoMessageLike;
 		if (message.role === "assistant" && tps.startedAt !== undefined) {
-			const realOutput = message.usage?.output;
-			const output =
-				typeof realOutput === "number" && realOutput > 0 ? realOutput : tps.outputTokens;
-			const elapsed = (Date.now() - tps.startedAt) / 1000;
-			if (elapsed > 0.2 && output > 0) tps.last = output / elapsed;
-			calibrate(realOutput ?? 0, estimateContentChars(message.content));
+			const { output } = endMessage(
+				tps,
+				Date.now(),
+				message.usage?.output,
+				estimateContentChars(message.content),
+			);
 
 			// 只在“本轮 agent 运行中”才落账，避免历史回放污染数字。
-			// provider 没回 output 时用上面算好的估算值兜底（output 变量）。
+			// provider 没回 output 时 endMessage 已用估算值兜底。
 			syncPrompt(message.usage);
 			if (task.running) turn.output += Math.round(output);
-
-			tps.startedAt = undefined;
-			tps.outputTokens = 0;
-			tps.estimatedChars = 0;
 		}
 		refreshContextTokens();
 		requestLiveRender();
@@ -494,7 +397,7 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 		turn.input = 0;
 		turn.output = 0;
 		turn.hasUsage = false;
-		ttftMs = undefined;
+		startTurn(tps);
 
 		requestLiveRender();
 	});
@@ -534,7 +437,6 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 					task,
 					turn,
 					() => contextTokens,
-					() => ttftMs,
 				);
 			},
 			{ placement: "aboveEditor" },
