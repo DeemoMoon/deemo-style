@@ -548,6 +548,54 @@ test("reconcileModel：ctx 追上即清、未追上即覆盖并换下标、清�
 	assert.equal(r3.override, C);
 });
 
+test("信息面板下拉：选项生成 / 过滤 / 过滤后选中项位置 / 可见行数", async () => {
+	const { dropdownItemsFor, filterDropdownItems, preservedIndex, dropdownCapacity } = await import(
+		"../extensions/ui-style.modules/info-panel-dropdown.ts"
+	);
+	const baseView = {
+		models: [
+			{ id: "a", provider: "p", contextWindow: 200000, reasoning: true },
+			{ id: "b", provider: "q" },
+		],
+		model: { id: "a", provider: "p", reasoning: true },
+	};
+
+	// 模型项：说明行 = provider · 上下文窗口 · ⚡（推理模型才带 ⚡）
+	const models = dropdownItemsFor(baseView as never, "model");
+	assert.equal(models.length, 2);
+	assert.equal(models[0].value, "p/a", "value 是 provider/id");
+	assert.ok(models[0].description.includes("p") && models[0].description.includes("⚡"), models[0].description);
+	assert.ok(models[0].description.includes("200k"), `上下文窗口要缩写：${models[0].description}`);
+	assert.ok(!models[1].description.includes("⚡"), "非推理模型不带 ⚡");
+
+	// 思考项：按模型能力过滤（非推理模型只有 off），说明是中文名
+	const thinking = dropdownItemsFor(baseView as never, "thinking");
+	assert.ok(thinking.some((item) => item.value === "medium"), "推理模型应有 medium");
+	assert.equal(thinking.find((item) => item.value === "medium")?.description, "中");
+	const offOnly = dropdownItemsFor(
+		{ models: [], model: { id: "x", provider: "y", reasoning: false } } as never,
+		"thinking",
+	);
+	assert.deepEqual(offOnly.map((item) => item.value), ["off"], "非推理模型只有 off");
+	assert.deepEqual(dropdownItemsFor(baseView as never, "name"), [], "会话名不是下拉字段");
+
+	// 过滤：空查询原样、命中、无匹配返回空（不能回退全量）
+	assert.deepEqual(filterDropdownItems(models, ""), models);
+	const filtered = filterDropdownItems(models, "q/b");
+	assert.deepEqual(filtered.map((item) => item.value), ["q/b"], `按 value 也要能过滤：${JSON.stringify(filtered)}`);
+	assert.deepEqual(filterDropdownItems(models, "zzzz"), [], "无匹配必须返回空数组");
+
+	// 选中项位置：同名项保留、消失回第 0、空结果 -1
+	assert.equal(preservedIndex(models, "q/b"), 1);
+	assert.equal(preservedIndex(models, "不存在"), 0);
+	assert.equal(preservedIndex([], "p/a"), -1);
+
+	// 可见行数：默认 8，终端矮了跟着缩，最低 3
+	assert.equal(dropdownCapacity(60), 8);
+	assert.equal(dropdownCapacity(22), 6);
+	assert.equal(dropdownCapacity(10), 3);
+});
+
 test("buildSessionInfoRows：窄宽度下不超宽，长会话名被截断", () => {
 	const model = { id: "very-long-model-name-here", provider: "some-provider", contextWindow: 200000, reasoning: true };
 	const view = {

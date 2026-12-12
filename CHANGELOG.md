@@ -2,6 +2,13 @@
 
 ## [未发布]
 
+### 深化：info-panel 的下拉逻辑提成纯函数
+
+- 新增 `info-panel-dropdown.ts`：`dropdownItemsFor(view, field)`（模型项说明行 = `provider · 上下文窗口 · ⚡`；思考项 = 当前模型**支持**的档位 + 中文说明）、`filterDropdownItems`（沿用 pi-tui 的 `fuzzyFilter`，无匹配返回**空**而不是全量——否则 Enter 会误切）、`preservedIndex`（过滤后落回同名项，空结果 -1）、`dropdownCapacity`（可见行数随终端缩，最低 3）。
+- 面板里 `dropdownItems`（~28 行格式化）与 `applyDropdownFilter` 里的过滤/选中恢复/容量公式改为调用它们；`SelectList` 的接线、按键与重绘仍留在组件里（那是状态机，不是规则）。
+- 新增 1 条纯用例（选项/过滤/位置/容量 4 组断言），信息面板的下拉规则首次可以不等 TUI 就能验证。
+- `info-panel.ts` 965 → 936 行。行为零变化：209 用例全绿、47 模块、static-check 与 `tsc` 通过。
+
 ### 深化：text.ts 拆成 预览 / 块时钟 / 连接符 / 数字格式化
 
 `text.ts` **993 → 287 行**（本轮起点 830），三个杂货铺式职责各归其位：

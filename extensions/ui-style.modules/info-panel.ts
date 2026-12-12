@@ -36,7 +36,7 @@
  * 因此改动**只对本次会话有效**，不会改 settings.json。
  */
 
-import { fuzzyFilter, SelectList, truncateToWidth, visibleWidth, isKeyRelease, matchesKey, type Component, type SelectItem, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { SelectList, truncateToWidth, visibleWidth, isKeyRelease, matchesKey, type Component, type SelectItem, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { getSelectListTheme, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import {
 	BAD_RED,
@@ -47,8 +47,13 @@ import {
 } from "./theme.ts";
 import {
 	fitToWidth,
-	formatTokens,
 } from "./text.ts";
+import {
+	dropdownItemsFor,
+	filterDropdownItems,
+	preservedIndex,
+	dropdownCapacity,
+} from "./info-panel-dropdown.ts";
 import { supportedThinkingLevels } from "./levels.ts";
 import { collectSessionResources, type SessionResources } from "./resource-cache.ts";
 
@@ -58,7 +63,6 @@ import {
 	type BuildOptions,
 	type ContentRow,
 	DROPDOWN_LAYOUT,
-	DROPDOWN_MAX_VISIBLE,
 	DROPDOWN_PAD,
 	EMPTY_RESOURCES,
 	type EditableField,
@@ -366,35 +370,6 @@ class SessionInfoPanel implements Component {
 	}
 
 	/** 模型 / 思考的可选项（label 给列表显示，value 给回写时定位）。 */
-	private dropdownItems(field: EditableField): SelectItem[] {
-		if (field === "model") {
-			return this.view.models.map((model) => {
-				const ctxWindow = model.contextWindow ? ` · ${formatTokens(model.contextWindow)}` : "";
-				const reasoning = model.reasoning ? " · ⚡" : "";
-				return {
-					value: modelKey(model),
-					label: model.id,
-					description: `${model.provider}${ctxWindow}${reasoning}`,
-				};
-			});
-		}
-		const levels = supportedThinkingLevels(this.view.model);
-		const notes: Record<string, string> = {
-			off: "不思考",
-			minimal: "最少",
-			low: "低",
-			medium: "中",
-			high: "高",
-			xhigh: "很高",
-			max: "最大",
-		};
-		return levels.map((level) => ({
-			value: level,
-			label: level,
-			description: notes[level] ?? "",
-		}));
-	}
-
 	private openDropdown(field: EditableField): void {
 		if (field === "name") return;
 		if (!this.isIdle()) {
@@ -402,14 +377,13 @@ class SessionInfoPanel implements Component {
 			this.requestRender();
 			return;
 		}
-		const all = this.dropdownItems(field);
+		const all = dropdownItemsFor(this.view, field);
 		if (all.length === 0) {
 			this.message = `${WARN_YELLOW}⚠ 没有可选项${RESET_FG}`;
 			this.requestRender();
 			return;
 		}
-		const maxVisible = Math.max(3, Math.min(DROPDOWN_MAX_VISIBLE, this.terminalRows - 16));
-		const list = new SelectList(all, maxVisible, getSelectListTheme(), DROPDOWN_LAYOUT);
+		const list = new SelectList(all, dropdownCapacity(this.terminalRows), getSelectListTheme(), DROPDOWN_LAYOUT);
 		const currentKey =
 			field === "model"
 				? modelKey(this.view.model)
@@ -485,17 +459,14 @@ class SessionInfoPanel implements Component {
 
 	private applyDropdownFilter(state: NonNullable<typeof this.dropdown>): void {
 		const previous = state.list.getSelectedItem()?.value;
-		const items = state.query
-			? fuzzyFilter(state.all, state.query, (item) => `${item.value} ${item.description ?? ""}`)
-			: state.all;
-		const maxVisible = Math.max(3, Math.min(DROPDOWN_MAX_VISIBLE, this.terminalRows - 16));
+		const items = filterDropdownItems(state.all, state.query);
+		const maxVisible = dropdownCapacity(this.terminalRows);
 		// 过滤无匹配时保留空列表（SelectList 会显示 No matching），**不能**回退到
 		// state.all——否则 Enter 会误切到当前高亮项。
 		const list = new SelectList(items, maxVisible, getSelectListTheme(), DROPDOWN_LAYOUT);
-		if (previous !== undefined) {
-			const index = items.findIndex((item) => item.value === previous);
-			if (index >= 0) list.setSelectedIndex(index);
-		}
+		// 过滤无匹配时 preservedIndex 返回 -1：不要 setSelectedIndex（SelectList 自己显示 No matching）。
+		const kept = preservedIndex(items, previous);
+		if (kept >= 0) list.setSelectedIndex(kept);
 		this.attachListHandlers(list, state.field);
 		state.list = list;
 	}
