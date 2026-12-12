@@ -7,7 +7,8 @@
 # 拷进去再跑 node --test。
 #
 #   bash tests/run.sh
-#   PI_DEPS_DIR=<含 @earendil-works/pi-tui 的 node_modules>   # pnpm 提升布局时需要
+#   PI_PACKAGE_DIR / PI_DEPS_DIR 通常不用设：能从 `pi` 的 pnpm/npm shim 里解析出来
+#   PI_DEPS_DIR=<含 @earendil-works/pi-tui 的 node_modules>   # 布局特殊时才需要
 #
 # 只读操作，不会改动 ~/.pi/agent 下的任何文件。
 
@@ -15,6 +16,16 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(dirname "$here")"
+
+# pnpm / npm 全局安装的 pi 是个 shell shim，脚本里写着 NODE_PATH（真实包目录与依赖目录）。
+# `readlink -f` 对它无效（它是普通文件，不是符号链接），所以单独解析这一种布局。
+shim_node_paths() {
+	local bin
+	bin="$(command -v pi 2>/dev/null || true)"
+	[ -n "$bin" ] && [ -f "$bin" ] || return 0
+	grep -oE "NODE_PATH='[^']*'" "$bin" 2>/dev/null | head -1 |
+		sed "s/^NODE_PATH='//; s/'$//" | tr ':' '\n'
+}
 
 find_pi_package() {
 	if [ -n "${PI_PACKAGE_DIR:-}" ] && [ -d "$PI_PACKAGE_DIR" ]; then
@@ -58,6 +69,15 @@ find_pi_package() {
 		return 0
 	fi
 
+	# 1c. pnpm / npm 的 shell shim：NODE_PATH 里就写着真实包目录
+	local entry
+	while IFS= read -r entry; do
+		if [ -n "$entry" ] && [ -d "$entry/@earendil-works/pi-coding-agent/dist" ]; then
+			printf '%s\n' "$entry/@earendil-works/pi-coding-agent"
+			return 0
+		fi
+	done < <(shim_node_paths)
+
 	return 1
 }
 
@@ -69,6 +89,19 @@ fi
 # 依赖（pi-tui / jiti）不一定挂在 pi 包自己的 node_modules 下：pnpm 之类的提升布局会
 # 把它们放到更外层。PI_DEPS_DIR 指向那个外层 node_modules；不设就查 pi 包自己的。
 deps_dir="${PI_DEPS_DIR:-$pkg/node_modules}"
+if [ ! -d "$deps_dir/@earendil-works/pi-tui" ] || [ ! -d "$deps_dir/jiti" ]; then
+	# pnpm 提升布局：依赖在 shim 的 NODE_PATH 里（PI_DEPS_DIR 显式给了就不覆盖）
+	if [ -z "${PI_DEPS_DIR:-}" ]; then
+		entry_ok=""
+		while IFS= read -r entry; do
+			if [ -n "$entry" ] && [ -d "$entry/@earendil-works/pi-tui" ] && [ -d "$entry/jiti" ]; then
+				entry_ok="$entry"
+				break
+			fi
+		done < <(shim_node_paths)
+		[ -n "$entry_ok" ] && deps_dir="$entry_ok"
+	fi
+fi
 for dep in @earendil-works/pi-tui jiti; do
 	if [ ! -d "$deps_dir/$dep" ]; then
 		echo "在 $deps_dir 下找不到 $dep；请设置 PI_DEPS_DIR 指向含它的 node_modules。" >&2
@@ -85,9 +118,14 @@ ln -s "$deps_dir/@earendil-works/pi-tui" "$tmp/node_modules/@earendil-works/pi-t
 ln -s "$deps_dir/jiti" "$tmp/node_modules/jiti"
 # tsc 的 typeRoots 只看 node_modules/@types（不会穿过上面那个符号链接进 pi 包），
 # 不把 @types/node 链进来就会报一串 "Cannot find module 'node:fs/promises'" / process。
-if [ -d "$deps_dir/@types/node" ]; then
+types_node="$deps_dir/@types/node"
+if [ ! -d "$types_node" ]; then
+	# 发布包里不带 @types/node；从本机其它项目借一份，否则 tsc 会报一串 node:* 找不到
+	types_node="$(ls -d "$HOME"/Pi开发/*/node_modules/@types/node 2>/dev/null | head -1 || true)"
+fi
+if [ -n "$types_node" ] && [ -d "$types_node" ]; then
 	mkdir -p "$tmp/node_modules/@types"
-	ln -s "$deps_dir/@types/node" "$tmp/node_modules/@types/node"
+	ln -s "$types_node" "$tmp/node_modules/@types/node"
 fi
 cp -r "$root/extensions" "$tmp/extensions"
 cp -r "$root/tests" "$tmp/tests"
