@@ -254,10 +254,12 @@ function detailLines(model: ContextPanelModel, width: number, theme: Theme): str
 			const text = `${item.label} ${formatTokens(item.tokens)} ${pct(item.percent)}`;
 			return visibleWidth(text) > columnWidth ? truncateToWidth(text, columnWidth, "…") : text;
 		});
-		// 子项缩进 2 列，类别标题顶格 → 层级一眼能看出；项与项之间只留 2 空格，
-		// 不再按列宽补齐（补齐会让短项之间出现一大段空白）。
+		// 子项缩进 2 列并在列宽内右补空格：三列严格对齐（视觉更好看），
+		// 类别标题顶格 → 层级仍能一眼看出。
 		for (let i = 0; i < cells.length; i += 3) {
-			const row = [cells[i] ?? "", cells[i + 1] ?? "", cells[i + 2] ?? ""].filter(Boolean).join("  ");
+			const row = [cells[i] ?? "", cells[i + 1] ?? "", cells[i + 2] ?? ""]
+				.map((text) => padRight(text, columnWidth))
+				.join("  ");
 			lines.push(`  ${row}`.trimEnd());
 		}
 	}
