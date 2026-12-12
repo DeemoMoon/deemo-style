@@ -1,23 +1,16 @@
 /**
  * 会话信息面板 —— 数据与纯渲染层（从 info-panel.ts 拆出，D4）
  *
- * 只放：数据采集（collectSessionInfoView / collectContextBreakdown）、纯渲染函数
+ * 只放：数据采集（collectSessionInfoView）、纯渲染函数
  * （buildSessionInfoRows / framePanel / cellsLine / fieldRow …）、相关类型与常量、
  * 模块级增量统计器。组件本身（SessionInfoPanel、交互、注册入口）仍在 info-panel.ts。
  */
 
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
-import {
-	BOLD_OFF,
-	BOLD_ON,
-	fg24,
-	RESET_FG,
-	sgr,
-} from "./theme.ts";
+import { BOLD_OFF, BOLD_ON } from "./theme.ts";
 import {
 	fitToWidth,
-	contextUsageCached,
 	formatDateOnly,
 	formatDuration,
 	formatTimeOnly,
@@ -32,9 +25,6 @@ import {
 } from "./path-text.ts";
 import { supportedThinkingLevels } from "./levels.ts";
 import { createSessionStatsComputer, createUsageByKindComputer, sessionCreatedAt, type SessionStats, type StatEntryLike, type UsageKindStat } from "./session-stats.ts";
-import { type SessionResources } from "./resource-cache.ts";
-import { contextPercentRgb } from "./context-bar.ts";
-import { CONTEXT_PART_COLORS, contextBreakdown, type ContextBreakdown, type ContextMessageLike } from "./context-breakdown.ts";
 
 
 // 信息面板的增量统计器（B3/D5）：分支 append-only，复用同一实例，避免每次
@@ -152,22 +142,16 @@ export interface SessionInfoView {
 	thought: string;
 	sessionName: string;
 	cwd: string;
-	/** 会话存档文件（jsonl）绝对路径；新会话首次写入前可能为空。 */
-	sessionFile?: string;
-	/** 会话目录（未写入文件时的回退显示）。 */
-	sessionDir?: string;
+	/** Git 分支名（打开面板时取；非仓库/失败时省略该行）。 */
+	gitBranch?: string;
 	stats: SessionStats;
 	entryCount: number;
-	/** 当前会话已加载的技能 / 扩展 / MCP（resource-scan.ts 的扫描口径）。 */
-	resources: SessionResources;
 	/** 可切换的模型列表（scoped 优先）。 */
 	models: ModelLike[];
 	/** 模型下标（编辑用；当前模型不在列表里时为 -1）。 */
 	modelIndex: number;
 	/** 外部用量按 kind 的拆分（子代理 / cache_warm…）；无则省略。 */
 	usageByKind?: UsageKindStat[];
-	/** 上下文构成（拿不到投影时省略，整段不渲染；测试/退化路径可不传）。 */
-	context?: ContextBreakdown;
 }
 
 /** `reconcileModel` 的结果：该用的视图 + 仍需保留的本地权威值。 */
@@ -209,32 +193,10 @@ export function reconcileModel(
 	return { view: patched, override };
 }
 
-/**
- * 取一份上下文拆分快照。
- *
- * 投影/用量都可能在旧版 pi、测试桩或刚压缩完时不可用，这里全部容错：拿不到
- * 就返回 undefined，面板只是少一段，不影响其它行。
- */
-function collectContextBreakdown(ctx: ExtensionContext): ContextBreakdown | undefined {
-	try {
-		const projection = (
-			ctx.sessionManager as unknown as {
-				buildSessionProjection?(): { messages: unknown[] };
-			}
-		).buildSessionProjection?.();
-		if (projection === undefined) return undefined;
-		// 与状态栏/信息条共用同一份缓存（`getContextUsage()` 会重建整条投影）。
-		const usage = typeof ctx.getContextUsage === "function" ? contextUsageCached(ctx) : undefined;
-		return contextBreakdown(projection.messages as ContextMessageLike[], usage);
-	} catch {
-		return undefined;
-	}
-}
-
 export function collectSessionInfoView(
 	ctx: ExtensionContext,
 	thinking: string,
-	resources: SessionResources,
+	gitBranch?: string,
 	now = Date.now(),
 ): SessionInfoView {
 	const model = ctx.model as unknown as ModelLike | undefined;
@@ -256,31 +218,12 @@ export function collectSessionInfoView(
 		(entry) => modelKey(entry) === currentKey,
 	);
 
-	// 会话存档位置（测试桩/旧版可能没有这两个方法，缺失就当没有）。
-	const manager = ctx.sessionManager as unknown as {
-		getSessionFile?(): string | undefined;
-		getSessionDir?(): string;
-	};
-	let sessionFile: string | undefined;
-	let sessionDir: string | undefined;
-	try {
-		sessionFile = manager.getSessionFile?.();
-	} catch {
-		sessionFile = undefined;
-	}
-	try {
-		sessionDir = manager.getSessionDir?.();
-	} catch {
-		sessionDir = undefined;
-	}
-
 	return {
 		model,
 		thought: thinking,
 		sessionName: ctx.sessionManager.getSessionName() ?? "",
 		cwd: ctx.sessionManager.getCwd() || ctx.cwd,
-		sessionFile,
-		sessionDir,
+		gitBranch,
 		// 时长 = 会话创建 → 现在（比 wallMs 的"首条→最后一条"更贴近"开了多久"）。
 		stats: sessionStatsComputer(
 			branch,
@@ -288,11 +231,9 @@ export function collectSessionInfoView(
 			sessionCreatedAt(ctx.sessionManager as unknown as { getHeader?(): { timestamp?: string } | null }),
 		),
 		entryCount: branch.length,
-		resources,
 		models,
 		modelIndex,
 		usageByKind: usageByKindComputer(branch),
-		context: collectContextBreakdown(ctx),
 	};
 }
 
@@ -302,29 +243,6 @@ function cellText(cell: Cell, theme: Theme): string {
 	// 空标签只留空白列：不输出一对无用的色码（"创建"的第二行用空标签对齐）。
 	const label = cell.label === "" ? "" : theme.fg("muted", cell.label);
 	return `${label}${pad}${cell.value}`;
-}
-
-/** 占比条的字形（1/8 精度；左对齐块元素，拼接处不会有缝）。 */
-const BAR_EIGHTHS = ["", "\u258F", "\u258E", "\u258D", "\u258C", "\u258B", "\u258A", "\u2589"] as const;
-
-/**
- * 把 `share`（0~1）画成 `cells` 列宽的条。
- * 除整格 `█` 外，末尾用 1/8 块补齐，占用率变化是"平滑长一点"，不会一格一格跳。
- */
-function shareBar(share: number, cells: number): string {
-	if (cells <= 0) return "";
-	const clamped = Math.max(0, Math.min(1, share));
-	const eighths = Math.round(clamped * cells * 8);
-	const full = Math.floor(eighths / 8);
-	const rest = eighths % 8;
-	return "\u2588".repeat(full) + BAR_EIGHTHS[rest];
-}
-
-/** 分项百分比：0 → `0%`，不足 0.1 显 ` <0.1% `（避免一整列 0.0%）。 */
-function formatPartPercent(percent: number): string {
-	if (percent <= 0) return "0%";
-	if (percent < 0.1) return "<0.1%";
-	return `${percent.toFixed(1)}%`;
 }
 
 /** 多格并排：先按等宽分，最后一格吃掉余量。 */
@@ -481,10 +399,6 @@ export function buildSessionInfoRows(
 	const modelValue = plain(modelLabel(model));
 	const nameValue = view.sessionName ? plain(view.sessionName) : theme.fg("muted", "未命名");
 
-	// 「加载」区的值：空 → `--`；有名字就 ` · ` 连接（截断交给 cellsLine）。
-	const loadedValue = (names: readonly string[]): string =>
-		names.length === 0 ? theme.fg("muted", "--") : plain(names.join(" · "));
-
 	const rows: ContentRow[] = [];
 
 	// ---- 概览（可改项 + 只读汇总） ----
@@ -536,22 +450,15 @@ export function buildSessionInfoRows(
 		}),
 		"name",
 	);
-	// 会话**创建时间**（绝对时刻）：一行放不下（`2026年11月19日 10时00分00秒` 在
-	// 窄面板里会被截断），所以拆两行——日期一行、时刻一行。
-	// 拿不到创建时间时退回相对时长（wallMs），此时只占一行。
+	// 创建：日期 + 时刻同一行；拿不到创建时间时退回相对时长（wallMs）。
 	if (stats.createdAt > 0) {
 		rows.push({
 			text: cellsLine(
-				[{ label: "创建", value: plain(formatDateOnly(stats.createdAt)) }],
-				inner,
-				theme,
-			),
-		});
-		rows.push({
-			text: cellsLine(
 				[
-					{ label: "", value: plain(formatTimeOnly(stats.createdAt)) },
-					{ label: "分支", value: plain(`${view.entryCount} 条目`) },
+					{
+						label: "创建",
+						value: plain(`${formatDateOnly(stats.createdAt)} ${formatTimeOnly(stats.createdAt)}`),
+					},
 				],
 				inner,
 				theme,
@@ -560,15 +467,34 @@ export function buildSessionInfoRows(
 	} else {
 		rows.push({
 			text: cellsLine(
-				[
-					{ label: "创建", value: plain(formatDuration(stats.wallMs)) },
-					{ label: "分支", value: plain(`${view.entryCount} 条目`) },
-				],
+				[{ label: "创建", value: plain(formatDuration(stats.wallMs)) }],
 				inner,
 				theme,
 			),
 		});
 	}
+	// 累计用时（activeMs：用户提问 → 该轮最后一条）与轮次。
+	rows.push({
+		text: cellsLine(
+			[
+				{ label: "用时", value: plain(formatDuration(stats.activeMs)) },
+				{ label: "轮次", value: plain(`${stats.turnCount} 轮`) },
+			],
+			inner,
+			theme,
+		),
+	});
+	// Git 分支名（取不到时显示 --，但该行保留；非仓库的判断在组件层）。
+	rows.push({
+		text: cellsLine(
+			[
+				{ label: "分支", value: plain(view.gitBranch ?? "--") },
+				{ label: "条目", value: plain(`${view.entryCount} 条目`) },
+			],
+			inner,
+			theme,
+		),
+	});
 	rows.push({
 		text: cellsLine(
 			[
@@ -581,51 +507,39 @@ export function buildSessionInfoRows(
 			theme,
 		),
 	});
-	// 会话存档位置（jsonl 文件；新会话首次写入前退回显示目录）。
-	const sessionLocation = view.sessionFile ?? view.sessionDir;
-	if (sessionLocation) {
-		rows.push({
-			text: cellsLine(
-				[
-					{
-						label: "文件",
-						value: plain(
-							shortenPathLine(formatCwd(sessionLocation), Math.max(8, inner - LABEL_WIDTH)),
-						),
-					},
-				],
-				inner,
-				theme,
-			),
-		});
-	}
-	// 费用与总 token（从状态栏移入）：一行两格，和「创建/分支」同样的两列布局。
+	// Token：输入不含缓存读写，Total 含缓存读写（与 SessionStats 口径一致）。
 	rows.push({
 		text: cellsLine(
 			[
-				{ label: "费用", value: plain(`￥${(stats.cost * USD_TO_CNY).toFixed(2)}`) },
+				{ label: "输入", value: plain(formatTokens(stats.inputTokens)) },
+				{ label: "输出", value: plain(formatTokens(stats.outputTokens)) },
 				{ label: "Total", value: plain(formatTokens(stats.totalTokens)) },
 			],
 			inner,
 			theme,
 		),
 	});
-	// 累计用时（activeMs：用户提问→该轮最后一条，真正在生成/执行的时间）与轮次
-	// （turnCount）。这两项以前只算不显（A3），现在真正用起来；注意不要在这里
-	// 再显示“会话时长（sessionAgeMs）”——创建时间那行已经给了绝对时刻，
-	// 相对时长会与之重复（tests 明确钉了“createdAt 存在时不显示相对时长”）。
+	// 缓存：没出现过读写时整行 `--`，不误报 0%。
+	const hitRate = stats.hasCache ? `${(stats.cacheHitRate ?? 0).toFixed(1)}%` : "--";
 	rows.push({
 		text: cellsLine(
 			[
-				{ label: "用时", value: plain(formatDuration(stats.activeMs)) },
-				{ label: "轮次", value: plain(`${stats.turnCount} 轮`) },
+				{ label: "命中", value: plain(stats.hasCache ? formatTokens(stats.cacheReadTokens) : "--") },
+				{ label: "写入", value: plain(stats.hasCache ? formatTokens(stats.cacheWriteTokens) : "--") },
+				{ label: "命中率", value: plain(hitRate) },
 			],
 			inner,
 			theme,
 		),
 	});
+	rows.push({
+		text: cellsLine(
+			[{ label: "费用", value: plain(`￥${(stats.cost * USD_TO_CNY).toFixed(2)}`) }],
+			inner,
+			theme,
+		),
+	});
 	// 费用来源：外部用量（`pi.appendUsage()` 的子代理 / cache_warm 等）按 kind 拆分。
-	// 只列 `type:"usage"` 的部分；消息自带用量已包含在总费用里，不重复归属。
 	if (view.usageByKind && view.usageByKind.length > 0) {
 		for (const item of view.usageByKind) {
 			rows.push({
@@ -633,9 +547,7 @@ export function buildSessionInfoRows(
 					[
 						{
 							label: USAGE_KIND_LABELS[item.kind] ?? item.kind,
-							value: plain(
-								`￥${(item.cost * USD_TO_CNY).toFixed(2)} · ${item.count} 次`,
-							),
+							value: plain(`￥${(item.cost * USD_TO_CNY).toFixed(2)} · ${item.count} 次`),
 						},
 					],
 					inner,
@@ -644,62 +556,6 @@ export function buildSessionInfoRows(
 			});
 		}
 	}
-	rows.push({ text: "" });
-
-	// ---- 上下文（占用按来源拆分） ----
-	// 总量用 pi 的 `getContextUsage()`（与状态栏同一口径）；分项 token 是按字符
-	// 估算后**归一化**到总量的（见 context-breakdown.ts），所以百分比加起来是 100%。
-	const context = view.context;
-	if (context !== undefined) {
-		const percentText = context.percent === null ? "?" : `${context.percent.toFixed(1)}%`;
-		const percentValue =
-			context.percent === null
-				? plain(percentText)
-				: fg24(contextPercentRgb(context.percent), percentText);
-		const totalText =
-			context.total === null
-				? `?/${formatTokens(context.contextWindow)}`
-				: `${formatTokens(context.total)}/${formatTokens(context.contextWindow)}`;
-		// 标题行自带总量：不再单独占一行。
-		rows.push({
-			text: `${IND}${theme.fg("dim", "上下文")}${IND}${plain(totalText)} ${percentValue}`,
-		});
-		// 按大小排序：先看"谁占得多"，0 值沉到最后（同样按固定顺序，不抖）。
-		const sorted = [...context.parts].sort((a, b) => b.tokens - a.tokens);
-		const maxTokens = sorted[0]?.tokens ?? 0;
-		// 标签列固定宽度：最长的标签是「系统提示词 / 项目上下文 / 技能提示词 / 扩展提示词」(10 列)。
-		const labelColumn = 10;
-		const barCells = Math.max(0, inner - (IND.length + labelColumn + 2 + 5 + 1 + 6 + 1));
-		for (const part of sorted) {
-			const labelPad = " ".repeat(Math.max(2, labelColumn - visibleWidth(part.label)));
-			const tokensText = formatTokens(part.tokens).padStart(5);
-			const percentText = formatPartPercent(part.percent).padStart(6);
-			// 0 的项整行压暗（不是"没有这一项"，只是这轮没占用）。
-			const empty = part.tokens === 0;
-			const label = empty ? theme.fg("muted", part.label) : plain(part.label);
-			const numbers = empty
-				? theme.fg("muted", `${tokensText} ${percentText}`)
-				: `${plain(tokensText)} ${theme.fg("muted", percentText)}`;
-			// 条形长度按**最大分项**归一化（纯比例会让除了两个大项以外全是空的），
-			// 百分比列才是真实占比。
-			// 条形按分类色上色（一眼把"谁占的"和颜色对上）；长度按最大分项归一化。
-			const bar =
-				empty || maxTokens <= 0
-					? ""
-					: ` ${sgr(CONTEXT_PART_COLORS[part.key])}${shareBar(
-							part.tokens / maxTokens,
-							barCells,
-						)}${RESET_FG}`;
-			rows.push({ text: `${IND}${label}${labelPad}${numbers}${bar}` });
-		}
-		rows.push({ text: "" });
-	}
-
-	// ---- 加载（当前会话） ----
-	rows.push({ text: `${IND}${theme.fg("dim", "加载")}` });
-	rows.push({ text: cellsLine([{ label: "技能", value: loadedValue(view.resources.skills) }], inner, theme) });
-	rows.push({ text: cellsLine([{ label: "扩展", value: loadedValue(view.resources.extensions) }], inner, theme) });
-	rows.push({ text: cellsLine([{ label: "MCP", value: loadedValue(view.resources.mcp) }], inner, theme) });
 
 	return rows.map((row) => ({ ...row, text: truncateToWidth(row.text, inner, "…") }));
 }
@@ -768,8 +624,5 @@ export function panelInnerWidth(maxRowWidth: number, terminalCols: number): numb
 
 export const HINT_IDLE = "Enter 列表/改名 · ←→ 快切 · r 刷新 · Esc 关闭";
 export const HINT_EDITING = "输入名称 · Enter 保存 · Esc 取消";
-
-/** 扫描失败 / 拿不到时的空清单。 */
-export const EMPTY_RESOURCES: SessionResources = { skills: [], extensions: [], mcp: [] };
 
 /** 扩展用 `pi.registerMcpServer()` 注册的 MCP 名单（老版本 pi 没有这个 API）。 */

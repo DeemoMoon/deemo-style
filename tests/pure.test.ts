@@ -854,7 +854,7 @@ test("buildSessionInfoRows：窄宽度下不超宽，长会话名被截断", () 
 		modelIndex: 0,
 		sessionName: "一个很长很长的会话名字用来测试截断行为",
 		cwd: "/home/somewhere/very/deep/path/to/project",
-		sessionFile: "/tmp/pi-sessions/demo/2026-01-01T10-00-00.jsonl",
+		gitBranch: "main",
 		stats: {
 			cost: 1.234,
 			cacheHitRate: 92.5,
@@ -873,7 +873,6 @@ test("buildSessionInfoRows：窄宽度下不超宽，长会话名被截断", () 
 			createdAt: 0,
 		},
 		entryCount: 12,
-		resources: { skills: ["docx", "web-dev"], extensions: ["ui-style.ts"], mcp: ["filesystem"] },
 		usageByKind: [
 			{ kind: "subagent", cost: 0.1234, totalTokens: 1500, count: 2 },
 			{ kind: "cache_warm", cost: 0.0012, totalTokens: 300, count: 5 },
@@ -887,26 +886,26 @@ test("buildSessionInfoRows：窄宽度下不超宽，长会话名被截断", () 
 	}
 	const wide = buildSessionInfoRows(view, plainTheme, 100).map((row) => stripAnsi(row.text)).join("\n");
 	assert.ok(wide.includes("xhigh"), wide);
-	// 概览：创建（无 createdAt 时退回 wallMs → 1 m 0 s）+ 目录 + 费用/Total；加载区：技能/扩展/MCP
+	// 概览：创建（无 createdAt 时退回 wallMs → 1 m 0 s）+ 目录 + 分支
 	assert.ok(wide.includes("1 m 0 s"), wide);
 	assert.ok(wide.includes("创建"), wide);
 	assert.ok(wide.includes("目录"), wide);
-	// 会话存档文件（getSessionFile 口径）
-	assert.ok(wide.includes("文件"), wide);
-	assert.ok(wide.includes("2026-01-01T10-00-00.jsonl"), wide);
-	// 费用 / 总 token 已从状态栏移入面板概览
+	assert.ok(wide.includes("main"), wide);
+	// Token 三件套与缓存三件套
+	assert.ok(wide.includes("输入"), wide);
+	assert.ok(wide.includes("输出"), wide);
+	assert.ok(wide.includes("Total"), wide);
+	assert.ok(wide.includes("命中率"), wide);
+	assert.ok(wide.includes("92.5%"), wide);
+	// 费用与来源拆分
 	assert.ok(wide.includes("费用"), wide);
 	assert.ok(wide.includes("￥8.88"), wide);
-	assert.ok(wide.includes("Total"), wide);
 	// 费用来源：外部用量按 kind 拆分（subagent → 代理，cache_warm → 预热）
 	assert.ok(wide.includes("代理"), wide);
 	assert.ok(wide.includes("￥0.89"), wide);
 	assert.ok(wide.includes("预热"), wide);
 	assert.ok(wide.includes("2 次"), wide);
-	assert.ok(wide.includes("加载"), wide);
-	assert.ok(wide.includes("docx · web-dev"), wide);
-	assert.ok(wide.includes("filesystem"), wide);
-	// 上下文百分比 / 流式状态 / 会话 id 仍不在面板里
+	// 上下文/资源清单已拆走；流式状态 / 会话 id 仍不在面板里
 	assert.ok(!wide.includes("6.2%"), wide);
 	assert.ok(!wide.includes("生成中"), wide);
 	assert.ok(!wide.includes("01JC"), wide);
@@ -1059,185 +1058,6 @@ test("contextBreakdown：12 个分项各有一个不重复、够拉得开的分�
 	}
 });
 
-test("buildSessionInfoRows：有 context 时渲染「上下文」段（无则整段不出现）", () => {
-	const model = { id: "m", provider: "p", contextWindow: 100_000, reasoning: true };
-	const base = {
-		model,
-		thought: "high",
-		models: [model],
-		modelIndex: 0,
-		sessionName: "拆分用例",
-		cwd: "/tmp",
-		entryCount: 1,
-		resources: { skills: [], extensions: [], mcp: [] },
-		stats: {
-			cost: 0,
-			cacheHitRate: 0,
-			hasCache: false,
-			totalTokens: 0,
-			promptTokens: 0,
-			inputTokens: 0,
-			outputTokens: 0,
-			cacheReadTokens: 0,
-			cacheWriteTokens: 0,
-			messageCount: 1,
-			turnCount: 1,
-			activeMs: 0,
-			wallMs: 0,
-			sessionAgeMs: 0,
-			createdAt: 0,
-		},
-	};
-	const context = contextBreakdown(
-		[
-			{ role: "system", content: "", sections: { preamble: "p".repeat(400), skills: "s".repeat(40) } },
-			{ role: "user", content: "u".repeat(400) },
-		],
-		{ tokens: 12_000, contextWindow: 100_000, percent: 12 },
-	);
-	for (const width of [24, 40, 72, 100]) {
-		const rows = buildSessionInfoRows({ ...base, context }, plainTheme, width);
-		for (const row of rows) {
-			assert.ok(
-				visibleWidth(row.text) <= width,
-				`width=${width} 超宽：${visibleWidth(row.text)}\n${stripAnsi(row.text)}`,
-			);
-		}
-	}
-	const text = buildSessionInfoRows({ ...base, context }, plainTheme, 100)
-		.map((row) => stripAnsi(row.text))
-		.join("\n");
-	assert.match(text, /上下文/, text);
-	assert.match(text, /12k\/100k/, `标题行应带总量：\n${text}`);
-	assert.match(text, /12\.0%/, `标题行应带百分比：\n${text}`);
-	assert.match(text, /系统提示词/, text);
-	assert.match(text, /技能提示词/, text);
-	assert.match(text, /用户消息/, text);
-
-	// 上下文百分比的 warn 档用黄（227,179,65）
-	const warnText = buildSessionInfoRows({ ...base, context: { ...context, percent: 70 } }, plainTheme, 100)
-		.map((row) => row.text)
-		.join("\n");
-	assert.ok(warnText.includes("38;2;227;179;65"), `warn 百分比应着 227,179,65：\n${warnText}`);
-	assert.ok(warnText.includes("70.0%"), warnText);
-
-	// 没有 context（旧版 pi / 投影不可用）：整段跳过
-	const without = buildSessionInfoRows(base, plainTheme, 100)
-		.map((row) => stripAnsi(row.text))
-		.join("\n");
-	assert.doesNotMatch(without, /上下文/);
-});
-
-test("buildSessionInfoRows：上下文分项按大小排序，条形按最大项归一化、0 值不出条", () => {
-	const model = { id: "m", provider: "p", contextWindow: 10_000, reasoning: true };
-	const part = (key: string, label: string, tokens: number, percent: number) => ({
-		key,
-		label,
-		chars: tokens * 4,
-		tokens,
-		percent,
-	});
-	const context = {
-		total: 1000,
-		contextWindow: 10_000,
-		percent: 10,
-		base: 1000,
-		chars: 4000,
-		parts: [
-			part("system", "系统提示词", 100, 10),
-			part("tools", "工具定义", 300, 30),
-			part("project", "项目上下文", 100, 10),
-			part("skills", "技能提示词", 0, 0),
-			part("extensions", "扩展提示词", 0, 0),
-			part("images", "图片", 0, 0),
-			part("user", "用户消息", 200, 20),
-			part("assistant", "助手回复", 100, 10),
-			part("thinking", "思考内容", 0, 0),
-			part("toolCall", "工具调用", 0, 0),
-			part("toolResult", "工具结果", 300, 30),
-		],
-	};
-	const view = {
-		model,
-		thought: "high",
-		models: [model],
-		modelIndex: 0,
-		sessionName: "排序用例",
-		cwd: "/tmp",
-		entryCount: 1,
-		resources: { skills: [], extensions: [], mcp: [] },
-		stats: {
-			cost: 0,
-			cacheHitRate: 0,
-			hasCache: false,
-			totalTokens: 0,
-			promptTokens: 0,
-			inputTokens: 0,
-			outputTokens: 0,
-			cacheReadTokens: 0,
-			cacheWriteTokens: 0,
-			messageCount: 0,
-			turnCount: 0,
-			activeMs: 0,
-			wallMs: 0,
-			sessionAgeMs: 0,
-			createdAt: 0,
-		},
-		context,
-	};
-	const labels = context.parts.map((entry) => entry.label);
-	const lines = buildSessionInfoRows(view as never, plainTheme, 60)
-		.map((row) => stripAnsi(row.text))
-		.filter((line) => labels.some((label) => line.includes(label)));
-	// 按 token 降序；同值时保持固定顺序（stable sort）
-	assert.deepEqual(
-		lines.map((line) => labels.find((label) => line.includes(label))),
-		[
-			"工具定义",
-			"工具结果",
-			"用户消息",
-			"系统提示词",
-			"项目上下文",
-			"助手回复",
-			"技能提示词",
-			"扩展提示词",
-			"图片",
-			"思考内容",
-			"工具调用",
-		],
-		lines.join("\n"),
-	);
-	const barWidth = (line: string): number =>
-		[...line].filter((char) => "\u2588\u258F\u258E\u258D\u258C\u258B\u258A\u2589".includes(char)).length;
-	const byLabel = new Map(lines.map((line) => [labels.find((label) => line.includes(label))!, line]));
-	// 条形按分类色上色（工具定义 → tools 色；用户消息 → user 色）
-	const sgrOf = (rgb: readonly number[]) => `38;2;${rgb[0]};${rgb[1]};${rgb[2]}`;
-	const rawLines = buildSessionInfoRows(view as never, plainTheme, 60).map((row) => row.text);
-	const rawByLabel = new Map(
-		rawLines
-			.filter((line) => labels.some((label) => stripAnsi(line).includes(label)))
-			.map((line) => [labels.find((label) => stripAnsi(line).includes(label))!, line]),
-	);
-	assert.ok(
-		rawByLabel.get("工具定义")!.includes(sgrOf(CONTEXT_PART_COLORS.tools)),
-		"工具定义的条形应用 tools 分类色",
-	);
-	assert.ok(
-		rawByLabel.get("用户消息")!.includes(sgrOf(CONTEXT_PART_COLORS.user)),
-		"用户消息的条形应用 user 分类色",
-	);
-	assert.ok(
-		!/\u001b\[38;2;/.test(rawByLabel.get("思考内容")!.replace(/\u001b\[38;2;128;128;128m/g, "")),
-		"0 值行不该有彩色条形",
-	);
-	// 最大项（300）吃满条；200 的明显短；0 的没有条
-	assert.ok(barWidth(byLabel.get("工具定义")!) > barWidth(byLabel.get("用户消息")!), lines.join("\n"));
-	assert.ok(barWidth(byLabel.get("用户消息")!) > 0);
-	for (const zero of ["技能提示词", "扩展提示词", "图片", "思考内容", "工具调用"]) {
-		assert.equal(barWidth(byLabel.get(zero)!), 0, `${zero} 不该有条`);
-	}
-});
-
 test("thinkingBorderRgb：off/未知用默认色，minimal·low 青，medium·high 黄，xhigh·max 红", () => {
 	assert.equal(thinkingBorderRgb("off"), undefined, "off 用终端默认边框色");
 	assert.equal(thinkingBorderRgb(undefined), undefined);
@@ -1295,13 +1115,6 @@ test("信息面板：颜色全部走主题 token（不再硬编码灰阶），�
 		fg: (token: string, text: string) => `\u001b]777;${token}\u0007${text}`,
 	};
 	const model = { id: "m", provider: "p", contextWindow: 100_000, reasoning: true };
-	const context = contextBreakdown(
-		[
-			{ role: "system", content: "", sections: { preamble: "p".repeat(400), skills: "s".repeat(40) } },
-			{ role: "user", content: [{ type: "text", text: "u".repeat(400) }, { type: "image", data: "" }] },
-		],
-		{ tokens: 12_000, contextWindow: 100_000, percent: 12 },
-	);
 	const view = {
 		model,
 		thought: "high",
@@ -1310,7 +1123,6 @@ test("信息面板：颜色全部走主题 token（不再硬编码灰阶），�
 		sessionName: "主题色用例",
 		cwd: "/tmp",
 		entryCount: 1,
-		resources: { skills: [], extensions: [], mcp: [] },
 		stats: {
 			cost: 0,
 			cacheHitRate: 0,
@@ -1328,7 +1140,6 @@ test("信息面板：颜色全部走主题 token（不再硬编码灰阶），�
 			sessionAgeMs: 0,
 			createdAt: 0,
 		},
-		context,
 	};
 	const rows = buildSessionInfoRows(view as never, themed as never, 60);
 	const text = rows.map((row) => row.text).join("\n");
@@ -1341,11 +1152,6 @@ test("信息面板：颜色全部走主题 token（不再硬编码灰阶），�
 	}
 	// 思考档位与其它值同色（主题 text），不再按档位上色
 	assert.ok(text.includes("]777;text\u0007high"), `思考档位应走 text 色：\n${text}`);
-	// 上下文条形仍是分类色（sgr 直出，不跟主题）
-	assert.ok(
-		text.includes(`38;2;${CONTEXT_PART_COLORS.user.join(";")}`),
-		"用户消息的条形应保留分类色",
-	);
 
 	// 边框 / 标题 / 底部提示也走主题
 	const framedLines = framePanel(rows, 60, themed as never, "会话信息", "hint", 20, 0);

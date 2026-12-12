@@ -1,13 +1,12 @@
 /**
  * 十四、会话信息面板（`alt+i`）
  *
- * 一个带边框、自动居中的 overlay，分三段：
- *   - 「概览」：三项**可直接改**（会话名、模型、思考强度）+ 只读的会话总时长、
- *     分支规模、工作目录，以及费用与总 token（原本在状态栏，现移入本面板）；
- *   - 「上下文」：按来源拆分当前上下文占用（系统提示词 / 工具定义 / 项目上下文 /
- *     技能 / 扩展 / 对话 / 图片…），总量与百分比来自 `ctx.getContextUsage()`，
- *     拆分来自 `buildSessionProjection()`（见 `context-breakdown.ts`）；
- *   - 「加载」：当前会话已经加载的技能 / 扩展 / MCP 清单。
+ * 一个带边框、自动居中的 overlay，只有「概览」一段：
+ *   - 可改：会话名、模型、思考强度；
+ *   - 只读：创建（日期+时刻）、累计用时、轮次/条目、Git 分支、目录、
+ *     Token（输入/输出/Total）、缓存（命中/写入/命中率）、费用与来源拆分。
+ *
+ * 上下文构成与技能/扩展/MCP 清单已拆到独立弹窗（`alt+c` / `alt+r`），本面板不再显示。
  *
  * 为什么用 overlay 而不是再加一行状态栏：状态栏每帧都要重算/重绘，只能放最常
  * 看的几个数；这些"偶尔想确认/顺便改一下"的东西更适合按需弹出。overlay 独占
@@ -16,12 +15,9 @@
  * 数据口径：
  *   - 创建 → **会话创建时间**（绝对时刻，取自会话 header 时间戳；拿不到时退回 `wallMs`
  *     相对时长）；分支 → `createSessionStatsComputer(getBranch())`（与状态栏同一套增量实现）；
- *   - 模型/思考 → `ctx.model` / `pi.getThinkingLevel()`；
- *   - 技能 / 扩展 / MCP → `collectSessionResources()`（resource-cache.ts，与启动页共享
- *     扫描缓存；MCP 另读用户级/项目级 mcp.json 与 `pi.getMcpServers()`）；
+ *   - 模型/思考 → `ctx.model` / `pi.getThinkingLevel()`；Git 分支 → 打开时
+ *     `git rev-parse` 一次（非仓库/detached 分别降级）；
  *   - 打开时取一次快照，按 `r` 重新取（不做常驻刷新，避免与 pi 的帧循环打架）。
- *     资源清单在**打开前**就 await 到手：面板宽度打开时定死（重绘纪律），
- *     若先开再异步填、长名单会被截进按空清单算出来的窄盒子里。
  *
  * 重绘纪律（避免闪烁）：
  *   - 面板宽高在打开时就定下来，内容变化只重排、不改盒子尺寸；
@@ -36,6 +32,7 @@
  * 因此改动**只对本次会话有效**，不会改 settings.json。
  */
 
+import { execFile } from "node:child_process";
 import { SelectList, truncateToWidth, visibleWidth, isKeyRelease, matchesKey, type Component, type SelectItem, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { getSelectListTheme, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import {
@@ -56,14 +53,12 @@ import {
 } from "./info-panel-dropdown.ts";
 import { classifyPanelMouse } from "./info-panel-mouse.ts";
 import { supportedThinkingLevels } from "./levels.ts";
-import { collectSessionResources, type SessionResources } from "./resource-cache.ts";
 
 import {
 	type BuildOptions,
 	type ContentRow,
 	DROPDOWN_LAYOUT,
 	DROPDOWN_PAD,
-	EMPTY_RESOURCES,
 	type EditableField,
 	FIELDS,
 	FRAME_EXTRA,
@@ -86,19 +81,10 @@ import {
 // 拆出后纯渲染/数据 API 留在 info-panel-view.ts（测试与外部直接 import 那里，
 // 本模块不再做转出：共享层刚因同样的理由删掉 barrel，见 ADR-0002）。
 
-function mcpServersFromApi(pi: ExtensionAPI): string[] {
-	try {
-		const servers = pi.getMcpServers?.() ?? [];
-		return servers.map((server) => server.name);
-	} catch {
-		return [];
-	}
-}
-
 class SessionInfoPanel implements Component {
 	private view: SessionInfoView;
-	/** 「加载」区清单（技能/扩展/MCP）；打开时取，r 重扫。 */
-	private resources: SessionResources;
+	/** Git 分支名（打开面板时取一次）；undefined = 非仓库/取数失败，行显示 --。 */
+	private readonly gitBranch: string | undefined;
 	private focus: EditableField = "name";
 	private editing = false;
 	/** 双击改名：第一次输入/删除就整体替换 */
@@ -139,7 +125,7 @@ class SessionInfoPanel implements Component {
 		ctx: ExtensionContext,
 		done: () => void,
 		terminalRows: number,
-		resources: SessionResources,
+		gitBranch: string | undefined,
 	) {
 		this.theme = theme;
 		this.tui = tui;
@@ -147,8 +133,8 @@ class SessionInfoPanel implements Component {
 		this.ctx = ctx;
 		this.done = done;
 		this.terminalRows = terminalRows;
-		this.resources = resources;
-		this.view = collectSessionInfoView(ctx, pi.getThinkingLevel(), resources);
+		this.gitBranch = gitBranch;
+		this.view = collectSessionInfoView(ctx, pi.getThinkingLevel(), gitBranch);
 	}
 
 	invalidate(): void {
@@ -351,7 +337,6 @@ class SessionInfoPanel implements Component {
 				this.message = `${fg24(BAD_RED, `× ${String(error)}`)}${RESET_FG}`;
 				this.requestRender();
 			}
-			void this.refreshResources();
 			return;
 		}
 	}
@@ -794,31 +779,12 @@ class SessionInfoPanel implements Component {
 
 	private refresh(clearMessage = true): void {
 		if (this.closed) return;
-		const next = collectSessionInfoView(this.ctx, this.pi.getThinkingLevel(), this.resources);
+		const next = collectSessionInfoView(this.ctx, this.pi.getThinkingLevel(), this.gitBranch);
 		// 刚切模型时 `ctx.model` 可能还慢一帧，收敛规则在 info-panel-view 的纯函数里。
 		const reconciled = reconcileModel(next, this.modelOverride);
 		this.modelOverride = reconciled.override;
 		this.view = reconciled.view;
 		if (clearMessage) this.message = undefined;
-		this.requestRender();
-	}
-
-	/** r：重扫「加载」区清单（技能/扩展/MCP 可能中途变了）；扫描失败保持现状。 */
-	private async refreshResources(): Promise<void> {
-		try {
-			this.resources = await collectSessionResources(
-				this.view.cwd,
-				mcpServersFromApi(this.pi),
-				{ force: true },
-			);
-		} catch {
-			// 扫描失败：保留上一次的清单
-		}
-		if (this.closed) return;
-		// 只换资源清单，**不重跑 `collectSessionInfoView()`**：那会再建一次
-		// `buildSessionProjection()`（O(会话规模)），而 `r` 刚在 handleInput 里
-		// 刷过一次同步快照，第二次结果会被完全覆盖。
-		this.view = { ...this.view, resources: this.resources };
 		this.requestRender();
 	}
 
@@ -839,20 +805,29 @@ class SessionInfoPanel implements Component {
 
 // ---- 入口 ------------------------------------------------------------------
 
+/** 打开面板时取一次 Git 分支名；detached 时用短 commit，非仓库/失败返回 undefined。 */
+function currentGitBranch(cwd: string): Promise<string | undefined> {
+	const run = (args: string[]) =>
+		new Promise<string | undefined>((resolve) => {
+			execFile("git", args, { cwd, encoding: "utf8", timeout: 1500, windowsHide: true }, (error, stdout) => {
+				resolve(error ? undefined : stdout.trim() || undefined);
+			});
+		});
+	return (async () => {
+		const branch = await run(["rev-parse", "--abbrev-ref", "HEAD"]);
+		if (branch === undefined) return undefined;
+		if (branch !== "HEAD") return branch;
+		return run(["rev-parse", "--short", "HEAD"]);
+	})();
+}
+
 /** 打开信息面板（命令与快捷键共用）。 */
 export async function showSessionInfoPanel(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
 	if (ctx.mode !== "tui") return;
 
-	// 资源清单在打开前就 await 到手：面板宽度打开时定死（重绘纪律），
-	// 若先开再异步填，长名单会被截进按空清单算出来的窄盒子里。
-	// 命中启动页的扫描缓存时这一步几乎瞬时。
+	// Git 分支名：打开面板时取一次（非仓库/失败 → undefined，行显示 --）。
 	const cwd = ctx.sessionManager.getCwd() || ctx.cwd;
-	let resources: SessionResources;
-	try {
-		resources = await collectSessionResources(cwd, mcpServersFromApi(pi));
-	} catch {
-		resources = EMPTY_RESOURCES;
-	}
+	const gitBranch = await currentGitBranch(cwd);
 
 	// overlay 的宽度 = 内容宽度（这样才是"盒子居中"，而不是"文字贴左"）。
 	// 宽度只能从 tui 问到，所以先让工厂算出 size.width；pi 会在工厂返回后解析
@@ -868,7 +843,7 @@ export async function showSessionInfoPanel(pi: ExtensionAPI, ctx: ExtensionConte
 				ctx,
 				() => done(undefined),
 				(tui as unknown as { terminal?: { rows?: number } }).terminal?.rows ?? 24,
-				resources,
+				gitBranch,
 			);
 			size.width = Math.min(
 				MAX_INNER + FRAME_EXTRA,

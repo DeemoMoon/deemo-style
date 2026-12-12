@@ -1619,19 +1619,23 @@ test("会话信息面板：内容 / 边框宽度 / 关闭 / 刷新", async () =>
 		"重构 ui-style",
 		"~/proj/demo",
 		"概览",
-		"加载",
-		"技能",
-		"扩展",
-		"MCP",
+		"创建",
+		"用时",
+		"轮次",
+		"分支",
+		"输入",
+		"输出",
+		"Total",
+		"命中",
+		"写入",
 	]) {
 		assert.ok(out.includes(expected), `面板缺少 ${expected}：\n${out}`);
 	}
-	// 概览：会话总时长（10:00:00 → 10:03:30 = 3 m 30 s）+ 分支规模
-	assert.ok(out.includes("3 m 30 s"), `应显示会话总时长：\n${out}`);
+	// 概览：累计用时（10:00:00 → 10:03:30 = 3 m 30 s）+ 分支条目数
+	assert.ok(out.includes("3 m 30 s"), `应显示累计用时：\n${out}`);
 	assert.ok(out.includes("4 条目"), `应显示分支条目数：\n${out}`);
-	// 上下文段：标题行带总量 / 窗口 / 百分比（这里有投影 + usage，所以会出现数值）
-	assert.match(out, /上下文\s+136k\/200k/, out);
-	assert.match(out, /68\.0%/, out);
+	// 上下文段已拆到 alt+c，本面板不再出现
+	assert.ok(!out.includes("上下文构成"), out);
 	// 会话 id 仍然不渲染
 	assert.ok(!out.includes("01JC-abcdef"), out);
 
@@ -1650,12 +1654,12 @@ test("会话信息面板：内容 / 边框宽度 / 关闭 / 刷新", async () =>
 	const after = render().join("\n");
 	assert.ok(after.includes("5 m 30 s"), `刷新后总时长应为 10:00:00 → 10:05:30：\n${after}`);
 
-	// 按 r 只重建一次投影：refresh() 一次，异步重扫资源回来后只换清单、不再投影
+	// 按 r 只重建一次投影：refresh() 一次即可（资源清单已拆到别的面板）
 	await new Promise((resolve) => setTimeout(resolve, 80));
 	assert.equal(
 		projections,
-		projectionsBeforeR + 1,
-		`r 后应只多 1 次投影（实际多了 ${projections - projectionsBeforeR} 次）`,
+		projectionsBeforeR,
+		`本面板不再读投影（上下文已拆到 alt+c），r 不应重建：多了 ${projections - projectionsBeforeR} 次`,
 	);
 
 	// Esc 关闭
@@ -4565,7 +4569,6 @@ test("信息面板：显示会话创建的具体日期时间（拿不到时退�
 		sessionName: "长会话",
 		cwd: "/tmp",
 		entryCount: 3,
-		resources: { skills: [], extensions: [], mcp: [] },
 		models: [],
 		modelIndex: -1,
 		// wallMs（首条→最后一条）只有 1 分钟，但会话创建于 2026-11-19 10:00:00
@@ -4575,10 +4578,8 @@ test("信息面板：显示会话创建的具体日期时间（拿不到时退�
 		.map((row) => strip(row.text))
 		.join("\n");
 	assert.match(text, /创建/, `应显示「创建」标签：\n${text}`);
-	// 拆成两行：第一行日期、第二行时刻（窄面板放得下）
-	assert.match(text, /2026年11月19日/, `第一行应是日期：\n${text}`);
-	assert.match(text, /10时00分00秒/, `第二行应是时刻：\n${text}`);
-	assert.doesNotMatch(text, /2026年11月19日 10时00分00秒/, `日期与时刻应分两行：\n${text}`);
+	// 日期与时刻同一行（窄面板放得下）
+	assert.match(text, /2026年11月19日 10时00分00秒/, `应显示完整创建时刻：\n${text}`);
 	assert.doesNotMatch(text, /2 h 0 m 0 s/, `不该显示相对时长：\n${text}`);
 
 	// 拿不到创建时间（createdAt = 0）→ 退回相对时长 wallMs
