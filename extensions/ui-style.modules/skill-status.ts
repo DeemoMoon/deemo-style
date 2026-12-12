@@ -11,7 +11,7 @@
  *   - loaded   完全加载：正文已被 `/skill:name` 注入当前会话（分支里有
  *     `<skill name="…" location="…">…</skill>` 块）。
  *
- * 本模块只做「纯逻辑」：定义三态、从消息内容里认出已完全加载的技能名、把扫描清单
+ * 本模块只做「纯逻辑 + 着色」：定义三态、从消息内容里认出已完全加载的技能名、把扫描清单
  * 按三态合并（buildSkillStatuses）、算成三个计数（countSkillStates）并拼成
  * `Skill(2/12/28)`（formatSkillCounts，只给 loaded 上绿）。「有哪些技能 / 是否启用」
  * 由 resource-scan.ts 的扫描负责（经 resource-cache.ts 的 `collectSkillEntries` 取）。
@@ -69,16 +69,28 @@ export function buildSkillStatuses(
 }
 
 /**
- * 状态栏一个技能三个计数：已完全加载 / 已启用（含已载）/ 扫描总数（含未启用）。未知槽位缺省。
+ * 已知清单：三个数齐全，且恒有 `loaded ≤ enabledWithLoaded ≤ total`
+ * （`countSkillStates` 构造）。
+ */
+export interface KnownSkillCounts {
+	loaded: number;
+	enabledWithLoaded: number;
+	total: number;
+}
+
+/**
+ * 清单未扫到（扫描飞行中或失败）：只知道已载，另两位未知（显示成 `-`）。
  *
  * `enabledWithLoaded` 特意不叫 `enabled`：`SkillStatus.state === "enabled"` 是**不含**
  * loaded 的三态之一，同一个词两种含义最容易读错（见 GLOSSARY「技能计数」条）。
  */
-export interface SkillCounts {
+export interface UnknownSkillCounts {
 	loaded: number;
-	enabledWithLoaded?: number;
-	total?: number;
+	enabledWithLoaded?: undefined;
+	total?: undefined;
 }
+
+export type SkillCounts = KnownSkillCounts | UnknownSkillCounts;
 
 /**
  * 从三态清单算出 `Skill(已载/启用/总)` 的三个数。
@@ -86,7 +98,7 @@ export interface SkillCounts {
  * `enabledWithLoaded` 把「非 disabled」都计入（含 loaded）、`total` 就是条数（含 disabled），
  * 所以恒有 `loaded ≤ enabledWithLoaded ≤ total`——不会再出现「已加载 5 个但只有 3 个启用」这种自相矛盾的显示。
  */
-export function countSkillStates(statuses: readonly SkillStatus[]): SkillCounts {
+export function countSkillStates(statuses: readonly SkillStatus[]): KnownSkillCounts {
 	let loaded = 0;
 	let enabledWithLoaded = 0;
 	for (const status of statuses) {
@@ -101,15 +113,17 @@ export function countSkillStates(statuses: readonly SkillStatus[]): SkillCounts 
  * 把三个计数拼成状态栏的 `Skill(2/12/28)`。
  *
  * - 只有 loaded 那一位取绿（正文真的进了上下文，且多一个就是多花上下文），其余中性；
- * - 未知槽位（enabledWithLoaded/total 缺省）写成 `-`，“未知”与“0 个”不混；
+ * - 未知（`total` 缺省）只写已载，另两位写 `-`，“未知”与“0 个”不混；
+ * - 已知时内部再 clamp 一次，即便传入损坏的计数也守住 已载 ≤ 启用 ≤ 总；
  * - 真零（已载与总数都是 0）返回空串，调用方连分隔符一起不拼。
  */
 export function formatSkillCounts(counts: SkillCounts): string {
-	if (counts.loaded === 0 && counts.total === 0) return "";
-	const loaded = counts.loaded > 0 ? fg24(ACCENT_GREEN, String(counts.loaded)) : String(counts.loaded);
-	const enabled = counts.enabledWithLoaded === undefined ? "-" : String(counts.enabledWithLoaded);
-	const total = counts.total === undefined ? "-" : String(counts.total);
-	return `Skill(${loaded}/${enabled}/${total})`;
+	const loadedText = counts.loaded > 0 ? fg24(ACCENT_GREEN, String(counts.loaded)) : String(counts.loaded);
+	if (counts.total === undefined) return `Skill(${loadedText}/-/-)`;
+	const enabled = Math.max(counts.loaded, counts.enabledWithLoaded);
+	const total = Math.max(enabled, counts.total);
+	if (total === 0) return "";
+	return `Skill(${loadedText}/${enabled}/${total})`;
 }
 
 /** `<skill name="x" …>` 块里的技能名。 */

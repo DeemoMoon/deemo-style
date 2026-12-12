@@ -214,7 +214,7 @@ extensions/ui-style.modules/
   context-bar.ts    上下文色条 + 档位阈值
   context-breakdown.ts 上下文构成拆分（面板用：按来源估算 token）
   session-stats.ts  会话统计口径（token / 费用 / 缓存 / 用时）
-  skill-status.ts  技能三态 + 状态栏计数（纯逻辑）
+  skill-status.ts  技能三态 + 状态栏计数（纯逻辑 + 着色）
   panel-views.ts    工具面板的视图层（标题/组合视图/ls 圆角框/web 参数行与结果窗口）
   panel-kit.ts      面板工具集（计时、状态结算、标题/正文装配、结果区前置）
   panels.ts         本地工具面板（read/write/edit/grep/find/ls/bash/codemode/powershell）+ 注册

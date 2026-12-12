@@ -2326,6 +2326,12 @@ test("formatSkillCounts：Skill(已载/启用/总)，只给 loaded 上绿；未�
 	// 未回且 loaded=0：显示 0/-/-（未知 != 零，不能隐藏）。
 	assert.equal(formatSkillCounts({ loaded: 0 }), "Skill(0/-/-)");
 
+	// 损坏的计数（启用/总数小于已载）也守住单调：内部 clamp，不输出 2/1/0。
+	assert.equal(
+		formatSkillCounts({ loaded: 2, enabledWithLoaded: 1, total: 0 }),
+		`Skill(${GREEN}2\x1b[39m/2/2)`,
+	);
+
 	// 真零：整段空串，由调用方决定连分隔符一起不拼。
 	assert.equal(formatSkillCounts({ loaded: 0, enabledWithLoaded: 0, total: 0 }), "");
 });

@@ -169,9 +169,11 @@ class StatusLineFooter implements Component {
 	private skillsCwd: string | undefined;
 	/** 飞行中的技能清单请求（避免重复发起）。 */
 	private skillsPending = false;
+	/** 上一次扫描失败了（避免每个事件都重扫；换 cwd 或功能重开时复位）。 */
+	private skillsFailed = false;
 	/** 当前分支里已「完全加载」的技能名（从 `<skill>` 块解析）。 */
 	private readonly loadedSkills = new Set<string>();
-	/** 第二行 `Skill(loaded/enabled/total)` 的三个数；undefined = 功能关闭/未算。 */
+	/** 第二行 `Skill(已载/启用/总)` 的三个数；undefined = 功能关闭/未算。 */
 	private skillCounts: SkillCounts | undefined;
 
 	/** git 状态缓存（undefined = 还没拿到）。 */
@@ -259,24 +261,33 @@ class StatusLineFooter implements Component {
 	 */
 	private ensureSkills(cwd: string): void {
 		if (!FEATURES.statuslineSkills || this.disposed) return;
-		if (this.skillsCwd === cwd && (this.skillEntries !== undefined || this.skillsPending)) return;
+		if (this.skillsCwd === cwd && (this.skillEntries !== undefined || this.skillsPending || this.skillsFailed)) {
+			return;
+		}
 		this.skillsCwd = cwd;
 		this.skillEntries = undefined;
+		this.skillsFailed = false;
 		this.skillsPending = true;
 		const requestCwd = cwd;
 		void collectSkillEntries(cwd).then(
 			(entries) => this.skillsArrived(requestCwd, entries),
-			() => this.skillsArrived(requestCwd, []),
+			() => this.skillsArrived(requestCwd, undefined),
 		);
 	}
 
-	/** 技能清单回来了（成功/失败同一出口）：写入、重算计数、重绘。 */
+	/**
+	 * 技能清单回来了：写入、重算计数、重绘。
+	 *
+	 * `entries === undefined` 表示扫描失败：保留「未知」而非伪装成空清单（否则会
+	 * 显示成 `Skill(n/n/n)`，骗人）。失败后置 `skillsFailed` 防重试风暴，换 cwd 才重扫。
+	 */
 	private skillsArrived(
 		requestCwd: string,
-		entries: ReadonlyArray<{ name: string; enabled: boolean }>,
+		entries: ReadonlyArray<{ name: string; enabled: boolean }> | undefined,
 	): void {
 		if (this.disposed || this.skillsCwd !== requestCwd) return;
 		this.skillEntries = entries;
+		this.skillsFailed = entries === undefined;
 		this.skillsPending = false;
 		this.recomputeSkillCounts();
 		this.revision += 1;
@@ -321,11 +332,8 @@ class StatusLineFooter implements Component {
 		innerWidth: number,
 		separator: string,
 	): string {
-		// 技能尾：`Skill(1/2/3)`；功能关闭/未算时为空，真零时 formatSkillCounts 也回空串。
-		const skillTail =
-			FEATURES.statuslineSkills && this.skillCounts !== undefined
-				? formatSkillCounts(this.skillCounts)
-				: "";
+		// 技能尾：`Skill(1/2/3)`；功能关闭/未算时 skillCounts 为 undefined，真零时 formatSkillCounts 回空串。
+		const skillTail = this.skillCounts === undefined ? "" : formatSkillCounts(this.skillCounts);
 		let tailPart = skillTail === "" ? "" : `${separator}${skillTail}`;
 		if (visibleWidth(tailPart) >= innerWidth) tailPart = "";
 		const baseBudget = Math.max(1, innerWidth - visibleWidth(tailPart));
