@@ -49,9 +49,10 @@ import {
 import { collectSkillEntries } from "./resource-cache.ts";
 import {
 	buildSkillStatuses,
+	countSkillStates,
 	extractLoadedSkillNames,
-	formatSkillStatus,
-	type SkillStatus,
+	formatSkillCounts,
+	type SkillCounts,
 } from "./skill-status.ts";
 // 注意：缓存命中率是"越高越好"，用 hitRateText（levelOf 是"越高越糟"，别混）
 import { contextPercentRgb, hitRateText, renderContextBar } from "./context-bar.ts";
@@ -170,6 +171,8 @@ class StatusLineFooter implements Component {
 	private skillsPending = false;
 	/** 当前分支里已「完全加载」的技能名（从 `<skill>` 块解析）。 */
 	private readonly loadedSkills = new Set<string>();
+	/** 第二行 `Skill(loaded/enabled/total)` 的三个数；undefined = 功能关闭/未算。 */
+	private skillCounts: SkillCounts | undefined;
 
 	/** git 状态缓存（undefined = 还没拿到）。 */
 	private gitStatusValue: GitStatus | null | undefined;
@@ -238,6 +241,7 @@ class StatusLineFooter implements Component {
 		}
 		// 技能清单异步加载（与启动页共享扫描缓存），拿到后 revision++ 触发重绘。
 		this.ensureSkills(cwd);
+		this.recomputeSkillCounts();
 
 		if (render) this.tui.requestRender();
 		this.revision += 1;
@@ -265,6 +269,7 @@ class StatusLineFooter implements Component {
 				if (this.disposed || this.skillsCwd !== requestCwd) return;
 				this.skillEntries = entries;
 				this.skillsPending = false;
+				this.recomputeSkillCounts();
 				this.revision += 1;
 				this.tui.requestRender();
 			},
@@ -272,6 +277,7 @@ class StatusLineFooter implements Component {
 				if (this.disposed || this.skillsCwd !== requestCwd) return;
 				this.skillEntries = [];
 				this.skillsPending = false;
+				this.recomputeSkillCounts();
 				this.revision += 1;
 				this.tui.requestRender();
 			},
@@ -288,50 +294,53 @@ class StatusLineFooter implements Component {
 		}
 	}
 
-	/** 技能条：只列技能名（完全加载绿 / 启用正常色 / 未启用灰），无符号；无技能时返回空串。 */
-	private skillSegment(statuses: readonly SkillStatus[]): string {
-		if (!FEATURES.statuslineSkills || statuses.length === 0) return "";
-		return statuses.map(formatSkillStatus).join("  ");
+	/**
+	 * 重算第二行的技能计数（扫到的三态清单 + 已加载集合 → 已载/启用/总）。
+	 *
+	 * 清单还没拿到时只知 loaded、另两位未知（显示成 `-`）；真零由 formatSkillCounts
+	 * 返回空串隐藏整段。
+	 */
+	private recomputeSkillCounts(): void {
+		if (!FEATURES.statuslineSkills || this.disposed) {
+			this.skillCounts = undefined;
+			return;
+		}
+		this.skillCounts =
+			this.skillEntries === undefined
+				? { loaded: this.loadedSkills.size }
+				: countSkillStates(buildSkillStatuses(this.skillEntries, this.loadedSkills));
 	}
 
 	/**
-	 * 第二行：会话名 • git • 目录 + 技能（原来的第三行已并入）。
+	 * 第二行：会话名 • git • 目录 + `Skill(已载/启用/总)`。
 	 *
-	 * 目录过长时从左侧缩（保住末段项目名）；技能放在行尾，放不下才截断技能条。
+	 * 技能只占一个短尾（不再铺开名字：技能一多就 356 列，永远截断），目录过长时
+	 * 从左侧缩（保住末段项目名）；窄到连技能尾都放不下时丢掉尾。
 	 */
 	private renderInfoLine(
 		headParts: readonly string[],
 		innerWidth: number,
 		separator: string,
 	): string {
-		// 三态合并规则全在 skill-status.ts 里（buildSkillStatuses）。
-		const statuses = FEATURES.statuslineSkills
-			? buildSkillStatuses(this.skillEntries, this.loadedSkills)
-			: [];
-		const skillSeg = this.skillSegment(statuses);
-		const sepWidth = visibleWidth(separator);
+		// 技能尾：`Skill(1/2/3)`；功能关闭/未算时为空，真零时 formatSkillCounts 也回空串。
+		const skillTail =
+			FEATURES.statuslineSkills && this.skillCounts !== undefined
+				? formatSkillCounts(this.skillCounts)
+				: "";
+		let tailPart = skillTail === "" ? "" : `${separator}${skillTail}`;
+		if (visibleWidth(tailPart) >= innerWidth) tailPart = "";
+		const baseBudget = Math.max(1, innerWidth - visibleWidth(tailPart));
 
 		const head = headParts.filter((part) => part !== "").join(separator);
 		const headWidth = visibleWidth(head);
-		const headSep = head ? sepWidth : 0;
-
-		// 技能最多占一半，剩下给「会话 • git • 目录」；目录再从左侧缩短。
-		const skillWidth = visibleWidth(skillSeg);
-		const skillReserve =
-			skillWidth > 0 ? Math.min(skillWidth, Math.max(0, Math.floor(innerWidth * 0.5))) : 0;
-		const cwdBudget = Math.max(
-			1,
-			innerWidth - headWidth - headSep - (skillReserve > 0 ? skillReserve + sepWidth : 0),
+		const headSep = head ? visibleWidth(separator) : 0;
+		const cwdLine = shortenPathLine(
+			this.cwdText.short,
+			Math.max(1, baseBudget - headWidth - headSep),
 		);
-		const cwdLine = shortenPathLine(this.cwdText.short, cwdBudget);
-
-		const base = [head, cwdLine].filter((part) => part !== "").join(separator);
-		if (visibleWidth(base) > innerWidth) return truncateBold(base, innerWidth);
-		if (skillSeg === "") return base;
-
-		const remaining = innerWidth - visibleWidth(base) - (base ? sepWidth : 0);
-		if (remaining <= 1) return base;
-		return `${base}${separator}${truncateBold(skillSeg, remaining)}`;
+		let base = [head, cwdLine].filter((part) => part !== "").join(separator);
+		if (visibleWidth(base) > baseBudget) base = truncateBold(base, baseBudget);
+		return `${base}${tailPart}`;
 	}
 
 	/**

@@ -116,8 +116,9 @@ import {
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import {
 	buildSkillStatuses,
+	countSkillStates,
 	extractLoadedSkillNames,
-	formatSkillStatus,
+	formatSkillCounts,
 } from "../extensions/ui-style.modules/skill-status.ts";
 
 /** 只做“不改变文本”的 theme 替身，方便断言纯文本行为。 */
@@ -2287,25 +2288,46 @@ test("A1 回归：第二个模块实例 patch 同一槽位时，original 必须�
 	assert.deepEqual(calls, ["pi"], "unpatch 后必须回到 pi 的原方法");
 });
 
-test("技能三态：只显示名字，完全加载绿 / 启用正常色 / 未启用灰", () => {
-	// loaded → 绿色前景（ACCENT_GREEN = 95,191,127），只剩名字。
-	const loaded = formatSkillStatus({ name: "pdf", state: "loaded" });
-	assert.ok(loaded.includes("pdf"), loaded);
-	assert.ok(loaded.includes("\x1b[38;2;95;191;127m"), loaded);
+test("countSkillStates：已启用含完全加载、总数含未启用，三数恒单调", () => {
+	const statuses = [
+		{ name: "a", state: "loaded" },
+		{ name: "b", state: "enabled" },
+		{ name: "c", state: "disabled" },
+		{ name: "d", state: "enabled" },
+	];
+	// loaded=1；enabled = loaded + enabled = 1 + 2 = 3；total 含 disabled = 4。
+	assert.deepEqual(countSkillStates(statuses), { loaded: 1, enabled: 3, total: 4 });
 
-	// enabled → 正常前景色：不包任何 SGR，原样就是名字。
-	const enabled = formatSkillStatus({ name: "xlsx", state: "enabled" });
-	assert.equal(enabled, "xlsx");
+	// 空清单：三个都是 0（真零要不要隐藏由 formatSkillCounts 决定，不在这层）。
+	assert.deepEqual(countSkillStates([]), { loaded: 0, enabled: 0, total: 0 });
 
-	// disabled → 灰色（MUTED = 128,128,128），只剩名字。
-	const disabled = formatSkillStatus({ name: "old", state: "disabled" });
-	assert.ok(disabled.includes("old"), disabled);
-	assert.ok(disabled.includes("\x1b[38;2;128;128;128m"), disabled);
+	// 全是 loaded：enabled 与 total 必须跟上（loaded ⊆ enabled ⊆ total）。
+	assert.deepEqual(
+		countSkillStates([
+			{ name: "x", state: "loaded" },
+			{ name: "y", state: "loaded" },
+		]),
+		{ loaded: 2, enabled: 2, total: 2 },
+	);
+});
 
-	// 不带任何状态符号（◉ ◐ ○ 都不应出现）。
-	for (const out of [loaded, enabled, disabled]) {
-		assert.ok(!/[◉◐○]/.test(out), out);
-	}
+test("formatSkillCounts：Skill(已载/启用/总)，只给 loaded 上绿；未知写 -、真零隐藏", () => {
+	const GREEN = "\x1b[38;2;95;191;127m";
+
+	// 三个数都知道：只有 loaded 那一位带绿，其余不包 SGR。
+	const known = formatSkillCounts({ loaded: 1, enabled: 2, total: 3 });
+	assert.equal(known, `Skill(${GREEN}1\x1b[39m/2/3)`);
+
+	// loaded=0：不上绿（0 不是“有东西进了上下文”）。
+	assert.equal(formatSkillCounts({ loaded: 0, enabled: 3, total: 3 }), "Skill(0/3/3)");
+
+	// 扫描未回：enabled/total 写成 -；loaded 仍带绿。
+	assert.equal(formatSkillCounts({ loaded: 2 }), `Skill(${GREEN}2\x1b[39m/-/-)`);
+	// 未回且 loaded=0：显示 0/-/-（未知 != 零，不能隐藏）。
+	assert.equal(formatSkillCounts({ loaded: 0 }), "Skill(0/-/-)");
+
+	// 真零：整段空串，由调用方决定连分隔符一起不拼。
+	assert.equal(formatSkillCounts({ loaded: 0, enabled: 0, total: 0 }), "");
 });
 
 test("buildSkillStatuses：清单未到 / 三态合并 / 清单外仍加载，三条规则都住在纯函数里", () => {

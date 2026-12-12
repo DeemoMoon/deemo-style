@@ -81,6 +81,10 @@ _Avoid_: 别把两者都叫「百分比」；`levelOf` 属占用率，`hitRateTe
 `disabled` 未启用 / `enabled` 启用（只有名称+描述进了系统提示）/ `loaded` 完全加载（正文已注入当前会话）三态；合并规则由 `buildSkillStatuses()` 决定。
 _Avoid_: 已加载/未加载（二态说法会把 `enabled` 整档漏掉）
 
+**技能计数（skill counts）**：
+状态栏第二行的 `Skill(已载/启用/总)`：`已载` = `loaded` 条数（数字取绿）/ `启用` = `loaded + enabled` 条数（**含已载**）/ `总` = 三态全部条数（含 `disabled`），恒有 已载 ≤ 启用 ≤ 总；由 `countSkillStates()` 从三态清单算出。清单未扫到时未知位写 `-`，真为零则整段隐藏。
+_Avoid_: 把“总”写成“全部启用”（会与中间数混淆）；“已载”与“已加载”混用（本仓库统一叫「完全加载 / 已载」）
+
 **收敛（reconcile）**：
 刚切换模型时 `ctx.model` 可能慢一帧，用本地权威值收敛显示（`reconcileModel()`）；ctx 追上后本地值即作废。
 _Avoid_: 同步、对齐（「对齐」在本仓库专指列宽对齐）

@@ -2,6 +2,14 @@
 
 ## [未发布]
 
+### 状态栏：技能改为 `Skill(已载/启用/总)` 计数
+
+- 第二行原先把每个技能名铺开（本仓库 28 个名 = 356 列），一行永远截断；又按字母序截断，晚字母技能的「完全加载」（绿）永远看不见。
+- 改为只报三个计数：`Skill(已载/启用/总)`（已载取绿、未知写 `-`、真零隐藏整段）。目录拿回被「技能最多占一半」挤掉的宽度。
+- `skill-status.ts`：删 `formatSkillStatus()`（名字下线后仅测试在调，按「审计仅测试导出」删掉），新增 `countSkillStates()` / `formatSkillCounts()`；`buildSkillStatuses()` 不动。
+- 逐名清单待信息面板重设计后提供。
+- 用例 214 → **216**（pure 102 → 103：删 1 条名字着色、加 `countSkillStates` / `formatSkillCounts` 两条；behavior 112 → 113：加 1 条状态栏渲染）。
+
 ### 文档：README 的数字与发版口径修正
 
 - `README` 目录结构：`extensions/ui-style.ts` 入口 21 → **22 行**（加文件头注释后没跟着改）。

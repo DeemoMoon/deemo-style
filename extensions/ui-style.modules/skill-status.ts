@@ -1,5 +1,5 @@
 /**
- * 技能加载三态（状态栏第二行「目录后面」展示用；原第三行已并入第二行）
+ * 技能三态与状态栏计数（`Skill(已载/启用/总)`）
  *
  * pi 是「渐进式加载」：技能在磁盘上被发现后，默认只把「名称 + 描述」写进系统提示；
  * 命中任务或执行 `/skill:name` 时，才把完整 SKILL.md 正文注入会话。于是同一条技能
@@ -11,17 +11,13 @@
  *   - loaded   完全加载：正文已被 `/skill:name` 注入当前会话（分支里有
  *     `<skill name="…" location="…">…</skill>` 块）。
  *
- * 本模块只做「纯逻辑 + 着色」：从消息内容里认出已完全加载的技能名、把一条技能按状态
- * 着色（只显示名字，不带状态符号：完全加载绿色 / 启用正常色 / 未启用灰色）。「有哪些
- * 技能 / 是否启用」由 resource-scan.ts 的扫描负责（经 resource-cache.ts 的 `collectSkillEntries` 取）。
+ * 本模块只做「纯逻辑」：定义三态、从消息内容里认出已完全加载的技能名、把扫描清单
+ * 按三态合并（buildSkillStatuses）、算成三个计数（countSkillStates）并拼成
+ * `Skill(2/12/28)`（formatSkillCounts，只给 loaded 上绿）。「有哪些技能 / 是否启用」
+ * 由 resource-scan.ts 的扫描负责（经 resource-cache.ts 的 `collectSkillEntries` 取）。
  */
 
-import {
-	ACCENT_GREEN,
-	fg24,
-	MUTED,
-	RESET_FG,
-} from "./theme.ts";
+import { ACCENT_GREEN, fg24 } from "./theme.ts";
 
 /** 技能加载三态。 */
 export type SkillLoadState = "loaded" | "enabled" | "disabled";
@@ -72,19 +68,46 @@ export function buildSkillStatuses(
 	return statuses;
 }
 
-/** 把一条技能按状态着色：完全加载=绿色 / 启用=正常色 / 未启用=灰色。 */
-export function formatSkillStatus(skill: SkillStatus): string {
-	switch (skill.state) {
-		case "loaded":
-			// 完全加载：正文已在上下文里，绿色。
-			return fg24(ACCENT_GREEN, skill.name);
-		case "enabled":
-			// 启用：正常前景色（不包任何 SGR）。
-			return skill.name;
-		case "disabled":
-			// 未启用：压暗成灰色。
-			return `${MUTED}${skill.name}${RESET_FG}`;
+/** 状态栏一个技能三个计数：已完全加载 / 已启用（含 loaded）/ 扫描总数（含 disabled）。未知槽位缺省。 */
+export interface SkillCounts {
+	loaded: number;
+	enabled?: number;
+	total?: number;
+}
+
+/**
+ * 从三态清单算出 `Skill(loaded/enabled/total)` 的三个数。
+ *
+ * enabled 含 loaded、total 含 disabled，所以恒有 `loaded ≤ enabled ≤ total`——
+ * 不会再出现「已加载 5 个但只有 3 个启用」这种自相矛盾的显示。
+ */
+export function countSkillStates(statuses: readonly SkillStatus[]): SkillCounts {
+	let loaded = 0;
+	let enabled = 0;
+	for (const status of statuses) {
+		if (status.state === "loaded") {
+			loaded += 1;
+			enabled += 1;
+		} else if (status.state === "enabled") {
+			enabled += 1;
+		}
 	}
+	return { loaded, enabled, total: statuses.length };
+}
+
+/**
+ * 把三个计数拼成状态栏的 `Skill(2/12/28)`。
+ *
+ * - 只有 loaded 那一位取绿（正文真的进了上下文，且多一个就是多花上下文），其余中性；
+ * - 未知槽位（enabled/total 缺省）写成 `-`，“未知”与“0 个”不混；
+ * - 真零（total === 0）返回空串，调用方连分隔符一起不拼。
+ */
+export function formatSkillCounts(counts: SkillCounts): string {
+	if (counts.total === 0) return "";
+	const loaded = counts.loaded > 0 ? fg24(ACCENT_GREEN, String(counts.loaded)) : String(counts.loaded);
+	const enabled = counts.enabled === undefined ? "-" : String(counts.enabled);
+	const total = counts.total === undefined ? "-" : String(counts.total);
+	return `Skill(${loaded}/${enabled}/${total})`;
 }
 
 /** `<skill name="x" …>` 块里的技能名。 */

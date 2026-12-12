@@ -1019,6 +1019,106 @@ test("状态栏档位文字不单独上色（走主题 text 色，档位色交�
 	}
 });
 
+test("状态栏第二行：技能只显示 Skill(已载/启用/总)，不再铺开名字，目录不被挤没", async () => {
+	const { setupStatusline } = await jiti.import(
+		fileURLToPath(new URL("../extensions/ui-style.modules/statusline.ts", import.meta.url)),
+	);
+	const cwd = mkdtempSync(join(tmpdir(), "ui-style-skill-count-"));
+	// 12 个技能：奇数为禁用（disable-model-invocation），偶数启用。
+	mkdirSync(join(cwd, ".pi", "skills"), { recursive: true });
+	for (let i = 0; i < 12; i += 1) {
+		const name = `aaa-${String(i).padStart(2, "0")}`;
+		const dir = join(cwd, ".pi", "skills", name);
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(
+			join(dir, "SKILL.md"),
+			`---\nname: ${name}\ndescription: demo\n${i % 2 === 1 ? "disable-model-invocation: true\n" : ""}---\n正文\n`,
+		);
+	}
+	const branch = [
+		{
+			message: {
+				role: "user",
+				content: '<skill name="zzz-loaded" location="/x/SKILL.md">正文</skill>',
+			},
+		},
+	];
+
+	const localHandlers = new Map();
+	const pi = {
+		on(event, fn) {
+			localHandlers.set(event, [...(localHandlers.get(event) ?? []), fn]);
+		},
+		getThinkingLevel: () => "off",
+	};
+	setupStatusline(pi);
+	let footer;
+	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const footerData = {
+		getGitBranch: () => "main",
+		getExtensionStatuses: () => new Map(),
+		getAvailableProviderCount: () => 1,
+		onBranchChange: () => () => {},
+	};
+	const sessionManager = {
+		getCwd: () => cwd,
+		getSessionId: () => "session-skill-count",
+		getSessionName: () => "技能计数用例",
+		getLeafId: () => "leaf-skill",
+		getBranch: () => branch,
+		getEntries: () => branch,
+		getLeafEntry: () => undefined,
+		getEntry: () => undefined,
+		getLabel: () => undefined,
+		getHeader: () => null,
+		getTree: () => [],
+		buildContextEntries: () => [],
+		buildSessionProjection: () => ({}),
+	};
+	const ctx = {
+		mode: "tui",
+		cwd,
+		model: { id: "demo", provider: "p", contextWindow: 200_000 },
+		sessionManager,
+		getContextUsage: () => ({ tokens: 1000, contextWindow: 200_000, percent: 0.5 }),
+		ui: {
+			theme,
+			setFooter(factory) {
+				footer = factory(tui, theme, footerData);
+			},
+		},
+	};
+	try {
+		for (const handler of localHandlers.get("session_start") ?? []) {
+			await handler({ type: "session_start" }, ctx);
+		}
+		// 技能清单是异步扫的（与启动页共享缓存），等它落地。
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		assert.ok(footer, "footer 没挂上");
+
+		const raw = footer.render(120)[1] ?? "";
+		const line2 = strip(raw);
+		// loaded=1：branch 里的 zzz-loaded；总数含本机用户级技能，所以只钉“有 1 个已载”。
+		assert.match(line2, /Skill\(1\/\d+\/\d+\)/, line2);
+		assert.ok(raw.includes("\x1b[38;2;95;191;127m1\x1b[39m"), "loaded 数应取绿");
+		// 名字全部下线：12 个 aaa-* 与 zzz-loaded 都不应出现在第二行。
+		for (let i = 0; i < 12; i += 1) {
+			assert.ok(!line2.includes(`aaa-${String(i).padStart(2, "0")}`), line2);
+		}
+		assert.ok(!line2.includes("zzz-loaded"), line2);
+		assert.ok(line2.includes("技能计数用例"), line2);
+		for (const width of [40, 80, 120]) {
+			for (const line of footer.render(width)) {
+				assert.ok(visibleWidth(line) <= width, `width=${width} 超宽：${visibleWidth(line)}`);
+			}
+		}
+	} finally {
+		for (const handler of localHandlers.get("session_shutdown") ?? []) {
+			await handler({ type: "session_shutdown" });
+		}
+	}
+});
+
 test("输入框边框按思考档位上色（off 默认 / low 青 / high 黄 / max 红），bash 模式仍走 bashMode", async () => {
 	const { setupRoundedEditor } = await import("../extensions/ui-style.modules/editor.ts");
 	const localHandlers = new Map();
