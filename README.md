@@ -206,7 +206,10 @@ extensions/ui-style.modules/
   context-breakdown.ts 上下文构成拆分（面板用：按来源估算 token）
   session-stats.ts  会话统计口径（token / 费用 / 缓存 / 用时）
   skill-status.ts  技能加载三态（纯逻辑 + 着色）
-  panels.ts         工具面板
+  panel-views.ts    工具面板的视图层（标题/组合视图/ls 圆角框/web 参数行与结果窗口）
+  panel-kit.ts      面板工具集（计时、状态结算、标题/正文装配、结果区前置）
+  panels.ts         本地工具面板（read/write/edit/grep/find/ls/bash/codemode/powershell）+ 注册
+  web-tool-panel.ts web_search / web_fetch 的面板（标题 + 参数行 + 4 行窗口）
   edit-preview.ts   edit 工具的执行中 diff 预览（与 pi edit 语义对齐）
   assistant.ts      助手消息（原型补丁）
   user-message.ts   用户消息（原型补丁 + markdown 变换）

@@ -24,7 +24,10 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `compaction-state.ts` | **压缩原因**（`manual` / `threshold` / `overflow`）这个会话级可变状态 + 按原因区分的文案：压缩摘要块在事件里写、输入框 Loader 指示器补丁读（Loader 拿不到结构化 reason）。以前住在 `text.ts` 的「统一动画节拍」一节下面，与节拍无关 |
 | `pi-shapes.ts` | **pi 的形状镜像（适配器层）**：`ContextUsageLike` / `UsageLike` / `ThinkingContentLike` / `InfoMessageLike` / `ToolRenderContextLike` / `ToolResultLike` / `RenderResultOptionsLike` / `KeyHintFn`，以及 `resolveKeyHint`（优先用渲染上下文给的 keyHint，没有才退回包里的实现）。只描述外部契约，**不 import 任何业务模块** |
 | `motion.ts` | **动画层**，数分三类：**节拍**（`ANIMATION_TICK_MS`，唯一旋钮 + `subscribeAnimationTick` 的单例定时器）、**缓存粒度**（`SIGNATURE_TICK_MS` = 节拍、`SIGNATURE_TICK_FAST_MS` = 节拍 ÷2，不许出现第三个数）、**观感参数**（扫光周期、思考快照节拍、月相/呼吸/沙漏）。另有标题扫光族（`shimmerPosition` / `shimmerFrame` / `shimmerText` + SGR 量化缓存），相位是纯函数，不新开定时器 |
-| `panels.ts` | 工具面板（bash / codemode / read / write / edit / grep / find / ls / powershell）；收起态统一 3 行尾窗，展开态 ls 用圆角框 |
+| `panels.ts` | **工具配置与注册**：标题规格表（bash / codemode / read / write / edit / grep / find / ls / powershell / web_search / web_fetch）、各工具的面板工厂、工具名 → 工厂的查表。收起态统一 3 行尾窗，展开态 ls 用圆角框 |
+| `panel-views.ts` | 工具面板的**视图层**（只回答「怎么画」）：`PanelHeaderView`（图标 + 着色工具名 + 时钟 + 耗时）、`HeaderBodyView`（标题 + 可选取参数行）、`LsBoxView`（圆角虚线框，500/800 行封顶）、`previewView` / `lsView`，以及共用契约 `PanelHeaderSpec` / `PanelState` / `ResultView` |
+| `panel-kit.ts` | 工具面板的**工具集**（回答「什么时候画什么」）：`usePanelClock`（从块出现计到结果返回）、`settlePanelState`（收尾定格）、`panelHeader` / `panelResultBody` / `panelRenderCall`（通用装配）、`emptyResult`、`liveOutputText` / `cleanedTailText`（partial 只取尾部 8KB 再清洗） |
+| `web-tool-panel.ts` | `web_search` / `web_fetch` 的面板：标题 + 参数行（`query` / URL）+ **4 行头部窗口**（搜索结果是清单、网页正文从头读，与其它工具的尾窗相反） |
 | `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 过程摘要），可单测；块缓存签名收 `now`（不读墙钟）（结论取头 `conclusionHead` 已移回 `text.ts`） |
 | `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 标题 + `⎿` 固定 5 行窗口（折叠）/ 全文（展开）；另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」） |
 | `subagent-block.ts` | **子代理块渲染**：`AgentBlockView`（块标题 → 黄色「任务」→ 滚动输出 / 结论头 4 行 → 过程摘要 → 底行）与行拼装助手；单个/并行/链式共用 |

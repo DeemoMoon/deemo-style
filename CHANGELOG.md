@@ -2,6 +2,16 @@
 
 ## [未发布]
 
+### 深化：panels 拆成 配置 / 视图 / 工具集 / web 四块
+
+- `panels.ts` **1,031 → 362 行**，只剩「工具配置 + 注册」：标题规格表、各工具的面板工厂、工具名 → 工厂的查表。
+- 拆出三块：
+  - `panel-views.ts`（331 行）：视图层——`PanelHeaderView` / `HeaderBodyView` / `LsBoxView` / `previewView` / `lsView`，以及共用契约 `PanelHeaderSpec` / `PanelState` / `ResultView`；
+  - `panel-kit.ts`（256 行）：工具集——计时（`usePanelClock`）、收尾定格、标题与结果区的通用装配、partial 尾取；
+  - `web-tool-panel.ts`（194 行）：`web_search` / `web_fetch` 整族（含它们自己的参数行与**头部**窗口——与本地工具的尾窗相反）。
+- 依赖方向单一：`panels → {kit, views, web}`、`kit → views`、`web → {kit, views}`；`views` 在最下层，只依赖共享层与 pi 类型，没有任何反向依赖。
+- 行为零变化：208 用例全绿、41 个模块、static-check 与 `tsc`（默认 / `--strict`）通过。
+
 ### 深化：assistant 的鼠标换算提成纯函数
 
 - `assistant.ts` 里把**显示坐标**换算回「未打补丁时」坐标的逻辑，从 `patchedHandleMouse`
