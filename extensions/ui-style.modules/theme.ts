@@ -41,7 +41,9 @@ export const FEATURES = {
 	jumpToReplyStart: true,
 	/** 运行中块的标题扫光（图标 + 工具名 / 思考中 / `!` 短命令）。 */
 	shimmerTitle: true,
-	/** 会话信息面板（`alt+i`，只注册快捷键，不注册 /info）：模型/token/费用/上下文/用时/目录。 */
+	/** 技能、扩展与 MCP 面板（`alt+r`，只注册快捷键）。 */
+	resourcesPanel: true,
+	/** 会话信息面板（`alt+i`，只注册快捷键，不注册 /info）：模型/思考/名称 + 时间/分支/目录 + Token/缓存/费用。 */
 	sessionInfoPanel: true,
 	/** 兼容性自检面板（`alt+d`）：逐条探测 pi 内部零件还在不在。 */
 	compatCheck: true,

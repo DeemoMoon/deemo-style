@@ -26,6 +26,8 @@ interface SkillEntry {
 	name: string;
 	file: string;
 	enabled: boolean;
+	/** frontmatter 里 description 的字符数（资源面板显示「启用技能」的体量用）。 */
+	descriptionChars: number;
 }
 
 interface ExtensionEntry {
@@ -464,25 +466,27 @@ function unquote(value: string): string {
 }
 
 /** 读取 SKILL.md frontmatter 里的 name 与 disable-model-invocation。 */
-async function parseSkill(file: string): Promise<{ name: string; modelInvocation: boolean }> {
+async function parseSkill(file: string): Promise<{ name: string; modelInvocation: boolean; descriptionChars: number }> {
 	const content = (await readTextFile(file)) ?? "";
 
 	const frontmatter = /^\s*---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);
 	const block = frontmatter?.[1] ?? "";
 	const nameMatch = /^name\s*:\s*(.+?)\s*$/im.exec(block);
 	const name = nameMatch ? unquote(nameMatch[1].trim()) : basename(dirname(file));
+	const descriptionMatch = /^description\s*:\s*(.+?)\s*$/im.exec(block);
+	const descriptionChars = descriptionMatch ? unquote(descriptionMatch[1].trim()).length : 0;
 	const disabled =
 		/^(?:disable-model-invocation|disableModelInvocation)\s*:\s*(?:true|yes|on)\s*$/im.test(
 			block,
 		);
 
-	return { name, modelInvocation: !disabled };
+	return { name, modelInvocation: !disabled, descriptionChars };
 }
 
 async function collectSkills(cwd: string, settings: SettingsPair): Promise<SkillEntry[]> {
 	const files = await collectSkillFiles(cwd, settings);
 	const skills = await mapLimit(files, 8, async (file) => {
-		const { name, modelInvocation } = await parseSkill(file);
+		const { name, modelInvocation, descriptionChars } = await parseSkill(file);
 		const skillDirName = basename(dirname(file));
 		const userEnabled = isEnabledByPatterns(settings.user.skills, file, agentDir(), name, [
 			skillDirName,
@@ -494,7 +498,7 @@ async function collectSkills(cwd: string, settings: SettingsPair): Promise<Skill
 			name,
 			[skillDirName],
 		);
-		return { name, file, enabled: modelInvocation && userEnabled && projectEnabled };
+		return { name, file, enabled: modelInvocation && userEnabled && projectEnabled, descriptionChars };
 	});
 	return skills.sort((a, b) => a.name.localeCompare(b.name));
 }

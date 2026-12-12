@@ -2292,9 +2292,55 @@ test("#7 原型补丁：unpatch 有所有权校验（别人改过就不动），
 	patchAssistantMessageStyle();
 });
 
-test("对外只注册 alt+i 快捷键，不注册任何 /命令", () => {
+test("对外只注册 alt+i / alt+r 快捷键，不注册任何 /命令", () => {
 	assert.ok(shortcuts.get("alt+i"), "应注册 alt+i");
+	assert.ok(shortcuts.get("alt+r"), "应注册 alt+r");
 	assert.equal(commands.size, 0, `不应注册命令：${[...commands.keys()].join(",")}`);
+});
+
+test("资源面板：alt+r 打开后各宽度渲染合法，计数与技能名出现", async () => {
+	const { showResourcesPanel } = await import("../extensions/ui-style.modules/resources-panel.ts");
+	const cwd = mkdtempSync(join(tmpdir(), "ui-style-res-"));
+	mkdirSync(join(cwd, ".pi", "skills", "aaa-on"), { recursive: true });
+	writeFileSync(
+		join(cwd, ".pi", "skills", "aaa-on", "SKILL.md"),
+		"---\nname: aaa-on\ndescription: demo on\n---\n正文\n",
+	);
+	mkdirSync(join(cwd, ".pi", "skills", "aaa-off"), { recursive: true });
+	writeFileSync(
+		join(cwd, ".pi", "skills", "aaa-off", "SKILL.md"),
+		"---\nname: aaa-off\ndescription: demo off\ndisable-model-invocation: true\n---\n正文\n",
+	);
+
+	let component;
+	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const ctx = {
+		mode: "tui",
+		cwd,
+		sessionManager: {
+			getCwd: () => cwd,
+			getBranch: () => [{ message: { role: "user", content: '<skill name="aaa-on" location="/x">' + "x".repeat(400) + "</skill>" } }],
+		},
+		ui: {
+			theme,
+			custom: (factory) => {
+				component = factory(tui, theme, {}, () => {});
+				return Promise.resolve();
+			},
+		},
+	};
+	const pi = { getMcpServers: () => [], getAllTools: () => [] };
+	await showResourcesPanel(pi, ctx);
+	assert.ok(component, "面板没挂上");
+	const text = strip(component.render(80).join("\n"));
+	assert.match(text, /技能 \d+ · 已载 1/, text);
+	assert.ok(text.includes("aaa-on"), text);
+	assert.ok(text.includes("aaa-off"), text);
+	for (const width of [40, 80, 120]) {
+		for (const line of component.render(width)) {
+			assert.ok(visibleWidth(line) <= width, `width=${width} 超宽：${visibleWidth(line)}`);
+		}
+	}
 });
 
 test("状态栏缓存命中率：有缓存数据时必须渲染成功，≥90% 才用青色高亮（回归：hitRateText 漏导入）", async () => {

@@ -74,6 +74,7 @@ import { setupStatusline } from "./statusline.ts";
 import { setupStartupHeader } from "./startup.ts";
 import { setupJumpToReplyStart } from "./reading.ts";
 import { setupSessionInfoPanel } from "./info-panel.ts";
+import { setupResourcesPanel } from "./resources-panel.ts";
 import { openCompatPanel } from "./compat-check.ts";
 
 export default function (pi: ExtensionAPI): void {
@@ -111,6 +112,7 @@ export default function (pi: ExtensionAPI): void {
 	if (FEATURES.startupHeader) setupStartupHeader(pi);
 	if (FEATURES.jumpToReplyStart) setupJumpToReplyStart(pi);
 	if (FEATURES.sessionInfoPanel) setupSessionInfoPanel(pi);
+	if (FEATURES.resourcesPanel) setupResourcesPanel(pi);
 	if (FEATURES.compatCheck) {
 		pi.registerShortcut("alt+d", {
 			description: "ui-style 兼容性自检",

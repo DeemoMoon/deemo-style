@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 216 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 221 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -215,6 +215,8 @@ extensions/ui-style.modules/
   context-breakdown.ts 上下文构成拆分（面板用：按来源估算 token）
   session-stats.ts  会话统计口径（token / 费用 / 缓存 / 用时）
   skill-status.ts  技能三态 + 状态栏计数（纯逻辑 + 着色）
+  resources-panel.ts 技能/扩展/MCP 面板（`alt+r`）+ 注册
+  resources-panel-view.ts 资源面板纯逻辑（三态分组 / 大小 / 换行）
   panel-views.ts    工具面板的视图层（标题/组合视图/ls 圆角框/web 参数行与结果窗口）
   panel-kit.ts      面板工具集（计时、状态结算、标题/正文装配、结果区前置）
   panels.ts         本地工具面板（read/write/edit/grep/find/ls/bash/codemode/powershell）+ 注册
@@ -253,7 +255,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         216 个用例（pure 103 + behavior 113）+ static-check.mjs + run.sh
+tests/                         221 个用例（pure 107 + behavior 114）+ static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载

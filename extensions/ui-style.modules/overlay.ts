@@ -34,6 +34,11 @@ export interface OverlaySpec {
 	/** 宽度变化时重排（参数是内宽，不含边框）；省略时沿用 `lines`。 */
 	rebuild?(innerWidth: number): readonly string[];
 	/**
+	 * 固定内宽（不含边框）。省略时按内容自适应；传了就夹在 [30,110]。
+	 * 上下文面板用它锁 74，避免网格与两列明细随内容抖动。
+	 */
+	innerWidth?: number;
+	/**
 	 * 滚动键以外的按键。返回：
 	 *   - `"close"`：关闭面板；
 	 *   - `"rerender"`：内容变了，重排并重绘；
@@ -83,7 +88,7 @@ export class OverlayPanelView implements Component {
 
 	/** 组件希望占的宽度（含边框）：由内容最长行决定，供 overlayOptions 居中。 */
 	preferredWidth(): number {
-		return overlayWidthFor({ title: this.spec.title, lines: this.lines });
+		return overlayWidthFor(this.spec);
 	}
 
 	private terminalRows(): number {
@@ -180,10 +185,16 @@ export class OverlayPanelView implements Component {
 	}
 }
 
-/** 按内容算浮层宽度（含边框），夹在 min/max 之间。 */
-export function overlayWidthFor(spec: OverlaySpec): number {
+/** 按内容（或调用方指定）算浮层内宽，夹在 min/max 之间。 */
+export function overlayInnerWidth(spec: OverlaySpec): number {
 	const widest = spec.lines.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
-	return Math.min(MAX_OVERLAY_INNER, Math.max(MIN_OVERLAY_INNER, widest)) + FRAME_EXTRA;
+	const wanted = spec.innerWidth ?? widest;
+	return Math.min(MAX_OVERLAY_INNER, Math.max(MIN_OVERLAY_INNER, Math.round(wanted)));
+}
+
+/** 按内容（或调用方指定）算浮层宽度（含边框）。 */
+export function overlayWidthFor(spec: OverlaySpec): number {
+	return overlayInnerWidth(spec) + FRAME_EXTRA;
 }
 
 /**

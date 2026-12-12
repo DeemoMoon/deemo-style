@@ -49,6 +49,8 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `infobar.ts` | 输入框上方信息条；速度图标 3 档字形**各配一色**（≤60 青 / 61~150 黄 / ≥151 红，速度表的"热"隐喻）；沙漏不上色 |
 | `statusline.ts` | 输入框下方状态栏；**第一行左右两块等宽对称**（以左侧元信息宽度为标准）：左 = 模型/思考/缓存（贴左），右 = 上下文百分比 + 色条（贴右），中间留空；第二行会话名/git/目录 + `Skill(已载/启用/总)`（原第三行并入，技能只报计数不铺名字）。档位文字不上色，命中率只在 ≥90% 高亮，上下文百分比与色条同色 |
 | `skill-status.ts` | **技能三态 + 状态栏计数**（纯逻辑 + 着色）：`disabled` 未启用 / `enabled` 启用（仅名+述）/ `loaded` 完全加载；`buildSkillStatuses()`（扫描清单 + 已加载集合 → 三态，含「清单未到」与「清单外仍加载」两条兑底）/ `countSkillStates()`（三态 → `{loaded, enabledWithLoaded, total}`，`enabledWithLoaded` 含 loaded）/ `formatSkillCounts()`（`Skill(1/2/3)`，只给 loaded 上绿，未知写 `-`、真零回空串）/ `extractLoadedSkillNames()`（从 `<skill>` 块认出已加载技能） |
+| `resources-panel.ts` | **技能 / 扩展 / MCP 面板**（`alt+r`，只读浮层）：技能按已载/启用/未启用三组全列（已载显示正文大小、启用显示描述大小、未启用灰色无大小）、扩展与 MCP 仅在贡献工具时带工具数与声明大小；打开时取一次快照 |
+| `resources-panel-view.ts` | 资源面板**纯逻辑**：三态分组与字母序、`<skill>` 块正文体量、扩展/MCP 工具归因与声明大小、按宽度换行 |
 | `levels.ts` | 思考档位（顺序 / 模型能力过滤），状态栏与信息面板共用；`thinkingBorderRgb()` 给出**输入框边框**的四档颜色（off 默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红），档位文字本身不上色 |
 | `context-bar.ts` | 上下文色条（状态栏）+ 档位阈值 / 命中率文案（`renderContextBar` / `levelOf` / `hitRateText`，子代理底行也共用）；`LEVEL_COLORS` = 青/黄/红，占用率 <70/<90/≥90，**整条一色不渐变**；命中率只在 ≥90% 给青色高亮（`hitRateAccent()`，其余中性） |
 | `context-breakdown.ts` | **上下文构成拆分**（面板用，纯函数；`!!`/`excludeFromContext` 与 pi 一样不计入）：system 消息的 `sections`/`toolsAdded` + 投影消息按来源归类成 系统提示词 / 工具定义 / 项目上下文 / 技能 / 扩展 / 用户 / 助手 / 思考 / 工具调用 / 工具结果 / 图片；字符口径与 pi 的 `estimateTokens()` 一致，再按 `getContextUsage().tokens` 归一化 |

@@ -72,10 +72,12 @@ export async function getStartupData(
 	return promise;
 }
 
-/** 一条技能的「展示态」清单：名字 + 是否启用（复用启动页按 cwd 的扫描缓存）。 */
+/** 一条技能的「展示态」清单：名字 + 是否启用 + 描述体量（复用启动页按 cwd 的扫描缓存）。 */
 export interface SkillDisplayEntry {
 	name: string;
 	enabled: boolean;
+	/** frontmatter 里 description 的字符数；资源面板显示「启用」技能的体量用。 */
+	descriptionChars: number;
 }
 
 /**
@@ -87,7 +89,11 @@ export interface SkillDisplayEntry {
  */
 export async function collectSkillEntries(cwd: string): Promise<SkillDisplayEntry[]> {
 	const data = await getStartupData(cwd);
-	return data.skills.map((skill) => ({ name: skill.name, enabled: skill.enabled }));
+	return data.skills.map((skill) => ({
+		name: skill.name,
+		enabled: skill.enabled,
+		descriptionChars: skill.descriptionChars,
+	}));
 }
 
 /** 信息面板「加载」区要的名单：当前会话已启用的技能 / 扩展 / MCP 名字。 */

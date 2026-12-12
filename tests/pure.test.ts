@@ -566,6 +566,21 @@ test("overlayNavAction：导航键 → 语义（含 j/k/g/G/q 别名与未知键
 	assert.equal(overlayNavAction("r"), undefined, "其它键交回调用方");
 });
 
+test("overlayWidthFor：不传内宽按内容自适应，传了就夹在 [30,110] 内", async () => {
+	const { overlayWidthFor } = await import("../extensions/ui-style.modules/overlay.ts");
+	const { FRAME_EXTRA } = await import("../extensions/ui-style.modules/info-panel-view.ts");
+	const spec = (lines: string[], innerWidth?: number) => ({ title: "t", lines, innerWidth });
+
+	// 不传：按内容最宽行（小于下限时抬到 30）。
+	assert.equal(overlayWidthFor(spec(["abc"])), 30 + FRAME_EXTRA);
+	assert.equal(overlayWidthFor(spec(["x".repeat(50)])), 50 + FRAME_EXTRA);
+	// 传 74：固定 74，不受短内容影响。
+	assert.equal(overlayWidthFor(spec(["abc"], 74)), 74 + FRAME_EXTRA);
+	// 越界夹住。
+	assert.equal(overlayWidthFor(spec(["abc"], 10)), 30 + FRAME_EXTRA);
+	assert.equal(overlayWidthFor(spec(["abc"], 500)), 110 + FRAME_EXTRA);
+});
+
 test("兼容性自检：分组排版 / 汇总 / 当前 pi 上静态探测全绿", async () => {
 	const { collectCompatReport, compatSummary, formatCompatRows } = await import(
 		"../extensions/ui-style.modules/compat-check.ts"
@@ -2451,4 +2466,106 @@ test("contentWidthOf：宽 - 缩进/连接符 - hang/extra（统一口径）", (
 	assert.equal(contentWidthOf(100, { extra: 2 }), base - 2);
 	assert.equal(contentWidthOf(100, { nest: "  ", hang: 3, extra: 2 }), base - 7);
 	assert.equal(contentWidthOf(1, { extra: 99 }), 1, "最小为 1");
+});
+
+test("resources panel：三态分组、已载正文大小、启用描述大小、清单外加载补录", async () => {
+	const { buildResourcesPanelModel, collectLoadedSkillChars } = await import(
+		"../extensions/ui-style.modules/resources-panel-view.ts"
+	);
+	const skills = [
+		{ name: "tdd", enabled: true, descriptionChars: 200 },
+		{ name: "grilling", enabled: true, descriptionChars: 400 },
+		{ name: "ask-matt", enabled: false, descriptionChars: 120 },
+	];
+	const grillingBlock = '<skill name="grilling" location="/x">' + "x".repeat(4792) + "</skill>";
+	const loadedChars = collectLoadedSkillChars([
+		{ message: { role: "user", content: grillingBlock } },
+		{ message: { role: "user", content: [{ type: "text", text: '<skill name="ghost" location="/y">' + "y".repeat(1196) + "</skill>" }] } },
+		{ message: { role: "assistant", content: '<skill name="ignored">x</skill>' } },
+	]);
+	const model = buildResourcesPanelModel({
+		skills,
+		loadedChars,
+		extensionNames: [],
+		mcpNames: [],
+		tools: [],
+		toolsKnown: false,
+	});
+	assert.deepEqual(model.counts, { total: 4, loaded: 2, enabled: 1, disabled: 1 });
+	assert.deepEqual(model.loaded.map((row) => row.name), ["ghost", "grilling"]);
+	assert.equal(
+		model.loaded.find((row) => row.name === "grilling")?.sizeTokens,
+		Math.round(grillingBlock.length / 4),
+		"整块字符 ÷ 4",
+	);
+	assert.equal(model.enabled[0]?.sizeTokens, 50, "启用按描述字符 ÷ 4");
+	assert.equal(model.disabled[0]?.sizeTokens, undefined, "未启用不显示大小");
+});
+
+test("resources panel：扩展/MCP 仅在贡献工具时带工具数与大小；无 MCP 显示 --", async () => {
+	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import(
+		"../extensions/ui-style.modules/resources-panel-view.ts"
+	);
+	const tool = (name: string, source?: { source: string; path: string }) => ({
+		name,
+		description: "d",
+		parameters: {},
+		sourceInfo: source,
+	});
+	const base = {
+		skills: [],
+		loadedChars: new Map<string, number>(),
+		extensionNames: ["ui-style", "magpie"],
+		mcpNames: ["github"],
+		toolsKnown: true,
+	};
+	const withTools = buildResourcesPanelModel({
+		...base,
+		tools: [
+			tool("ui-style__thing", { source: "extension", path: "/x/ui-style.ts" }),
+			tool("mcp__github__search"),
+			tool("mcp__github__issue"),
+			tool("bash", { source: "builtin", path: "builtin:bash" }),
+		],
+	});
+	assert.deepEqual(withTools.extensions, [
+		{ name: "magpie" },
+		{ name: "ui-style", toolCount: 1, sizeTokens: withTools.extensions[1]?.sizeTokens },
+	]);
+	assert.equal(withTools.mcp[0]?.toolCount, 2);
+	const text = renderResourcesPanelLines(withTools, 74, plainTheme).join("\n");
+	assert.match(text, /ui-style · 1 工具 · /);
+	assert.match(text, /github · 2 工具 · /);
+	assert.match(text, /MCP 1/);
+
+	const noTools = buildResourcesPanelModel({ ...base, toolsKnown: false, tools: [], mcpNames: [] });
+	const noToolsText = renderResourcesPanelLines(noTools, 74, plainTheme).join("\n");
+	assert.doesNotMatch(noToolsText, /· 0 工具/, "拿不到工具清单时只列名字，不编造 0");
+	assert.match(noToolsText, /MCP 0\s+--/);
+});
+
+test("resources panel：渲染不超宽、已载取绿、未启用取灰", async () => {
+	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import(
+		"../extensions/ui-style.modules/resources-panel-view.ts"
+	);
+	const model = buildResourcesPanelModel({
+		skills: [
+			{ name: "a-very-long-skill-name-for-wrapping", enabled: true, descriptionChars: 4000 },
+			{ name: "disabled-skill", enabled: false },
+		],
+		loadedChars: new Map([["loaded-skill", 4800]]),
+		extensionNames: [],
+		mcpNames: [],
+		tools: [],
+		toolsKnown: false,
+	});
+	for (const width of [40, 54, 74]) {
+		const lines = renderResourcesPanelLines(model, width, plainTheme);
+		for (const line of lines) {
+			assert.ok(visibleWidth(line) <= width, `超宽 ${visibleWidth(line)} > ${width}: ${line}`);
+		}
+	}
+	const raw = renderResourcesPanelLines(model, 74, plainTheme).join("\n");
+	assert.ok(raw.includes("\x1b[38;2;95;191;127m"), "已载应为绿色");
+	assert.ok(raw.includes("\x1b[38;2;128;128;128m"), "未启用应为灰色");
 });
