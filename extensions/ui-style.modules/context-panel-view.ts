@@ -247,25 +247,30 @@ function columnWidthOf(width: number): number {
 function detailLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
 	const lines: string[] = ["明细（类合计降序，类内按大小降序）"];
 	const columnWidth = columnWidthOf(width);
-	// 每个类别：子项每行 3 列；每列宽度 = 该列最长的子项，整条左对齐；
-	// 子项之间固定 3 空格；子项内部（名字/大小/百分比）固定 2 空格。
+	// 每个类别内部：名字 / 大小 / 百分比各自成一列；列宽 = 本类该列最长项；
+	// 三列都左对齐，列与列之间固定 3 空格。每行 3 个子项，项间同样 3 空格。
 	for (const category of model.categories) {
 		lines.push(`${category.label} ${formatTokens(category.tokens)} · ${pct(category.percent)}`);
-		const cells = category.items.map((item) => {
-			const text = `${item.label}  ${formatTokens(item.tokens)}  ${pct(item.percent)}`;
-			return visibleWidth(text) > columnWidth ? truncateToWidth(text, columnWidth, "…") : text;
-		});
-		const rows: string[][] = [];
-		for (let i = 0; i < cells.length; i += 3) rows.push(cells.slice(i, i + 3));
-		const colWidths: number[] = [];
-		for (const row of rows) {
-			row.forEach((cell, index) => {
-				colWidths[index] = Math.max(colWidths[index] ?? 0, visibleWidth(cell));
-			});
-		}
-		for (const row of rows) {
-			const text = row.map((cell, index) => padRight(cell, colWidths[index] ?? 0)).join("   ");
-			lines.push(`  ${text}`.trimEnd());
+		const fields = category.items.map((item) => ({
+			name: item.label,
+			size: formatTokens(item.tokens),
+			pct: pct(item.percent),
+		}));
+		const sizeWidth = fields.reduce((max, field) => Math.max(max, visibleWidth(field.size)), 0);
+		const pctWidth = fields.reduce((max, field) => Math.max(max, visibleWidth(field.pct)), 0);
+		const maxName = fields.reduce((max, field) => Math.max(max, visibleWidth(field.name)), 0);
+		const nameBudget = Math.max(8, columnWidth - sizeWidth - pctWidth - 6);
+		const nameWidth = Math.min(maxName, nameBudget);
+		const itemWidth = nameWidth + 3 + sizeWidth + 3 + pctWidth;
+		const itemText = (field: { name: string; size: string; pct: string }): string => {
+			const name = visibleWidth(field.name) > nameWidth
+				? truncateToWidth(field.name, nameWidth, "…")
+				: field.name;
+			return `${padRight(name, nameWidth)}   ${padRight(field.size, sizeWidth)}   ${padRight(field.pct, pctWidth)}`;
+		};
+		for (let i = 0; i < fields.length; i += 3) {
+			const row = fields.slice(i, i + 3).map((field) => padRight(itemText(field), itemWidth));
+			lines.push(`  ${row.join("   ")}`.trimEnd());
 		}
 	}
 	return lines;
