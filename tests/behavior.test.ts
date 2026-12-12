@@ -442,7 +442,7 @@ test("技能横幅：折叠 4 行预览，展开显示全部", () => {
 	const collapsed = strip(banner.render(80).join("\n"));
 	assert.ok(collapsed.includes("demo"));
 	assert.ok(collapsed.includes("已加载"));
-	assert.match(collapsed, /more lines?/);
+	assert.match(collapsed, /还有 \d+ 行/);
 
 	banner.setExpanded(true);
 	assert.ok(strip(banner.render(80).join("\n")).includes("第 12 行"));
@@ -3422,7 +3422,7 @@ test("subagent 面板：8 个任务只显示前 3 个块 + 还有 5 个，展开
 	assert.doesNotMatch(expanded, /还有 \d+ 个子代理/, "展开态不该再有省略提示");
 });
 
-test("subagent 面板：并行块执行内容窗口固定 2 行（单个/链式仍是 4 行）", async () => {
+test("subagent 面板：并行块执行内容窗口固定 3 行（单个/链式同为 3 行）", async () => {
 	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
@@ -3446,14 +3446,14 @@ test("subagent 面板：并行块执行内容窗口固定 2 行（单个/链式�
 	// 并行：每块「标题 + 任务 + 2 行内容 + 底行」
 	const parallel = render("parallel", [mk("a")]);
 	const contentLines = parallel.filter((line) => /内容 \d/.test(line));
-	assert.equal(contentLines.length, 2, `并行执行内容窗口应为 2 行：\n${parallel.join("\n")}`);
+	assert.equal(contentLines.length, 3, `并行执行内容窗口应为 3 行：\n${parallel.join("\n")}`);
 
-	// 单个：仍是 4 行（标题在 renderCall 里，这里只数内容）
+	// 单个：同为 3 行（标题在 renderCall 里，这里只数内容）
 	const single = render("single", [mk("b")]);
 	assert.equal(
 		single.filter((line) => /内容 \d/.test(line)).length,
-		4,
-		`单个执行内容窗口应为 4 行：\n${single.join("\n")}`,
+		3,
+		`单个执行内容窗口应为 3 行：\n${single.join("\n")}`,
 	);
 });
 
@@ -3767,7 +3767,7 @@ test("摘要块：图标 / 标题 / 固定 5 行窗口 / 展开全文 / 无背�
 
 		assert.ok(text.includes(ICON_COMPACTION), `应有压缩图标：\n${text}`);
 		assert.match(text, /压缩完成/, "标题应为「压缩完成」");
-		assert.match(text, /压缩前 12k tokens/, "应带压缩前 token 数（formatTokens 口径：12.3k → 12k）");
+		assert.match(text, /压缩前 12k tok/, "应带压缩前 token 数（formatTokens 口径：12.3k → 12k）");
 		assert.match(text, /⎿/, "内容应使用 ⎿ 连接符");
 		// 折叠态：窗口 5 行 + 「还有 4 行」
 		assert.equal((text.match(/摘要第 \d+ 行/g) ?? []).length, SUMMARY_WINDOW_LINES, `折叠应只显示 ${SUMMARY_WINDOW_LINES} 行：\n${text}`);
@@ -3799,9 +3799,9 @@ test("摘要块：图标 / 标题 / 固定 5 行窗口 / 展开全文 / 无背�
 		const { ICON_CLOCK } = await import("../extensions/ui-style.modules/theme.ts");
 		assert.ok(!branchText.includes(ICON_CLOCK), `分支摘要不该有时钟：\n${branchText}`);
 		assert.doesNotMatch(branchText, /--/, `分支摘要不该有 -- 占位：\n${branchText}`);
-		assert.match(branchText, /摘要 \d+k? tokens/, `应显示摘要大小：\n${branchText}`);
+		assert.match(branchText, /摘要 \d+k? tok/, `应显示摘要大小：\n${branchText}`);
 		// 不能是 0：pi-ai 的 estimateTokens 对 assistant 只认 block 数组，传字符串会算成 0
-		assert.doesNotMatch(branchText, /摘要 0 tokens/, `摘要大小不该算成 0：\n${branchText}`);
+		assert.doesNotMatch(branchText, /摘要 0 tok/, `摘要大小不该算成 0：\n${branchText}`);
 		assert.ok(!branchText.includes("[branch]"), "不该再有默认标签");
 	} finally {
 		unpatchSummaryBlocks();
@@ -3882,7 +3882,7 @@ test("摘要块：标题始终有时钟（未测到耗时显示 --），压缩�
 	resetCompactionTiming();
 	const historic = strip(compactionTitle({ tokensBefore: 12345 }, undefined));
 	assert.ok(historic.includes(ICON_CLOCK), `标题应有时钟图标：${historic}`);
-	assert.match(historic, /压缩前 12k tokens/, `应显示压缩前大小：${historic}`);
+	assert.match(historic, /压缩前 12k tok/, `应显示压缩前大小：${historic}`);
 	assert.match(historic, /--/, `没有测到耗时应显示 --：${historic}`);
 
 	// ② 有本地记录：显示 耗时 + 压缩前→压缩后（降幅）
@@ -3890,7 +3890,7 @@ test("摘要块：标题始终有时钟（未测到耗时显示 --），压缩�
 	recordCompactionResult({ elapsedMs: 1800, tokensAfter: 4000 }, "entry-1");
 	const live = strip(compactionTitle({ tokensBefore: 12345 }, undefined));
 	assert.match(live, /1\.8s/, `应显示耗时：${live}`);
-	assert.match(live, /12k → 4k tokens/, `应显示前后对比：${live}`);
+	assert.match(live, /12k → 4k tok/, `应显示前后对比：${live}`);
 	assert.match(live, /-68%/, `应显示降幅：${live}`);
 
 	// ③ 组件层：覆盖 messageId 时也能取到记录
@@ -3906,7 +3906,7 @@ test("摘要块：标题始终有时钟（未测到耗时显示 --），压缩�
 		);
 		const text = strip(comp.render(100).join("\n"));
 		assert.match(text, /1\.8s/, `组件应显示耗时：\n${text}`);
-		assert.match(text, /12k → 4k tokens/, `组件应显示前后对比：\n${text}`);
+		assert.match(text, /12k → 4k tok/, `组件应显示前后对比：\n${text}`);
 	} finally {
 		unpatchSummaryBlocks();
 		resetCompactionTiming();
@@ -4119,7 +4119,7 @@ test("压缩文案按原因区分：手动 / 自动（阈值）/ 溢出恢复", 
 	assert.match(done("manual"), /压缩完成/);
 	assert.match(done("threshold"), /自动压缩完成/);
 	assert.match(done("overflow"), /溢出恢复完成/);
-	assert.match(done("threshold"), /12k → 4k tokens（-68%）/, "对比信息仍在");
+	assert.match(done("threshold"), /12k → 4k tok（-68%）/, "对比信息仍在");
 
 	// ③ 压缩中视图：不同 reason 的标题不同
 	for (const [reason, expect] of [
@@ -4641,7 +4641,7 @@ test("子代理结果弹窗：结论按 markdown 渲染（语法符号被消费�
 	assert.equal(widths.size, 1, `每行宽度应一致：${[...widths].join(",")}`);
 });
 
-test("web_search 面板：图标+标题+时钟、第二行 query、完成后 4 行窗口", () => {
+test("web_search 面板：图标+标题+时钟、第二行 query、完成后 3 行窗口", () => {
 	const panel = resolvePanel("web_search", () => undefined);
 	assert.ok(panel, "web_search 应有专用面板");
 
@@ -4658,7 +4658,7 @@ test("web_search 面板：图标+标题+时钟、第二行 query、完成后 4 �
 	assert.ok(!callLines[0].includes("执行中"), "有 query 后不该再有“执行中”占位");
 	assert.match(callLines[1], /⎿\s+DeepSeek V4 site:github\.com/, "第二行应是 ⎿ + 查询词");
 
-	// ② 完成态：4 行窗口，取头部（相关性最高的排在最前）
+	// ② 完成态：3 行窗口，取头部（相关性最高的排在最前）
 	const text = [
 		"搜索“q” · 3 条结果（按相关性排序）",
 		"1. 第一条",
@@ -4672,10 +4672,10 @@ test("web_search 面板：图标+标题+时钟、第二行 query、完成后 4 �
 		.renderResult({ content: [{ type: "text", text }] }, { expanded: false, isPartial: false }, theme, done)
 		.render(80)
 		.map(strip);
-	assert.equal(body.length, 4, `窗口应恒定为 4 行，实际 ${body.length} 行\n${body.join("\n")}`);
+	assert.equal(body.length, 3, `窗口应恒定为 3 行，实际 ${body.length} 行\n${body.join("\n")}`);
 	assert.match(body[0] ?? "", /3 条结果/, "头部第一行是结果概览");
 	assert.match(body[2] ?? "", /https:\/\/example\.com\/a/, `应看到第 1 条的 URL：\n${body.join("\n")}`);
-	assert.ok(!body.join("\n").includes("example.com/b"), "第 2 条不该挤进 4 行窗口");
+	assert.ok(!body.join("\n").includes("example.com/b"), "第 2 条不该挤进 3 行窗口");
 	// 窗口行不再叠一层 ⎿（查询词已经用掉一个）
 	assert.ok(!body.join("\n").includes("⎿"), `窗口内不该再出现 ⎿：\n${body.join("\n")}`);
 
@@ -4698,7 +4698,7 @@ test("web_search 面板：运行中取尾部滚动、展开显示全部、空结
 		.renderResult({ content: [{ type: "text", text: partialText }] }, { expanded: false, isPartial: true }, theme, streaming)
 		.render(80)
 		.map(strip);
-	assert.equal(live.length, 4, `窗口恒 4 行，实际 ${live.length}`);
+	assert.equal(live.length, 3, `窗口恒 3 行，实际 ${live.length}`);
 	assert.match(live.join("\n"), /6\. F/, "运行中应显示最新的（尾部）内容");
 	assert.ok(!live.join("\n").includes("1. A"), "运行中不显示最早的条目");
 
@@ -4708,7 +4708,7 @@ test("web_search 面板：运行中取尾部滚动、展开显示全部、空结
 		.renderResult({ content: [{ type: "text", text: many }] }, { expanded: false, isPartial: true }, theme, streaming)
 		.render(80)
 		.map(strip);
-	assert.equal(longLive.length, 4, `长输出窗口也应恒 4 行，实际 ${longLive.length}`);
+	assert.equal(longLive.length, 3, `长输出窗口也应恒 3 行，实际 ${longLive.length}`);
 	assert.match(longLive.join("\n"), /第 2000 条/, "应显示最后一条");
 	assert.ok(!longLive.join("\n").includes("第 1 条\n"), "不应显示最早的条目");
 
@@ -4770,7 +4770,7 @@ test("标题随状态变：搜索中/搜索结果、抓取中/抓取结果（回
 	assert.match(label("bash", finished({ command: "ls" })), /Bash/);
 });
 
-test("web_fetch 面板：第二行是 URL，窗口 4 行取头部，空内容/失败各有占位", () => {
+test("web_fetch 面板：第二行是 URL，窗口 3 行取头部，空内容/失败各有占位", () => {
 	const panel = resolvePanel("web_fetch", () => undefined);
 	assert.ok(panel, "web_fetch 应有专用面板");
 
@@ -4785,21 +4785,21 @@ test("web_fetch 面板：第二行是 URL，窗口 4 行取头部，空内容/�
 	assert.match(callLines[0] ?? "", /抓取中 · .*2\.6s/);
 	assert.match(callLines[1] ?? "", /⎿\s+https:\/\/api-docs\.deepseek\.com/);
 
-	// ② 完成：4 行窗口取头部（正文从头读起）
+	// ② 完成：3 行窗口取头部（正文从头读起）
 	const text = ["# 标题", "", "来源：https://example.com/a", "", "## 第一节", "正文第一段", "正文第二段"].join("\n");
 	const done = panelContext({ args: { url: "https://example.com/a" }, state: { startedAt: 1000, endedAt: 2200 } });
 	const body = panel
 		.renderResult({ content: [{ type: "text", text }] }, { expanded: false, isPartial: false }, theme, done)
 		.render(80)
 		.map(strip);
-	assert.equal(body.length, 4, `窗口应恒 4 行，实际 ${body.length}\n${body.join("\n")}`);
+	assert.equal(body.length, 3, `窗口应恒 3 行，实际 ${body.length}\n${body.join("\n")}`);
 	assert.match(body[0] ?? "", /# 标题/, `从正文开头开始：\n${body.join("\n")}`);
-	assert.ok(!body.join("\n").includes("正文第二段"), "尾部内容不该进 4 行窗口");
-	// 段落空行不占窗口：原文里的两个空行不该挤掉正文（4 行要全是内容）
+	assert.ok(!body.join("\n").includes("正文第二段"), "尾部内容不该进 3 行窗口");
+	// 段落空行不占窗口：原文里的两个空行不该挤掉正文（3 行要全是内容）
 	for (const [index, line] of body.entries()) {
 		assert.notEqual(line.trim(), "", `第 ${index + 1} 行不该是空行：\n${body.join("\n")}`);
 	}
-	assert.match(body[3] ?? "", /正文第一段/, `4 行都应装内容：\n${body.join("\n")}`);
+	assert.match(body[2] ?? "", /## 第一节/, `3 行都应装内容：\n${body.join("\n")}`);
 
 	// ③ 空内容 / 失败
 	const empty = panel

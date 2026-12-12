@@ -9,7 +9,7 @@ import {
 	type TuiMouseEvent,
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
-import { SkillInvocationMessageComponent } from "@earendil-works/pi-coding-agent";
+import { SkillInvocationMessageComponent, keyHint } from "@earendil-works/pi-coding-agent";
 import {
 	ACCENT_BLUE,
 	BOLD_OFF,
@@ -28,7 +28,6 @@ import {
 import {
 	collapsePreviewLines,
 	headLinesOfTexts,
-	moreLinesNoun,
 } from "./text-preview.ts";
 import { CachedView } from "./tail.ts";
 import {
@@ -125,7 +124,7 @@ class SkillPreviewView extends CachedView {
 			// 提示行也要按宽度换行：固定文本 + 中文字形在窄终端下会超宽（pi 会报错）。
 			lines.push(
 				...connectorLines(
-					`... (${body.remaining} more ${moreLinesNoun(body.remaining)}, 点击展开)`,
+					`${keyHint("app.tools.expand", "展开")} · 还有 ${body.remaining} 行`,
 					{
 						width,
 						indent: "",

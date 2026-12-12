@@ -4,7 +4,7 @@
  * pi 这两个块的默认样式是「整块背景色 + `[compaction]` / `[branch]` 标签 + 折叠一行」，
  * 跟本扩展的「Nerd Font 图标 + 着色标题 + ⎿ 预览」不是一套。这里收进统一视觉：
  *
- *   \uF0CFF 压缩完成 · 压缩前 12.3k tokens · ⏱ 1.8s
+ *   \uF0CFF 压缩完成 · 压缩前 12.3k tok · ⏱ 1.8s
  *     ⎿  摘要第一行…
  *         …（固定 5 行窗口）
  *         ... 还有 N 行（Ctrl+O 展开）
@@ -32,6 +32,7 @@ import {
 	CompactionSummaryMessageComponent,
 	estimateTokens,
 	type ExtensionAPI,
+	keyHint,
 } from "@earendil-works/pi-coding-agent";
 import {
 	ACCENT_VIOLET,
@@ -256,7 +257,7 @@ export class SummaryBlockView extends CachedView {
 		lines.push(...wrap(head.lines.join("\n"), true, "text"));
 		if (head.remaining > 0) {
 			lines.push(
-				...wrap(`... 还有 ${head.remaining} 行（Ctrl+O 展开）`, false, "muted"),
+				...wrap(`... 还有 ${head.remaining} 行（${keyHint("app.tools.expand", "展开")}）`, false, "muted"),
 			);
 		}
 		return lines;
@@ -341,11 +342,11 @@ export function compactionTitle(
 	if (before === undefined) {
 		meta = undefined;
 	} else if (after === undefined) {
-		meta = `压缩前 ${formatTokens(before)} tokens`;
+		meta = `压缩前 ${formatTokens(before)} tok`;
 	} else {
 		const saved = before - after;
 		const percent = before > 0 ? Math.round((saved / before) * 100) : 0;
-		meta = `${formatTokens(before)} → ${formatTokens(after)} tokens（-${percent}%）`;
+		meta = `${formatTokens(before)} → ${formatTokens(after)} tok（-${percent}%）`;
 	}
 	return summaryTitle({
 		icon: ICON_COMPACTION,
@@ -381,7 +382,7 @@ export function summaryTokens(summary: string): number | undefined {
 }
 
 /**
- * 分支摘要块的标题：`\uF4CA 分支摘要 · from 3c9c3f06 · 摘要 1.2k tokens`。
+ * 分支摘要块的标题：`\uF4CA 分支摘要 · from 3c9c3f06 · 摘要 1.2k tok`。
  *
  * 分支摘要**不显示时钟**：它没有可信计时（既没有本地事件可测，条目里也没有耗时），
  * 与其显示一个 `--`，不如显示更有用的信息——摘要本身多大。
@@ -395,7 +396,7 @@ export function branchTitle(message: SummaryMessageLike): string {
 	const tokens = summaryTokens(summary);
 	const parts: string[] = [];
 	if (from !== undefined) parts.push(`from ${from}`);
-	if (tokens !== undefined) parts.push(`摘要 ${formatTokens(tokens)} tokens`);
+	if (tokens !== undefined) parts.push(`摘要 ${formatTokens(tokens)} tok`);
 	return summaryTitle({
 		icon: ICON_BRANCH,
 		label: "分支摘要",

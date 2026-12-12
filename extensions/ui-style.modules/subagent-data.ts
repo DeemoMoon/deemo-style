@@ -58,7 +58,7 @@ export const ICON_TIMER = ICON_CLOCK;
 export const ICON_STATUS_RUNNING = "\uDB80\uDE11";
 
 /** 每个子代理块的滚动窗口行数。 */
-export const SUBAGENT_TAIL_LINES = 4;
+export const SUBAGENT_TAIL_LINES = 3;
 /** 子代理标题色（与 bash / 技能横幅同族蓝）。 */
 export const ACCENT_SUBAGENT: Rgb = ACCENT_BLUE;
 

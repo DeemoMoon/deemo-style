@@ -119,9 +119,9 @@ interface EditPanelState extends PanelState {
 const PANEL_SPECS: Record<string, PanelHeaderSpec> = {
 	bash: { icon: ICON_BASH, label: "Bash", accent: ACCENT_BLUE, showClock: true },
 	codemode: { icon: ICON_BASH, label: "Codemode", accent: ACCENT_BLUE, showClock: true },
-	read: { icon: ICON_READ, label: "读取", accent: ACCENT_CYAN, showClock: true },
-	write: { icon: ICON_WRITE, label: "写入", accent: ACCENT_GREEN, showClock: true },
-	edit: { icon: ICON_EDIT, label: "编辑", accent: ACCENT_VIOLET, showClock: true },
+	read: { icon: ICON_READ, label: "Read", accent: ACCENT_CYAN, showClock: true },
+	write: { icon: ICON_WRITE, label: "Write", accent: ACCENT_GREEN, showClock: true },
+	edit: { icon: ICON_EDIT, label: "Edit", accent: ACCENT_VIOLET, showClock: true },
 	grep: { icon: ICON_SEARCH, label: "Grep", accent: ACCENT_VIOLET, showClock: true },
 	find: { icon: ICON_SEARCH, label: "Find", accent: ACCENT_VIOLET, showClock: true },
 	powershell: { icon: ICON_SEARCH, label: "PowerShell", accent: ACCENT_BLUE, showClock: true },

@@ -1,5 +1,5 @@
 /**
- * web_search / web_fetch 的面板：标题 + 参数行（query / URL）+ 4 行结果窗口。
+ * web_search / web_fetch 的面板：标题 + 参数行（query / URL）+ 3 行结果窗口。
  *
  * 与本地工具面板（`panels.ts`）不同族：搜索结果是一份**按相关性排序的清单**、
  * 抓取的网页正文是"从头读起"，所以窗口取**头部**而不是尾部（尾窗只会露出碎片）。
@@ -39,9 +39,9 @@ import type { PanelHeaderSpec, PanelState } from "./panel-views.ts";
  * web_search 的结果窗口行数。
  *
  * 比其它工具多给一行：搜索结果是一份"清单"（标题 + URL + 元信息 + 摘要），
- * 3 行连第一条都看不完整；4 行刚好能看到「标题 + URL + 元信息」。
+ * 3 行连第一条都看不完整；3 行刚好能看到「标题 + URL + 元信息」。
  */
-const SEARCH_WINDOW_LINES = 4;
+const SEARCH_WINDOW_LINES = 3;
 
 // ---- web_search / web_fetch：标题 + 参数行 + 4 行结果窗口 ----------------
 

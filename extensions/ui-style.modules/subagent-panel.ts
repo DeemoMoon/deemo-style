@@ -138,7 +138,7 @@ const DOT_PENDING_RGB: Rgb = DIM_GRAY_RGB;
  */
 const CHILD_WINDOW = 3;
 /** 并行块里"执行内容"窗口的行数（一屏要放 3 块，所以比单个/链式矮）。 */
-const PARALLEL_TAIL_LINES = 2;
+const PARALLEL_TAIL_LINES = 3;
 
 /**
  * 选出当前要显示的块（纯函数，便于单测）。
