@@ -4268,6 +4268,73 @@ test("子代理结果弹窗：滚轮滚动生效、连点只开一个窗口", as
 	setOverlayUiForTest(undefined);
 });
 
+test("兼容性自检面板：通过 overlay 基建打开、能滚动、Esc 关闭", async () => {
+	const { openCompatPanel } = await import("../extensions/ui-style.modules/compat-check.ts");
+
+	let opened: { factory: unknown } | undefined;
+	let closed = 0;
+	const piLike = {
+		on() {},
+		registerShortcut() {},
+		registerToolRenderer() {},
+		registerMarkdownTransformer() {},
+		getThinkingLevel: () => "medium",
+		setModel: async () => true,
+		setThinkingLevel() {},
+		setSessionName() {},
+	};
+	const ctxLike = {
+		mode: "tui",
+		cwd: "/tmp",
+		model: undefined,
+		ui: {
+			theme: { ...theme, fgAnsi: new Map(), bgAnsi: new Map() },
+			custom: (factory: unknown) => {
+				opened = { factory };
+				return Promise.resolve();
+			},
+			setHeader() {},
+			setFooter() {},
+			setWidget() {},
+			setEditorComponent() {},
+			setStatus() {},
+			setWorkingIndicator() {},
+			setWorkingMessage() {},
+		},
+		sessionManager: { getCwd: () => "/tmp" },
+	};
+
+	await openCompatPanel(piLike as never, ctxLike as never);
+	assert.ok(opened, "必须通过 ctx.ui.custom 打开浮层");
+	const factory = opened!.factory as (
+		tui: unknown,
+		theme: unknown,
+		kb: unknown,
+		done: () => void,
+	) => { render(width: number): string[]; handleInput(data: string): void };
+	const tuiStub = { terminal: { rows: 24, columns: 100 }, requestRender() {} };
+	const view = factory(tuiStub, theme, {}, () => {
+		closed += 1;
+	});
+
+	const lines = view.render(80);
+	const text = strip(lines.join("\n"));
+	assert.ok(text.includes("兼容性自检"), `标题应在：\n${text.slice(0, 200)}`);
+	assert.ok(text.includes("pi 包导出"), "应有分组小标题");
+	assert.ok(text.includes("✓"), "至少有一项通过");
+	assert.ok(lines.every((line) => !line.includes("\n")), "每行必须单行");
+
+	// 滚动不崩、仍返回合法行；再滚到底（G）与回顶（g）也不崩
+	for (let i = 0; i < 8; i += 1) view.handleInput("\x1b[B");
+	assert.ok(view.render(80).length > 0);
+	view.handleInput("G");
+	view.handleInput("g");
+	assert.ok(view.render(80).length > 0);
+
+	view.handleInput("\x1b");
+	assert.equal(closed, 1, "Esc 应关闭面板");
+});
+
 test("信息面板：显示会话创建的具体日期时间（拿不到时退回相对时长）", async () => {
 	const { buildSessionInfoRows } = await import("../extensions/ui-style.modules/info-panel-view.ts");
 	const { emptyStats } = await import("../extensions/ui-style.modules/session-stats.ts");

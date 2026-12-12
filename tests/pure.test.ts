@@ -548,6 +548,51 @@ test("reconcileModel：ctx 追上即清、未追上即覆盖并换下标、清�
 	assert.equal(r3.override, C);
 });
 
+test("overlayNavAction：导航键 → 语义（含 j/k/g/G/q 别名与未知键）", async () => {
+	const { overlayNavAction } = await import("../extensions/ui-style.modules/overlay.ts");
+	assert.equal(overlayNavAction("\x1b[A"), "up", "方向键上");
+	assert.equal(overlayNavAction("\x1b[B"), "down", "方向键下");
+	assert.equal(overlayNavAction("k"), "up", "vi 别名");
+	assert.equal(overlayNavAction("j"), "down");
+	assert.equal(overlayNavAction("\x1b[5~"), "pageUp");
+	assert.equal(overlayNavAction("\x1b[6~"), "pageDown");
+	assert.equal(overlayNavAction("\x1b[H"), "home");
+	assert.equal(overlayNavAction("g"), "home");
+	assert.equal(overlayNavAction("\x1b[F"), "end");
+	assert.equal(overlayNavAction("G"), "end");
+	assert.equal(overlayNavAction("\x1b"), "close");
+	assert.equal(overlayNavAction("q"), "close");
+	assert.equal(overlayNavAction("r"), undefined, "其它键交回调用方");
+});
+
+test("兼容性自检：分组排版 / 汇总 / 当前 pi 上静态探测全绿", async () => {
+	const { collectCompatReport, compatSummary, formatCompatRows } = await import(
+		"../extensions/ui-style.modules/compat-check.ts"
+	);
+
+	// 排版：分组只打印一次，失败项带原因
+	const rows = [
+		{ group: "A", label: "one", ok: true },
+		{ group: "A", label: "two", ok: false, detail: "不是函数" },
+		{ group: "B", label: "three", ok: true },
+	];
+	const lines = formatCompatRows(rows);
+	assert.equal(lines.filter((line) => line.includes("A")).length, 1, "分组标题只出现一次");
+	assert.ok(lines.includes("  ✓ one"));
+	assert.ok(lines.includes("  ✗ two  — 不是函数"));
+	assert.deepEqual(compatSummary(rows), { total: 3, ok: 2, failed: [rows[1]] });
+
+	// 静态探测（pi 包导出 / 原型补丁 / 实例字段）在本机安装的 pi 上必须全绿——
+	// 这是我们升级 pi 时的回归护栏：哪一项变红就说明那块补丁的前提没了。
+	const report = collectCompatReport({} as never, { mode: "tui", ui: { theme: {} } } as never);
+	const staticGroups = new Set(["pi 包导出", "原型补丁"]);
+	const staticFailed = report.filter((entry) => staticGroups.has(entry.group) && !entry.ok);
+	assert.deepEqual(staticFailed.map((entry) => entry.label), [], "静态探测应全绿");
+	// 实例相关组用空 stub 探出来必然是红的（stub 上没有这些 API），但那不影响静态组。
+	assert.ok(report.some((entry) => entry.group === "pi 实例"), "实例 API 也要列出来");
+	assert.ok(report.length > 30, `探测项不该太少：${report.length}`);
+});
+
 test("TpsEstimator：估算 / 首字延迟 / 校准 / 实时速度 / 落账值", async () => {
 	const {
 		addDelta,

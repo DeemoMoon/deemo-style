@@ -43,6 +43,8 @@ export const FEATURES = {
 	shimmerTitle: true,
 	/** 会话信息面板（`alt+i`，只注册快捷键，不注册 /info）：模型/token/费用/上下文/用时/目录。 */
 	sessionInfoPanel: true,
+	/** 兼容性自检面板（`alt+d`）：逐条探测 pi 内部零件还在不在。 */
+	compatCheck: true,
 } as const;
 
 // ---- 二、共享常量（对齐系统 / 配色 / 图标 / 预览宽度） ----------------------

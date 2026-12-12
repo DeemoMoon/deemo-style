@@ -74,6 +74,7 @@ import { setupStatusline } from "./statusline.ts";
 import { setupStartupHeader } from "./startup.ts";
 import { setupJumpToReplyStart } from "./reading.ts";
 import { setupSessionInfoPanel } from "./info-panel.ts";
+import { openCompatPanel } from "./compat-check.ts";
 
 export default function (pi: ExtensionAPI): void {
 	// 只清「跨 feature 共享」的会话级缓存（上下文占用投影）。其余缓存各有归属：
@@ -110,4 +111,12 @@ export default function (pi: ExtensionAPI): void {
 	if (FEATURES.startupHeader) setupStartupHeader(pi);
 	if (FEATURES.jumpToReplyStart) setupJumpToReplyStart(pi);
 	if (FEATURES.sessionInfoPanel) setupSessionInfoPanel(pi);
+	if (FEATURES.compatCheck) {
+		pi.registerShortcut("alt+d", {
+			description: "ui-style 兼容性自检",
+			handler: async (ctx) => {
+				await openCompatPanel(pi, ctx);
+			},
+		});
+	}
 }

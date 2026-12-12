@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 211 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 214 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -153,6 +153,7 @@ export const FEATURES = {
   jumpToReplyStart: true,
   shimmerTitle: true,
   sessionInfoPanel: true,
+  compatCheck: true,
 } as const;
 ```
 
@@ -233,6 +234,8 @@ extensions/ui-style.modules/
   resource-cache.ts 按 cwd 的扫描缓存 + 两个数据源
   startup-view.ts   启动页渲染（logo + 清单）
   startup.ts        启动页生命周期（65 行）
+  overlay.ts        overlay 基建（浮层外框 / 滚动 / 导航键）
+  compat-check.ts   兼容性自检（alt+d）：探测 pi 内部零件
   info-panel.ts     会话信息面板（alt+i，组件与交互）
   info-panel-view.ts 信息面板的数据与纯渲染层（采集 / 纯函数 / 增量统计器）
   info-panel-dropdown.ts 下拉的纯逻辑（选项生成 / 过滤 / 可见行数）

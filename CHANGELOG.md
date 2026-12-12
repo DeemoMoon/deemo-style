@@ -2,6 +2,14 @@
 
 ## [未发布]
 
+### 新增：overlay 基建 + 兼容性自检（`alt+d`）
+
+- **`overlay.ts`（overlay 面板基建）**：把「居中浮层的外框 + 滚动窗口 + 导航键 + 鼠标滚轮 + 宽度变化重排」抽成一处。外框复用 `framePanel`、视口与夹取复用 `panelViewport`/`clampScroll`；导航键做成纯函数 `overlayNavAction`（`↑↓/jk`、`PgUp/PgDn`、`Home/End`、`g/G`、`Esc/q`）。调用方只给「标题 + 行 + 可选 `rebuild(innerWidth)` + 可选 `onKey`」——后续面板从"抄一遍外壳"变成"写内容"。
+- **`compat-check.ts`（`alt+d`）**：逐个探测扩展依赖的 pi 内部零件还在不在——pi 包导出、`pi` 实例 API、`ctx` / `sessionManager` / `ctx.ui.*`、主题 token 表，以及 **7 个原型补丁的 12 个槽位**方法。分组打印 `✓/✗ 名字 — 原因`，底行汇总通过/失败数。升级 pi 后按一次键就知道哪块补丁的前提没了。
+- 说明一条边界：实例字段（`contentContainer` / `childLines.parts` / `hideThinkingBlock` / `outputPad`）在构造函数里赋值，**静态探不到**；要做只能构造真实实例并跑一次渲染，对这个"看一眼"的工具不划算，所以只覆盖静态可判的部分。
+- 新增 3 条测试：导航键映射（真实转义序列）、分组排版与汇总 + **当前 pi 上静态探测必须全绿**（升级时的回归护栏）、以及一条端到端行为测试（通过 `ctx.ui.custom` 打开 → 渲染出勾选行 → 滚动 → `Esc` 关闭）。
+- 214 用例全绿、51 模块、static-check 与 `tsc`（默认 / `--strict`）通过。
+
 ### 工程：补上「失败重试」用例 + 共享层计数纳入检查
 
 - **启动缓存的失败重试**：真实扫描对 fs 错误是全容忍的（拿文件当 cwd 也会正常返回），所以那段 `catch` 在测试里永远走不到。`getStartupData(cwd, { force, scan })` 改成接受可注入的 `scan`（默认 `collectStartupData`），新增断言：第一次扫描抛错要如实抛出、**不写入缓存**、第二次调用真的再扫一次、成功后回填。这是工单 04 遗留的唯一缺口。

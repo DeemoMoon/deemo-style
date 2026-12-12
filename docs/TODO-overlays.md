@@ -1,5 +1,7 @@
 # 待做：pi overlay（弹窗）面板清单
 
+> **2026-12-12 更新**：**overlay 基建已落地**（`overlay.ts`，~230 行，比估算略大但含鼠标滚轮/宽度重排）；**#24 兼容性自检已落地**（`compat-check.ts`，`alt+d`）。下面的清单与推荐顺序保留为原始计划。
+
 > 状态：**未开工**。本文是 2026-11 讨论的结论存档，供以后决定做哪些。
 > 相关代码改动目前只有「方案 A：整轮结束后跳回回复开头」（已在 `reading.ts` 实现，见文末）。
 
@@ -107,7 +109,7 @@ await ctx.ui.custom(
 | 21 | 技能/扩展点开看 | 启动页资源清单改成可点击 | 同 4 | ~100 | 启动页现在是静态文本 |
 | 22 | 快捷键冲突检查 | 列出用户自定义键位与默认键位冲突 | `KeybindingsManager.getEffectiveConfig()`（带 `conflicts`） | ~80 | 几乎白捡 |
 | 23 | 通知历史 | 回看 `ui.notify` 的提示 | 自己记账 | ~80 | 低 |
-| 24 | **兼容性自检** | 逐个验证原型补丁依赖的 pi 内部结构（`contentContainer`/`mouseLayout`/`outputPad`/`setHideThinkingBlock`/`scrollToPrompt`/`addAutocompleteProvider`…），缺哪个列哪个 | 直接探测各对象的 `typeof` / 字段 | ~120 | **pi 升级后一眼看出哪里坏了**（这套补丁很多） |
+| 24 | **兼容性自检**（✅ 已实现：`compat-check.ts`，`alt+d`） | 逐个验证原型补丁依赖的 pi 内部结构（`contentContainer`/`mouseLayout`/`outputPad`/`setHideThinkingBlock`/`scrollToPrompt`/`addAutocompleteProvider`…），缺哪个列哪个 | 直接探测各对象的 `typeof` / 字段 | ~120 | **pi 升级后一眼看出哪里坏了**（这套补丁很多） |
 | 25 | 渲染/帧率诊断 | 重绘次数、缓存命中率、每帧耗时、计时口径 | 扩展内部 | ~150 | 与 5 合并成两个页签 |
 
 ---
@@ -194,7 +196,8 @@ export function openPanel(ctx, spec): Promise<void>;
 ## 8. 参考资料（本机路径）
 
 ```
-pi 包：/home/linuxbrew/.linuxbrew/Cellar/pi-coding-agent/1.5.2/libexec/lib/node_modules/@earendil-works/pi-coding-agent
+pi 包（1.10.0，pnpm 全局安装；`pi` 是 shim，真实路径见其 NODE_PATH）：
+  /home/sunqiulei/.local/share/pnpm/store/v11/links/@earendil-works/pi-coding-agent/1.10.0/*/node_modules/@earendil-works/pi-coding-agent
 示例：
   examples/extensions/doom-overlay/index.ts     overlay + overlayOptions 用法
   examples/extensions/overlay-qa-tests.ts       handleInput / matchesKey / Input 用法
