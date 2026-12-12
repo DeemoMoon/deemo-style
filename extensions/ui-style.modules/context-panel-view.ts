@@ -253,13 +253,21 @@ function detailLines(model: ContextPanelModel, width: number, theme: Theme): str
 			const text = `${item.label} ${formatTokens(item.tokens)} ${pct(item.percent)}`;
 			return visibleWidth(text) > columnWidth ? truncateToWidth(text, columnWidth, "…") : text;
 		});
-		// 子项缩进 2 列并在列宽内右补空格：三列严格对齐（视觉更好看），
-		// 类别标题顶格 → 层级仍能一眼看出。
+		// 子项缩进 2 列；列宽按**本类内容**取各列最宽项（封顶为均分宽度），
+		// 既保持列内对齐，又不让短项之间拖出大段空白。
+		const rows: string[][] = [];
 		for (let i = 0; i < cells.length; i += 3) {
-			const row = [cells[i] ?? "", cells[i + 1] ?? "", cells[i + 2] ?? ""]
-				.map((text) => padRight(text, columnWidth))
-				.join("  ");
-			lines.push(`  ${row}`.trimEnd());
+			rows.push([cells[i] ?? "", cells[i + 1] ?? "", cells[i + 2] ?? ""].filter(Boolean));
+		}
+		const colWidths: number[] = [];
+		for (const row of rows) {
+			row.forEach((text, index) => {
+				colWidths[index] = Math.max(colWidths[index] ?? 0, visibleWidth(text));
+			});
+		}
+		for (const row of rows) {
+			const text = row.map((cell, index) => padRight(cell, colWidths[index] ?? 0)).join("  ");
+			lines.push(`  ${text}`.trimEnd());
 		}
 	}
 	return lines;
