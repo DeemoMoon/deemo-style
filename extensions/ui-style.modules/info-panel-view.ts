@@ -550,7 +550,17 @@ export function buildSessionInfoRows(
 		}
 	}
 
-	return rows.map((row) => ({ ...row, text: truncateToWidth(row.text, inner, "…") }));
+	// 每一行之间空一行（用户要求）；但字段行与其下拉、以及下拉行之间不留空行，
+	// 否则下拉的连续区间会被空行打断。
+	const spaced: ContentRow[] = [];
+	rows.forEach((row, index) => {
+		spaced.push({ ...row, text: truncateToWidth(row.text, inner, "…") });
+		const next = rows[index + 1];
+		if (!next) return;
+		if (next.dropdown === true || row.dropdown === true) return;
+		spaced.push({ text: "" });
+	});
+	return spaced;
 }
 
 /** 内容行 → 带边框的完整弹窗行（宽度 = inner + FRAME_EXTRA，必然居中可算）。 */
