@@ -34,33 +34,44 @@ import {
 	type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import {
-	CachedView,
-	compactionLabel,
-	connectorLines,
-	textVersion,
-	formatPanelDuration,
 	ACCENT_VIOLET,
-	liveTitle,
 	contentWidthOf,
-	conclusionHead,
-	lruGet,
-	lruSet,
-	formatTokens,
 	ICON_CLOCK,
 	MUTED,
-	normalizeNewlines,
-	patchPrototypeSlots,
-	prototypeOriginal,
-	blockTitle,
 	PREVIEW_CONNECTOR_FIRST,
 	PREVIEW_CONNECTOR_REST,
 	RESET_FG,
 	UI_INDENT,
-	unpatchPrototypeSlots,
 	WARN_YELLOW,
-} from "./core.ts";
-import { setActiveCompactionReason } from "./core.ts";
-import type { BlockClock, CompactionReason, Rgb, ThemeLike } from "./core.ts";
+} from "./theme.ts";
+import type {
+	Rgb,
+	ThemeLike,
+} from "./theme.ts";
+import {
+	compactionLabel,
+	connectorLines,
+	formatPanelDuration,
+	liveTitle,
+	conclusionHead,
+	lruGet,
+	lruSet,
+	formatTokens,
+	normalizeNewlines,
+	blockTitle,
+	setActiveCompactionReason,
+} from "./text.ts";
+import type {
+	BlockClock,
+	CompactionReason,
+} from "./text.ts";
+import { textVersion } from "./content-version.ts";
+import { CachedView } from "./tail.ts";
+import {
+	patchPrototypeSlots,
+	prototypeOriginal,
+	unpatchPrototypeSlots,
+} from "./prototype-patch.ts";
 
 /** 压缩块图标（Nerd Font U+F0CFF）。 */
 export const ICON_COMPACTION = "\uDB83\uDCFF";

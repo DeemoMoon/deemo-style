@@ -22,22 +22,26 @@ import {
 	BOLD_OFF,
 	BOLD_ON,
 	ACCENT_VIOLET,
-	compactionLabel,
 	CORAL,
-	cosWave,
-	getActiveCompactionReason,
 	mixRgb,
 	MUTED,
 	perCharGradient,
 	RESET_FG,
 	sgr,
 	SKY_BLUE,
+} from "./theme.ts";
+import type { Rgb } from "./theme.ts";
+import {
+	compactionLabel,
+	cosWave,
+	getActiveCompactionReason,
+	subscribeAnimationTick,
+} from "./text.ts";
+import {
 	patchPrototypeSlots,
 	prototypeOriginal,
-	subscribeAnimationTick,
 	unpatchPrototypeSlots,
-} from "./core.ts";
-import type { Rgb } from "./core.ts";
+} from "./prototype-patch.ts";
 import { withPrototypePatch } from "./lifecycle.ts";
 import { thinkingBorderRgb } from "./levels.ts";
 

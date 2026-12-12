@@ -114,8 +114,8 @@ for (const file of files) {
 	}
 }
 
-// 循环依赖检测（三.10）：core.ts 的 `export *` shim 会让循环更隐蔽，这里直接对
-// 本地 import/reexport 图做 DFS（白/灰/黑三色），发现回边即报环。
+// 循环依赖检测（三.10）：共享层原本有一个 `export *` barrel，会把环藏得更深；
+// 现在虽然没 barrel 了，本地 import 图仍直接做 DFS（白/灰/黑三色），发现回边即报环。
 function localDeps(file) {
 	const src = stripComments(sources.get(file) ?? "");
 	const deps = new Set();

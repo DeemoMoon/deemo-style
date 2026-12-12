@@ -49,30 +49,34 @@ import {
 	BAD_RED,
 	BOLD_OFF,
 	BOLD_ON,
-	CachedView,
 	DIM_GRAY_RGB,
-	clockText,
-	formatTokens,
-	getTimerState,
 	OK_GREEN,
 	PREVIEW_CONNECTOR_REST,
 	RESET_FG,
-	resultOutput,
 	sgr,
-	textVersion,
-	touchClock,
 	UI_INDENT,
 	WARN_YELLOW,
-} from "./core.ts";
-import { hitRateText } from "./context-bar.ts";
-import { captureOverlayUi, showChildResultOverlay } from "./subagent-result-overlay.ts";
+} from "./theme.ts";
 import type {
-	RenderResultOptionsLike,
 	Rgb,
 	ThemeLike,
+} from "./theme.ts";
+import {
+	clockText,
+	formatTokens,
+	getTimerState,
+	resultOutput,
+	touchClock,
+} from "./text.ts";
+import type {
+	RenderResultOptionsLike,
 	ToolRenderContextLike,
 	ToolResultLike,
-} from "./core.ts";
+} from "./text.ts";
+import { textVersion } from "./content-version.ts";
+import { CachedView } from "./tail.ts";
+import { hitRateText } from "./context-bar.ts";
+import { captureOverlayUi, showChildResultOverlay } from "./subagent-result-overlay.ts";
 import {
 	cacheHitRate,
 	childCacheSignature,

@@ -38,7 +38,17 @@
 
 import { fuzzyFilter, SelectList, truncateToWidth, visibleWidth, isKeyRelease, matchesKey, type Component, type SelectItem, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { getSelectListTheme, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
-import { BAD_RED, fg24, fitToWidth, formatTokens, OK_GREEN, RESET_FG, WARN_YELLOW } from "./core.ts";
+import {
+	BAD_RED,
+	fg24,
+	OK_GREEN,
+	RESET_FG,
+	WARN_YELLOW,
+} from "./theme.ts";
+import {
+	fitToWidth,
+	formatTokens,
+} from "./text.ts";
 import { supportedThinkingLevels } from "./levels.ts";
 import { collectSessionResources, type SessionResources } from "./startup.ts";
 

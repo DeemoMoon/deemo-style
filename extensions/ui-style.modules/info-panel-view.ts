@@ -8,7 +8,26 @@
 
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
-import { BOLD_OFF, BOLD_ON, fg24, fitToWidth, formatCwd, shortenPathLine, contextUsageCached, formatDateOnly, formatDuration, formatTimeOnly, formatTokens, RESET_FG, sgr, stripAnsi } from "./core.ts";
+import {
+	BOLD_OFF,
+	BOLD_ON,
+	fg24,
+	RESET_FG,
+	sgr,
+} from "./theme.ts";
+import {
+	fitToWidth,
+	contextUsageCached,
+	formatDateOnly,
+	formatDuration,
+	formatTimeOnly,
+	formatTokens,
+	stripAnsi,
+} from "./text.ts";
+import {
+	formatCwd,
+	shortenPathLine,
+} from "./path-text.ts";
 import { supportedThinkingLevels } from "./levels.ts";
 import { createSessionStatsComputer, createUsageByKindComputer, sessionCreatedAt, type SessionStats, type StatEntryLike, type UsageKindStat } from "./session-stats.ts";
 import { type SessionResources } from "./startup.ts";

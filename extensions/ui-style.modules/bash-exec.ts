@@ -22,10 +22,7 @@ import {
 	BAD_RED,
 	BOLD_OFF,
 	BOLD_ON,
-	WidthKeyCache,
 	DIM_GRAY,
-	execClockText,
-	liveClockText,
 	EXEC_PREVIEW_LINES,
 	FEATURES,
 	fg24,
@@ -35,17 +32,22 @@ import {
 	RESET_FG,
 	sgr,
 	shimmerText,
-	takeTail,
-	touchClock,
-	patchPrototypeSlots,
-	unpatchPrototypeSlots,
 	UI_INDENT,
 	UI_INDENT_WIDTH,
 	WARN_YELLOW,
-} from "./core.ts";
-import type {
-	BlockClock,
-} from "./core.ts";
+} from "./theme.ts";
+import {
+	execClockText,
+	liveClockText,
+	takeTail,
+	touchClock,
+} from "./text.ts";
+import type { BlockClock } from "./text.ts";
+import { WidthKeyCache } from "./tail.ts";
+import {
+	patchPrototypeSlots,
+	unpatchPrototypeSlots,
+} from "./prototype-patch.ts";
 
 /** 展开态最多显示的行数上限（防止海量输出撑爆屏幕）。 */
 const MAX_EXEC_DISPLAY_LINES = 1000;

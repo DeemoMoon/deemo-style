@@ -17,13 +17,15 @@ import { fileURLToPath } from "node:url";
 import {
 	BAD_RED,
 	fg24,
-	HOME,
 	MUTED,
-	normalizeNewlines,
 	OK_GREEN,
 	RESET_FG,
+} from "./theme.ts";
+import {
+	normalizeNewlines,
 	stripBom,
-} from "./core.ts";
+} from "./text.ts";
+import { HOME } from "./path-text.ts";
 
 /** 执行中 diff 预览读取文件的大小上限（异步读，但超大文件也没必要为预览重塑）。 */
 export const MAX_EDIT_PREVIEW_BYTES = 1_000_000;

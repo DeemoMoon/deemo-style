@@ -1,5 +1,5 @@
 /**
- * 纯函数单测（不依赖 pi 的运行时状态，只需要 core.ts 的导出）。
+ * 纯函数单测（不依赖 pi 的运行时状态，只需要共享层的导出）。
  *
  * 运行：bash tests/run.sh
  */
@@ -13,8 +13,19 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 // keyHint() 会读全局主题（pi 进程里本来就已经初始化），测试里补一下。
 initTheme("dark");
 import {
-	cleanText,
 	chromeLine,
+	mixRgb,
+	shimmerFrame,
+	shimmerPosition,
+	SHIMMER_PERIOD_MS,
+	shimmerText,
+	contentWidthOf,
+	BOLD_OFF,
+	BOLD_ON,
+	CHROME_PAD,
+} from "../extensions/ui-style.modules/theme.ts";
+import {
+	cleanText,
 	countTextLines,
 	clockElapsedMs,
 	collapsePreviewLines,
@@ -26,38 +37,33 @@ import {
 	hasVisibleText,
 	headLinesOfTexts,
 	moreLinesNoun,
-	mixRgb,
-	patchMapSlots,
-	patchPrototypeSlots,
-	prototypeOriginal,
 	promptTokens,
-	shimmerFrame,
-	shimmerPosition,
-	SHIMMER_PERIOD_MS,
-	shimmerText,
 	shortenTail,
-	shortenHome,
-	stripHomePrefix,
 	stripAnsi,
 	stripBom,
-	tailVisualRows,
 	takeTail,
-	textVersion,
 	resultOutput,
 	lruGet,
 	lruSet,
-	contentWidthOf,
 	touchClock,
 	trimZero,
-	unpatchMapSlots,
-	unpatchPrototypeSlots,
+	ExtensionStatusText,
+} from "../extensions/ui-style.modules/text.ts";
+import { textVersion } from "../extensions/ui-style.modules/content-version.ts";
+import { tailVisualRows } from "../extensions/ui-style.modules/tail.ts";
+import {
+	shortenHome,
+	stripHomePrefix,
 	formatCwd,
 	shortenPathLine,
-	BOLD_OFF,
-	BOLD_ON,
-	CHROME_PAD,
-	ExtensionStatusText,
-} from "../extensions/ui-style.modules/core.ts";
+} from "../extensions/ui-style.modules/path-text.ts";
+import {
+	patchMapSlots,
+	patchPrototypeSlots,
+	prototypeOriginal,
+	unpatchMapSlots,
+	unpatchPrototypeSlots,
+} from "../extensions/ui-style.modules/prototype-patch.ts";
 import {
 	buildSessionInfoRows,
 	cursorAtColumn,
@@ -1130,7 +1136,7 @@ test("buildSessionInfoRows：只有一项可选时不画箭头", () => {
 });
 
 test("#2 LiveTailView：等长但内容不同的文本必须重绘", async () => {
-	const { LiveTailView } = await import("../extensions/ui-style.modules/core.ts");
+	const { LiveTailView } = await import("../extensions/ui-style.modules/tail.ts");
 	let text = "aaaa\nbbbb";
 	const view = new LiveTailView(
 		{ text: () => text, finished: () => false },
@@ -1145,7 +1151,7 @@ test("#2 LiveTailView：等长但内容不同的文本必须重绘", async () =>
 });
 
 test("#2 LiveTailView：moreHint 折行时也只占一行（不突破 maxLines）", async () => {
-	const { LiveTailView } = await import("../extensions/ui-style.modules/core.ts");
+	const { LiveTailView } = await import("../extensions/ui-style.modules/tail.ts");
 	const text = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
 	// 40 列下必然折成好几行的长提示：只允许取第一行
 	const hint = "更早的内容已折叠，".repeat(10);
@@ -1181,7 +1187,7 @@ test("bash-exec 显示上限按 UTF-8 真实字节算，且切尾不切代理对
 });
 
 test("#2 LiveTailView：内容完全相同时仍然命中缓存", async () => {
-	const { LiveTailView } = await import("../extensions/ui-style.modules/core.ts");
+	const { LiveTailView } = await import("../extensions/ui-style.modules/tail.ts");
 	const text = "same\ncontent";
 	const view = new LiveTailView(
 		{ text: () => text, finished: () => false },
@@ -1631,7 +1637,7 @@ test("createSessionStatsComputer：历史条目被就地改写后，周期性全
 });
 
 test("本轮性能/正确性修复的纯函数回归", async () => {
-	const { shouldHideEarlyMs, formatPanelDuration } = await import("../extensions/ui-style.modules/core.ts");
+	const { shouldHideEarlyMs, formatPanelDuration } = await import("../extensions/ui-style.modules/text.ts");
 	const { summaryTokens } = await import("../extensions/ui-style.modules/summary-blocks.ts");
 	const { shortenPathLine } = await import("../extensions/ui-style.modules/path-text.ts");
 
@@ -1708,7 +1714,7 @@ test("sessionCreatedAt / sessionAgeMs：时长按会话创建时间算，拿不�
 });
 
 test("formatDateOnly / formatTimeOnly：拆成日期与时刻两行，窄宽度也放得下", async () => {
-	const { formatDateTime, formatDateOnly, formatTimeOnly } = await import("../extensions/ui-style.modules/core.ts");
+	const { formatDateTime, formatDateOnly, formatTimeOnly } = await import("../extensions/ui-style.modules/text.ts");
 
 	const ms = new Date(2026, 10, 19, 10, 0, 0).getTime();
 	assert.equal(formatDateOnly(ms), "2026年11月19日");

@@ -2,7 +2,7 @@
 # 跑 ui-style 的单测（静态检查 + 纯函数 + 行为）。
 #
 # 为什么要这么绕：扩展文件最终要在 <agent-dir>/extensions/ 下运行，而那里没有
-# node_modules，core.ts 又依赖 @earendil-works/pi-tui。这里在临时目录里搭一个
+# node_modules，共享层又依赖 @earendil-works/pi-tui。这里在临时目录里搭一个
 # 只含符号链接的 node_modules（指向 pi 自带的包），把 extensions/ 与 tests/
 # 拷进去再跑 node --test。
 #

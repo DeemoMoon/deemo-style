@@ -9,29 +9,31 @@ import {
 	type TuiMouseEvent,
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
-import {
-	SkillInvocationMessageComponent,
-} from "@earendil-works/pi-coding-agent";
+import { SkillInvocationMessageComponent } from "@earendil-works/pi-coding-agent";
 import {
 	ACCENT_BLUE,
 	BOLD_OFF,
 	BOLD_ON,
-	CachedView,
-	collapsePreviewLines,
-	connectorLines,
-	headLinesOfTexts,
 	ICON_SKILL,
-	moreLinesNoun,
 	MUTED,
-	patchPrototypeSlots,
 	PREVIEW_CONNECTOR_GAP,
-	prototypeOriginal,
 	RESET_FG,
 	sgr,
 	SKILL_PREVIEW_LINES,
 	UI_INDENT_WIDTH,
+} from "./theme.ts";
+import {
+	collapsePreviewLines,
+	connectorLines,
+	headLinesOfTexts,
+	moreLinesNoun,
+} from "./text.ts";
+import { CachedView } from "./tail.ts";
+import {
+	patchPrototypeSlots,
+	prototypeOriginal,
 	unpatchPrototypeSlots,
-} from "./core.ts";
+} from "./prototype-patch.ts";
 
 interface SkillBlockLike {
 	name?: string;

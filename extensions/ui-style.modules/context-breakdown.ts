@@ -25,7 +25,8 @@
  * 与 chars/4 的口径本来就有偏差，归一化只是把偏差均摊到各部分。
  */
 
-import type { ContextUsageLike, Rgb } from "./core.ts";
+import type { Rgb } from "./theme.ts";
+import type { ContextUsageLike } from "./text.ts";
 
 /** 一张图片折算的字符数（与 pi 的 `ESTIMATED_IMAGE_CHARS` 保持一致）。 */
 export const IMAGE_CHARS = 4800;

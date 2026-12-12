@@ -7,30 +7,30 @@
  * （一个扩展只能注册一个 markdown transformer，必须合并在同一回调里）。
  */
 
-import {
-	foregroundAnsi,
-} from "@earendil-works/pi-tui";
+import { foregroundAnsi } from "@earendil-works/pi-tui";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import {
-	UserMessageComponent,
-} from "@earendil-works/pi-coding-agent";
+import { UserMessageComponent } from "@earendil-works/pi-coding-agent";
 import {
 	BOLD_OFF,
 	BOLD_ON,
 	FEATURES,
+	PI_OUTPUT_PAD,
+} from "./theme.ts";
+import {
 	hasVisibleText,
 	LEADING_CONTROL,
 	LEADING_SPACES,
+} from "./text.ts";
+import {
 	patchMapSlots,
 	patchPrototypeSlots,
-	PI_OUTPUT_PAD,
 	prototypeOriginal,
 	unpatchMapSlots,
 	unpatchPrototypeSlots,
-} from "./core.ts";
+} from "./prototype-patch.ts";
 
 /** 深色背景用亮黄，浅色背景用深金，避免黄字在白底上看不清。 */
 const USER_YELLOW_ON_DARK = { kind: "rgb", r: 245, g: 197, b: 66 } as const;

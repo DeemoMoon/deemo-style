@@ -1,8 +1,8 @@
 /**
  * 主题层：功能开关、配色 / 图标 / 对齐常量、标题扫光。
  *
- * 从 `core.ts` 拆出来的第一层（无本地依赖，其它层都只从它取"视觉原料"）。
- * `core.ts` 仍原样 re-export，外部 import 不用改。
+ * 共享层的第一块（无本地依赖，其它模块都只从它取"视觉原料"）。补丁机制不在
+ * 这里，在 `prototype-patch.ts`；也没有聚合层，消费者直接 import 本文件。
  */
 
 import { visibleWidth } from "@earendil-works/pi-tui";

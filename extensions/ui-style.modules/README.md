@@ -6,9 +6,14 @@
 
 ## 结构
 
+共享层是 6 个**平级模块**：`theme.ts`（视觉原料 + 开关）、`text.ts`（格式化 / 预览 / 节拍）、
+`content-version.ts`（缓存键）、`tail.ts`（按宽度缓存与尾窗）、`path-text.ts`（路径显示）、
+`prototype-patch.ts`（补丁槽位接缝）。**本目录没有 barrel**（原 `core.ts` 已删）：消费者直接
+import 需要的那一个，import 语句本身就是「我要哪一层」的说明书，`export *` 的同名静默遮蔽
+也就不存在了。
+
 | 文件 | 内容 |
 |---|---|
-| `core.ts` | **共享层入口（shim）**：只做 `export *`，把下面几层重新聚合成原来的出口，其它模块的 import 路径不用改 |
 | `theme.ts` | `FEATURES` 开关、对齐系统与配色/图标常量、`⎿` 连接符、标题扫光（纯函数）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（已搬到 `prototype-patch.ts`） |
 | `text.ts` | 耗时/用量格式化、ANSI 清洗、折叠预览算法（`headLinesOfTexts` / `conclusionHead` 取头、`collapsePreviewLines`）、上下文占用缓存、统一动画节拍；`blockTitle()`（块标题统一）/ `takeTail()`（安全取尾）/ `countTextLines()` / `lruGet()`/`lruSet()`（有界 LRU，替代“满则全清”） |
 | `content-version.ts` | 内容版本号（缓存键用）：`textVersion()` 用 (长度 + 64 位内容哈希) 做键的**有界 LRU**，任意位置等长改写都换号、不依赖字符串对象身份、不存全文；`newContentVersion()` 与子代理 activity 版本共用自增源 |
@@ -45,7 +50,7 @@
 
 ## 开关
 
-`theme.ts` 顶部的 `FEATURES`（`core.ts` 只做 re-export）：把一个块改成 `false` 就整块停用（不用删代码）。
+`theme.ts` 顶部的 `FEATURES`（编在共享层里，各模块直接 import）：把一个块改成 `false` 就整块停用（不用删代码）。
 原型补丁类的块关闭后由 `extension.ts` 负责 `unpatch`，`/reload` 后不会残留旧闭包。
 
 ## 测试
@@ -96,7 +101,7 @@ bash tests/run.sh   # 在仓库根目录
   `toolResult.durationMs`）；`!` 回放时时钟只跨一帧，`execClockText` 会当成
   无数据（`MIN_EXEC_CLOCK_MS`）。
 - **运行时动画全是纯函数**：标题扫光、工作中月相/呼吸都按“时间戳 + 位置”现算，不新开定时器。
-  统一节拍是 `text.ts`（`core.ts` re-export）的 `ANIMATION_TICK_MS`（100ms）；月相帧间隔 `WORKING_INTERVAL_MS`
+  统一节拍是 `text.ts` 的 `ANIMATION_TICK_MS`（100ms）；月相帧间隔 `WORKING_INTERVAL_MS`
   与呼吸周期 `BREATH_PERIOD_MS` 在 `editor.ts` 顶部。**别把节拍调小**：它就是任务期间
   每秒全 transcript 重渲染的次数。
 - **每帧都要缓存**：pi 的 ScrollView 无视口裁剪，`requestRender` 会重渲染整个

@@ -21,7 +21,7 @@ import {
 	fg24,
 	MUTED,
 	RESET_FG,
-} from "./core.ts";
+} from "./theme.ts";
 
 /** 技能加载三态。 */
 export type SkillLoadState = "loaded" | "enabled" | "disabled";

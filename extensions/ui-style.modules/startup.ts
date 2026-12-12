@@ -20,15 +20,19 @@ import {
 	BOLD_OFF,
 	BOLD_ON,
 	CASE_INSENSITIVE_FS,
-	CachedView,
+	RESET_FG,
+} from "./theme.ts";
+import type { ThemeLike } from "./theme.ts";
+import {
 	lruGet,
 	lruSet,
-	HOME,
-	RESET_FG,
-	shortenHome,
 	shortenTail,
-	type ThemeLike,
-} from "./core.ts";
+} from "./text.ts";
+import { CachedView } from "./tail.ts";
+import {
+	HOME,
+	shortenHome,
+} from "./path-text.ts";
 
 // ---- 常量与数据结构 --------------------------------------------------------
 

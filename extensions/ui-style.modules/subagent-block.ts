@@ -10,25 +10,27 @@
 
 import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import {
-	CachedView,
-	connectorLines,
 	DIM_GRAY,
-	LiveTailView,
-	normalizeNewlines,
 	PREVIEW_CONNECTOR_REST,
 	PREVIEW_CONNECTOR_WIDTH,
 	RESET_FG,
 	sgr,
-	textVersion,
-	touchClock,
 	UI_INDENT,
 	contentWidthOf,
+} from "./theme.ts";
+import type { ThemeLike } from "./theme.ts";
+import {
+	connectorLines,
+	normalizeNewlines,
+	touchClock,
 	conclusionHead,
-} from "./core.ts";
-import type {
-	BlockClock,
-	ThemeLike,
-} from "./core.ts";
+} from "./text.ts";
+import type { BlockClock } from "./text.ts";
+import { textVersion } from "./content-version.ts";
+import {
+	CachedView,
+	LiveTailView,
+} from "./tail.ts";
 import {
 	childActivityText,
 	childCacheSignature,

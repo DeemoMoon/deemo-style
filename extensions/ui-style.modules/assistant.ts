@@ -11,19 +11,12 @@ import {
 	truncateToWidth,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import { AssistantMessageComponent } from "@earendil-works/pi-coding-agent";
 import {
-	AssistantMessageComponent,
-} from "@earendil-works/pi-coding-agent";
-import {
-	CachedView,
-	clockText,
 	DIM_GRAY,
 	GUTTER,
-	hasVisibleText,
 	ICON_CLOCK,
 	ICON_THINKING,
-	LEADING_ANSI_SOURCE,
-	LEADING_CONTROL,
 	MUTED,
 	PI_OUTPUT_PAD,
 	PREVIEW_CONNECTOR_FIRST,
@@ -32,22 +25,33 @@ import {
 	RESET_FG,
 	SKY_BLUE,
 	shimmerFrame,
-	patchPrototypeSlots,
-	prototypeOriginal,
-	unpatchPrototypeSlots,
-	tailWindow,
+	THINKING_YELLOW_RGB,
+	UI_INDENT,
+	UI_INDENT_WIDTH,
+} from "./theme.ts";
+import {
+	clockText,
+	hasVisibleText,
+	LEADING_ANSI_SOURCE,
+	LEADING_CONTROL,
 	takeTail,
 	blockTitle,
 	stripAnsi,
-	THINKING_YELLOW_RGB,
 	touchClock,
-	UI_INDENT,
-	UI_INDENT_WIDTH,
-} from "./core.ts";
+} from "./text.ts";
 import type {
 	BlockClock,
 	ThinkingContentLike,
-} from "./core.ts";
+} from "./text.ts";
+import {
+	CachedView,
+	tailWindow,
+} from "./tail.ts";
+import {
+	patchPrototypeSlots,
+	prototypeOriginal,
+	unpatchPrototypeSlots,
+} from "./prototype-patch.ts";
 
 /**
  * 每条助手消息的行数（键 = 消息时间戳），用于"整轮结束后跳回回复开头"的判断。

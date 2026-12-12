@@ -22,7 +22,7 @@ const extension = await jiti.import(fileURLToPath(new URL("../extensions/ui-styl
 	default: true,
 });
 
-const { SHIMMER_PERIOD_MS } = await jiti.import("../extensions/ui-style.modules/core.ts");
+const { SHIMMER_PERIOD_MS } = await jiti.import("../extensions/ui-style.modules/theme.ts");
 
 const handlers = new Map();
 const toolRenderers = [];
@@ -403,7 +403,7 @@ test("用户消息图标 \uE370 出现在引用 / 标题标记之前（第 0 列
 
 test("headingRewrite 与 userMessage 解耦：关掉上色也能改写用户消息标题", async () => {
 	const { setupMarkdownTransforms } = await import("../extensions/ui-style.modules/user-message.ts");
-	const { FEATURES } = await import("../extensions/ui-style.modules/core.ts");
+	const { FEATURES } = await import("../extensions/ui-style.modules/theme.ts");
 
 	const startHandlers = [];
 	let transformer;
@@ -3517,7 +3517,7 @@ test("摘要块：图标 / 标题 / 固定 5 行窗口 / 展开全文 / 无背�
 		assert.match(branchText, /分支摘要/);
 		assert.match(branchText, /from a1b2c3d4/, "应带来源短 id");
 		// 分支摘要不显示时钟，改成显示摘要大小
-		const { ICON_CLOCK } = await import("../extensions/ui-style.modules/core.ts");
+		const { ICON_CLOCK } = await import("../extensions/ui-style.modules/theme.ts");
 		assert.ok(!branchText.includes(ICON_CLOCK), `分支摘要不该有时钟：\n${branchText}`);
 		assert.doesNotMatch(branchText, /--/, `分支摘要不该有 -- 占位：\n${branchText}`);
 		assert.match(branchText, /摘要 \d+k? tokens/, `应显示摘要大小：\n${branchText}`);
@@ -3597,7 +3597,7 @@ test("摘要块：标题始终有时钟（未测到耗时显示 --），压缩�
 		resetCompactionTiming,
 		compactionTitle,
 	} = await import("../extensions/ui-style.modules/summary-blocks.ts");
-	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/core.ts");
+	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/theme.ts");
 
 	// ① 没有本地记录（历史回放）：时钟在，但耗时是 --
 	resetCompactionTiming();
@@ -3642,7 +3642,7 @@ test("压缩中指示：5 行窗口按时间自动下滚（流式观感）", asy
 		SUMMARY_WINDOW_LINES,
 		SUMMARY_SCROLL_MS,
 	} = await import("../extensions/ui-style.modules/summary-blocks.ts");
-	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/core.ts");
+	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/theme.ts");
 
 	// 从 preparation 抽文本（只看 text 块，忽略工具调用）
 	const source = textsFromPreparation({
@@ -3706,7 +3706,7 @@ test("摘要/压缩指示器：文案换成「摘要生成中」/「压缩上下
 		workingMessage,
 	} = await import("../extensions/ui-style.modules/editor.ts");
 	const { Loader } = await import("@earendil-works/pi-tui");
-	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/core.ts");
+	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/theme.ts");
 
 	patchSummaryStatusIndicators();
 	const realNow = Date.now;
@@ -3770,10 +3770,10 @@ test("摘要/压缩指示器：文案换成「摘要生成中」/「压缩上下
 });
 
 test("压缩块标题带时钟耗时（紫 + 扫光），输入框指示只有月相 + 文案", async () => {
-	const { liveTitle } = await import("../extensions/ui-style.modules/core.ts");
+	const { liveTitle } = await import("../extensions/ui-style.modules/text.ts");
 	const { CompactionIndicatorView, ICON_COMPACTION } = await import("../extensions/ui-style.modules/summary-blocks.ts");
 	const { patchSummaryStatusIndicators, unpatchSummaryStatusIndicators } = await import("../extensions/ui-style.modules/editor.ts");
-	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/core.ts");
+	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/theme.ts");
 	const { Loader } = await import("@earendil-works/pi-tui");
 
 	const realNow = Date.now;
@@ -3818,7 +3818,7 @@ test("压缩块标题带时钟耗时（紫 + 扫光），输入框指示只有�
 });
 
 test("压缩文案按原因区分：手动 / 自动（阈值）/ 溢出恢复", async () => {
-	const { compactionLabel, setActiveCompactionReason } = await import("../extensions/ui-style.modules/core.ts");
+	const { compactionLabel, setActiveCompactionReason } = await import("../extensions/ui-style.modules/text.ts");
 	const { CompactionIndicatorView } = await import("../extensions/ui-style.modules/summary-blocks.ts");
 	const { compactionTitle } = await import("../extensions/ui-style.modules/summary-blocks.ts");
 	const { patchSummaryStatusIndicators, unpatchSummaryStatusIndicators } = await import("../extensions/ui-style.modules/editor.ts");
@@ -4529,7 +4529,7 @@ test("pi 1.6 readonly render：我们不原地改写别人返回的数组（改�
 });
 
 test("只读 render：CachedView 内容不变时复用同一数组，内容一变必须换新数组（旧快照不许被改）", async () => {
-	const { CachedView } = await import("../extensions/ui-style.modules/core.ts");
+	const { CachedView } = await import("../extensions/ui-style.modules/tail.ts");
 
 	// 一个最小的可缓存视图：source 变了，cacheKey 就变
 	class Probe extends CachedView {
@@ -4644,7 +4644,7 @@ test("A1 回归：Loader 补丁重复打（/reload）也只包一层，unpatch �
 	const { patchSummaryStatusIndicators, unpatchSummaryStatusIndicators } = await import(
 		"../extensions/ui-style.modules/editor.ts"
 	);
-	const { prototypeOriginal } = await import("../extensions/ui-style.modules/core.ts");
+	const { prototypeOriginal } = await import("../extensions/ui-style.modules/prototype-patch.ts");
 	const { Loader } = await import("@earendil-works/pi-tui");
 
 	const pristine = Loader.prototype.updateDisplay;

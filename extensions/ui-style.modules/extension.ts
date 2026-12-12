@@ -1,7 +1,7 @@
 /**
  * ui-style —— pi 界面样式自定义（合并版入口）
  *
- * 一个扩展收纳整套 UI 定制，按分区放在 ./ui-style.modules/ 下；顶部 core.ts 的
+ * 一个扩展收纳整套 UI 定制，按分区放在 ./ui-style.modules/ 下；顶部 theme.ts 的
  * FEATURES 开关可单独启停每个功能块（比 settings.json 按文件排除更细）：
  *
  *   ┌ assistant.ts    助手消息：\uE22C 悬挂缩进 + 去背景 + 思考块折叠预览（原型补丁）
@@ -45,7 +45,8 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { FEATURES, resetContextUsageCache } from "./core.ts";
+import { FEATURES } from "./theme.ts";
+import { resetContextUsageCache } from "./text.ts";
 import { withPrototypePatch } from "./lifecycle.ts";
 import {
 	patchAssistantMessageStyle,

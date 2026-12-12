@@ -21,17 +21,22 @@ import { execFile } from "node:child_process";
 import {
 	CHROME_LEFT_PAD,
 	chromeLine,
-	contextUsageCached,
 	FEATURES,
 	fg24,
+} from "./theme.ts";
+import {
+	contextUsageCached,
 	fitToWidth,
 	truncateBold,
-	formatCwd,
 	formatTokens,
 	ExtensionStatusText,
-	WidthKeyCache,
+} from "./text.ts";
+import type { ContextUsageLike } from "./text.ts";
+import { WidthKeyCache } from "./tail.ts";
+import {
+	formatCwd,
 	shortenPathLine,
-} from "./core.ts";
+} from "./path-text.ts";
 import {
 	createSessionStatsComputer,
 	emptyStats,
@@ -48,9 +53,6 @@ import {
 } from "./skill-status.ts";
 // 注意：缓存命中率是"越高越好"，用 hitRateText（levelOf 是"越高越糟"，别混）
 import { contextPercentRgb, hitRateText, renderContextBar } from "./context-bar.ts";
-import type {
-	ContextUsageLike,
-} from "./core.ts";
 
 /** 色条最少要放下的格子数，少于这个数就只显示文字。 */
 const MIN_BAR_CELLS = 3;

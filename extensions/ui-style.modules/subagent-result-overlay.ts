@@ -31,7 +31,18 @@ import {
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { highlightCode, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
-import { BOLD_OFF, BOLD_ON, cleanText, DIM_GRAY, fitToWidth, ICON_CLOCK, MUTED, RESET_FG } from "./core.ts";
+import {
+	BOLD_OFF,
+	BOLD_ON,
+	DIM_GRAY,
+	ICON_CLOCK,
+	MUTED,
+	RESET_FG,
+} from "./theme.ts";
+import {
+	cleanText,
+	fitToWidth,
+} from "./text.ts";
 import {
 	ICON_SUBAGENT,
 	childFirstTextOutput,

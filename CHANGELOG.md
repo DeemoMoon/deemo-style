@@ -2,6 +2,14 @@
 
 ## [未发布]
 
+### 架构深化第三轮：删掉共享层 barrel（C2）
+
+- **C2**：`core.ts`（6 行 `export *`、148 个名字、0 行实现）删除，23 个模块与两个测试文件改为直接从共享层 6 个平级文件 import（`theme` / `text` / `content-version` / `tail` / `path-text` / `prototype-patch`）。共改写 365 个 import 名字，**行为零变化**。
+  - 为什么：barrel 把「我要哪一层」从 import 语句里抹掉了（`ACCENT_GREEN` 与 `formatTokens` 住同一个裸命名空间）；27/148 个导出没有外部消费者；`export *` 遇到同名是**静默**丢弃。
+  - 决策记入 **ADR-0002**；ADR-0001 里“待定的相邻问题”同步标记为已解决。
+  - `tests/static-check.mjs` 的三条护栏（漏 import / 未使用 import / 循环依赖）因此更能覆盖到真实依赖图。
+- 模块数 32 → 31（少了 `core.ts`），静态检查与 `tsc` 均通过；203/203 全绿。
+
 ### 架构深化第二轮：三态与模型收敛提回接口后面
 
 - **C3（技能三态）**：`buildSkillStatuses(entries, loaded)` 从 `statusline` 的私有方法搬回 `skill-status.ts` 作纯函数。旧拆分只把类型与着色放进模块，真正会错的三态合并（含「扫描清单里没有但已加载」的兑底）留在 579 行的组件里且零测试；现在三条规则与测试同居，组件只剩拼接与截断。

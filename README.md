@@ -133,7 +133,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 
 ## 开关
 
-功能开关在 `extensions/ui-style.modules/theme.ts` 顶部的 `FEATURES`（`core.ts` 只做 re-export），把某项改成 `false` 再 `/reload` 即可整块停用：
+功能开关在 `extensions/ui-style.modules/theme.ts` 顶部的 `FEATURES`（各模块直接 import，没有聚合层），把某项改成 `false` 再 `/reload` 即可整块停用：
 
 ```ts
 export const FEATURES = {
@@ -190,12 +190,13 @@ git tag v1.2.0 && git push origin v1.2.0
 ```
 extensions/ui-style.ts                入口（21 行）
 extensions/ui-style.modules/
-  core.ts           共享层 shim：export * theme / text / content-version / tail / path-text
   theme.ts          FEATURES 开关 / 对齐 / 配色 / 图标 / 连接符 / 标题扫光
   text.ts           格式化 / ANSI 清洗 / 折叠预览 / 上下文缓存 / 动画节拍 / 行拼装
   content-version.ts 内容版本号（缓存键用，有界 LRU + 内容哈希）
   tail.ts           CachedView / LiveTailView / IndentedPreviewView
   path-text.ts      路径显示（home 缩写、从左侧截断）
+  prototype-patch.ts 补丁槽位接缝（原型/共享对象字段 + 主题 token）
+  （无 barrel：共享层 6 个模块由消费者直接 import）
   levels.ts         思考档位（顺序 / 模型能力过滤）
   context-bar.ts    上下文色条 + 档位阈值
   context-breakdown.ts 上下文构成拆分（面板用：按来源估算 token）

@@ -17,7 +17,14 @@
  *     不是这个相对时长（避免与创建时间重复）；它保留给需要相对时长的调用方与单测。
  */
 
-import { cacheHitRateFromTotals, promptTokens, type InfoMessageLike, type UsageLike } from "./core.ts";
+import {
+	cacheHitRateFromTotals,
+	promptTokens,
+} from "./text.ts";
+import type {
+	InfoMessageLike,
+	UsageLike,
+} from "./text.ts";
 
 /** pi 的 usage 里多带一个 cost（美元）。 */
 export interface StatUsageLike extends UsageLike {

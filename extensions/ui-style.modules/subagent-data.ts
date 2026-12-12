@@ -12,21 +12,26 @@
 
 import {
 	ACCENT_BLUE,
-	liveClockText,
-	formatTokens,
 	ICON_CLOCK,
-	textVersion,
-	newContentVersion,
-	cacheHitRateFromTotals,
 	mixRgb,
 	RESET_FG,
 	sgr,
-	blockTitle,
 	BAD_RED,
 	OK_GREEN,
 	WARN_YELLOW,
-} from "./core.ts";
-import type { BlockClock, Rgb } from "./core.ts";
+} from "./theme.ts";
+import type { Rgb } from "./theme.ts";
+import {
+	liveClockText,
+	formatTokens,
+	cacheHitRateFromTotals,
+	blockTitle,
+} from "./text.ts";
+import type { BlockClock } from "./text.ts";
+import {
+	textVersion,
+	newContentVersion,
+} from "./content-version.ts";
 // 命中率档位色：越高越好（别和 context-bar 的 levelOf 混用，那个是"越高越糟"）。
 import { hitRateText } from "./context-bar.ts";
 

@@ -184,7 +184,7 @@ export function openPanel(ctx, spec): Promise<void>;
 |---|---|---|
 | 整轮结束后跳回回复开头 | `reading.ts` + `FEATURES.jumpToReplyStart` | `agent_settled` 时若"仍在跟随 + 回复 > 视口 70%"→ `tui.scrollToPrompt(-1)`；取不到视口高度时用 20 行兜底 |
 | 助手消息 / 用户消息成为 `Ctrl+↑/↓` 落点 | `assistant.ts`（OSC133;A 留在第 0 列）、`user-message.ts` | 一跳一条消息 |
-| 工具框/思考框尾窗（3 行 / 12 行）+ 无打字机 | `panels.ts`、`assistant.ts`、`core.ts` | 完成后定格尾部，不再收成一行 |
+| 工具框/思考框尾窗（3 行 / 12 行）+ 无打字机 | `panels.ts`、`assistant.ts`、`text.ts` | 完成后定格尾部，不再收成一行 |
 | 标题整行扫光（图标→工具名/思考中→时钟→耗时） | `panels.ts`、`assistant.ts` | `shimmerText()` |
 | 会话统计（费用/缓存/上下文色条） | `statusline.ts` | 面板 #1 可直接复用这些计算 |
 | 技能/扩展收集 | `startup.ts`：`collectStartupData()` | 面板 #4/#21 可直接复用 |
@@ -214,7 +214,7 @@ pi 包：/home/linuxbrew/.linuxbrew/Cellar/pi-coding-agent/1.5.2/libexec/lib/nod
 
 | 项 | 现状 | 为什么先不做 |
 |---|---|---|
-| **`ansi.ts` 拆分** | ANSI 剥离/清洗仍在 `core.ts`（`stripAnsi` / `cleanText` / `hasVisibleText` / `stripBom` / `OSC_CSI_SOURCE`）。`path-text.ts` 已经拆出去了 | 常量之间有引用关系，抽取时连续两次把 import 块改坏；等有稳定测试基线后一次性做 |
+| **`ansi.ts` 拆分** | ANSI 剥离/清洗仍在 `text.ts`（`stripAnsi` / `cleanText` / `hasVisibleText` / `stripBom` / `OSC_CSI_SOURCE`）。`path-text.ts` / `prototype-patch.ts` 已经拆出去了，`core.ts` barrel 也已删 | 常量之间有引用关系，抽取时连续两次把 import 块改坏；等有稳定测试基线后一次性做 |
 | **`TailWindowView` 合并** | `core.LiveTailView` 与 `assistant.ThinkingPreviewView` 各自维护"尾部 + ⎿ + 渐变 + 光标" | 两者差异比看起来大（思考块有渐变和 run 计时，工具框有 `LIVE_PANEL_LINES` 与光标），合并要重写两个类的缓存键，风险高于收益 |
 | **`PANEL_FACTORIES` 收敛** | `write`/`edit`/`ls` 仍是特例工厂，其余走 `simplePanel` | 表驱动已经足够短，收敛只是省几行 |
 

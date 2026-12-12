@@ -22,7 +22,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI } from "@earendil-works/pi-tui";
-import { FEATURES } from "./core.ts";
+import { FEATURES } from "./theme.ts";
 import { lastAssistantRenderLines } from "./assistant.ts";
 
 /** 我们占用一个 widget key，只为了拿到 TUI 引用。 */

@@ -18,27 +18,34 @@ import type {
 import {
 	CHROME_LEFT_PAD,
 	chromeLine,
-	contextUsageCached,
-	ANIMATION_TICK_MS,
 	LEVEL_CYAN,
 	LEVEL_RED,
 	LEVEL_YELLOW,
+	RESET_FG,
+	sgr,
+} from "./theme.ts";
+import type { Rgb } from "./theme.ts";
+import {
+	contextUsageCached,
+	ANIMATION_TICK_MS,
 	formatDuration,
 	formatPanelDuration,
 	formatTokens,
 	promptTokens,
-	RESET_FG,
-	sgr,
 	subscribeAnimationTick,
-} from "./core.ts";
-import type { InfoMessageLike, Rgb, ThinkingContentLike, UsageLike } from "./core.ts";
+} from "./text.ts";
+import type {
+	InfoMessageLike,
+	ThinkingContentLike,
+	UsageLike,
+} from "./text.ts";
 
 /** 信息条在 pi 内部的键，session_shutdown / reload 时用来清掉。 */
 const WIDGET_KEY = "input-info-bar";
 
 /**
  * 信息条的刷新节拍：不自己开定时器，跟工作文案呼吸、沙漏轮转共用
- * core 的统一节拍（ANIMATION_TICK_MS，见 core.ts）。
+ * 统一节拍（ANIMATION_TICK_MS，见 text.ts）。
  *
  * 以前这里是 120ms 的独立 interval，加上呼吸 60ms、spinner 180ms，
  * 任务期间会有好几条 timer 各自 requestRender（虽然 pi 会在 16ms 窗口内合并，
