@@ -62,12 +62,14 @@ import type {
 	ThemeLike,
 } from "./theme.ts";
 import {
-	clockText,
 	formatTokens,
-	getTimerState,
 	resultOutput,
-	touchClock,
 } from "./text.ts";
+import {
+	clockText,
+	getTimerState,
+	touchClock,
+} from "./block-clock.ts";
 import type {
 	RenderResultOptionsLike,
 	ToolRenderContextLike,

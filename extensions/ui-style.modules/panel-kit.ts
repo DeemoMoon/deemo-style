@@ -10,18 +10,22 @@ import { type Component } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { PREVIEW_CONNECTOR_FIRST, UI_INDENT } from "./theme.ts";
 import {
-	getTimerState,
 	setText,
-	touchClock,
 	formatPanelDuration,
+} from "./text.ts";
+import {
+	getTimerState,
+	touchClock,
 	clockText,
 	MIN_EXEC_CLOCK_MS,
-} from "./text.ts";
+} from "./block-clock.ts";
 import {
 	countTextLines,
 	takeTail,
 } from "./text-preview.ts";
-import type { TimerState } from "./text.ts";
+import type {
+	TimerState,
+} from "./block-clock.ts";
 import { cleanText } from "./ansi.ts";
 import type {
 	RenderResultOptionsLike,

@@ -22,12 +22,16 @@ import {
 } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 import {
-	liveClockText,
 	formatTokens,
 	cacheHitRateFromTotals,
-	blockTitle,
 } from "./text.ts";
-import type { BlockClock } from "./text.ts";
+import {
+	liveClockText,
+	blockTitle,
+} from "./block-clock.ts";
+import type {
+	BlockClock,
+} from "./block-clock.ts";
 import {
 	textVersion,
 	newContentVersion,

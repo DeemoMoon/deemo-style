@@ -27,8 +27,6 @@ import {
 	shimmerText,
 } from "../extensions/ui-style.modules/motion.ts";
 import {
-	clockElapsedMs,
-	execClockText,
 	formatDuration,
 	formatIndentedPreview,
 	formatPanelDuration,
@@ -37,10 +35,14 @@ import {
 	resultOutput,
 	lruGet,
 	lruSet,
-	touchClock,
 	trimZero,
 	ExtensionStatusText,
 } from "../extensions/ui-style.modules/text.ts";
+import {
+	clockElapsedMs,
+	execClockText,
+	touchClock,
+} from "../extensions/ui-style.modules/block-clock.ts";
 import {
 	countTextLines,
 	collapsePreviewLines,
@@ -1696,7 +1698,8 @@ test("createSessionStatsComputer：历史条目被就地改写后，周期性全
 });
 
 test("本轮性能/正确性修复的纯函数回归", async () => {
-	const { shouldHideEarlyMs, formatPanelDuration } = await import("../extensions/ui-style.modules/text.ts");
+	const { shouldHideEarlyMs } = await import("../extensions/ui-style.modules/block-clock.ts");
+	const { formatPanelDuration } = await import("../extensions/ui-style.modules/text.ts");
 	const { summaryTokens } = await import("../extensions/ui-style.modules/summary-blocks.ts");
 	const { shortenPathLine } = await import("../extensions/ui-style.modules/path-text.ts");
 

@@ -44,10 +44,12 @@ import {
 	UI_INDENT,
 } from "./theme.ts";
 import {
-	getTimerState,
 	resultOutput,
 	setText,
 } from "./text.ts";
+import {
+	getTimerState,
+} from "./block-clock.ts";
 import {
 	normalizeNewlines,
 } from "./text-preview.ts";

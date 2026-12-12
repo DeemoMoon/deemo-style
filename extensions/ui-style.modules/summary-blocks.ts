@@ -51,12 +51,14 @@ import type {
 import {
 	connectorLines,
 	formatPanelDuration,
-	liveTitle,
 	lruGet,
 	lruSet,
 	formatTokens,
-	blockTitle,
 } from "./text.ts";
+import {
+	liveTitle,
+	blockTitle,
+} from "./block-clock.ts";
 import {
 	conclusionHead,
 	normalizeNewlines,
@@ -65,7 +67,9 @@ import {
 	compactionLabel,
 	setActiveCompactionReason,
 } from "./compaction-state.ts";
-import type { BlockClock } from "./text.ts";
+import type {
+	BlockClock,
+} from "./block-clock.ts";
 import type { CompactionReason } from "./compaction-state.ts";
 import { SIGNATURE_TICK_MS } from "./motion.ts";
 import { textVersion } from "./content-version.ts";

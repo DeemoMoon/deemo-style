@@ -42,11 +42,13 @@ import {
 	execClockText,
 	liveClockText,
 	touchClock,
-} from "./text.ts";
+} from "./block-clock.ts";
 import {
 	takeTail,
 } from "./text-preview.ts";
-import type { BlockClock } from "./text.ts";
+import type {
+	BlockClock,
+} from "./block-clock.ts";
 import { WidthKeyCache } from "./tail.ts";
 import {
 	patchPrototypeSlots,

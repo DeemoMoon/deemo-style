@@ -22,10 +22,14 @@ import {
 import type { Rgb, ThemeLike } from "./theme.ts";
 import { shimmerFrame } from "./motion.ts";
 import {
-	blockTitle,
 	runningLine,
 } from "./text.ts";
-import type { TimerState } from "./text.ts";
+import {
+	blockTitle,
+} from "./block-clock.ts";
+import type {
+	TimerState,
+} from "./block-clock.ts";
 import type {
 	KeyHintFn,
 } from "./pi-shapes.ts";

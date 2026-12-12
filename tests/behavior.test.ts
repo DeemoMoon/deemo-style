@@ -3794,7 +3794,7 @@ test("摘要/压缩指示器：文案换成「摘要生成中」/「压缩上下
 });
 
 test("压缩块标题带时钟耗时（紫 + 扫光），输入框指示只有月相 + 文案", async () => {
-	const { liveTitle } = await import("../extensions/ui-style.modules/text.ts");
+	const { liveTitle } = await import("../extensions/ui-style.modules/block-clock.ts");
 	const { CompactionIndicatorView, ICON_COMPACTION } = await import("../extensions/ui-style.modules/summary-blocks.ts");
 	const { patchSummaryStatusIndicators, unpatchSummaryStatusIndicators } = await import("../extensions/ui-style.modules/editor.ts");
 	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/theme.ts");
