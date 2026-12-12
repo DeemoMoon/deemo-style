@@ -247,30 +247,16 @@ function columnWidthOf(width: number): number {
 function detailLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
 	const lines: string[] = ["明细（类合计降序，类内按大小降序）"];
 	const columnWidth = columnWidthOf(width);
-	// 每个子项内部：名字、大小、百分比之间 2 空格；**本类别内**三列对齐
-	// （名字左对齐、大小/百分比右对齐），不同类别各自算列宽、互不要求对齐。
+	// 所有间隔一律固定 2 空格（名字↔大小、大小↔百分比、子项↔子项），不做任何补位。
+	// 代价：大小/百分比不再成列——这是「名字长度不同 + 间距恒定」的必然结果。
 	for (const category of model.categories) {
 		lines.push(`${category.label} ${formatTokens(category.tokens)} · ${pct(category.percent)}`);
-		const fields = category.items.map((item) => ({
-			name: item.label,
-			size: formatTokens(item.tokens),
-			pct: pct(item.percent),
-		}));
-		const sizeWidth = fields.reduce((max, field) => Math.max(max, visibleWidth(field.size)), 0);
-		const pctWidth = fields.reduce((max, field) => Math.max(max, visibleWidth(field.pct)), 0);
-		const nameBudget = Math.max(8, columnWidth - sizeWidth - pctWidth - 4);
-		const maxName = fields.reduce((max, field) => Math.max(max, visibleWidth(field.name)), 0);
-		const nameWidth = Math.min(maxName, nameBudget);
-		const itemWidth = nameWidth + 2 + sizeWidth + 2 + pctWidth;
-		const itemText = (field: { name: string; size: string; pct: string }): string => {
-			const name = visibleWidth(field.name) > nameWidth
-				? truncateToWidth(field.name, nameWidth, "…")
-				: field.name;
-			return `${padRight(name, nameWidth)}  ${field.size.padStart(sizeWidth)}  ${field.pct.padStart(pctWidth)}`;
-		};
-		for (let i = 0; i < fields.length; i += 3) {
-			const row = fields.slice(i, i + 3).map((field) => padRight(itemText(field), itemWidth));
-			lines.push(`  ${row.join("  ")}`.trimEnd());
+		const cells = category.items.map((item) => {
+			const text = `${item.label}  ${formatTokens(item.tokens)}  ${pct(item.percent)}`;
+			return visibleWidth(text) > columnWidth ? truncateToWidth(text, columnWidth, "…") : text;
+		});
+		for (let i = 0; i < cells.length; i += 3) {
+			lines.push(`  ${cells.slice(i, i + 3).join("  ")}`);
 		}
 	}
 	return lines;
