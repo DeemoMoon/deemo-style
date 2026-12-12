@@ -50,7 +50,7 @@ import {
 	formatTokens,
 } from "./text.ts";
 import { supportedThinkingLevels } from "./levels.ts";
-import { collectSessionResources, type SessionResources } from "./startup.ts";
+import { collectSessionResources, type SessionResources } from "./resource-cache.ts";
 
 import {
 	ARROW_LEFT,

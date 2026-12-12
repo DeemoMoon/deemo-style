@@ -1612,7 +1612,7 @@ test("createSessionStatsComputer：只累加新增条目，结果与全量重算
 });
 
 test("isEnabledByPatterns：精确模式按路径匹配，不按 basename（-commit 不误伤嵌套同名技能）", async () => {
-	const { isEnabledByPatterns } = await import("../extensions/ui-style.modules/startup.ts");
+	const { isEnabledByPatterns } = await import("../extensions/ui-style.modules/resource-scan.ts");
 	const base = "/base/skills";
 	const flat = `${base}/commit/SKILL.md`;
 	const nested = `${base}/nested/commit/SKILL.md`;

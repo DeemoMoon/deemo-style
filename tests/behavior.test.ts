@@ -2058,7 +2058,7 @@ test("信息面板：切模型过程中不打断底边框（不闪烁/无中间�
 });
 
 test("启动资源：扫描技能；force 会重扫技能", async () => {
-	const startup = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/startup.ts", import.meta.url)));
+	const startup = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/resource-cache.ts", import.meta.url)));
 	const dir = mkdtempSync(join(tmpdir(), "ui-style-res-"));
 	mkdirSync(join(dir, ".agents", "skills", "foo"), { recursive: true });
 	writeFileSync(join(dir, ".agents", "skills", "foo", "SKILL.md"), "# foo\n");
@@ -4587,7 +4587,7 @@ test("pi 1.6 的 Container 缓存：patch 过的组件在真实容器里不漏�
 });
 
 test("启动资源：目录形式的扩展名不带尾巴斜杠（subagent/index.ts → subagent）", async () => {
-	const startup = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/startup.ts", import.meta.url)));
+	const startup = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/resource-cache.ts", import.meta.url)));
 	const dir = mkdtempSync(join(tmpdir(), "ui-style-extname-"));
 	const extDir = join(dir, ".pi", "extensions");
 	mkdirSync(join(extDir, "subagent"), { recursive: true });

@@ -32,7 +32,7 @@ import {
 } from "./path-text.ts";
 import { supportedThinkingLevels } from "./levels.ts";
 import { createSessionStatsComputer, createUsageByKindComputer, sessionCreatedAt, type SessionStats, type StatEntryLike, type UsageKindStat } from "./session-stats.ts";
-import { type SessionResources } from "./startup.ts";
+import { type SessionResources } from "./resource-cache.ts";
 import { contextPercentRgb } from "./context-bar.ts";
 import { CONTEXT_PART_COLORS, contextBreakdown, type ContextBreakdown, type ContextMessageLike } from "./context-breakdown.ts";
 

@@ -43,10 +43,13 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `context-bar.ts` | 上下文色条（状态栏）+ 档位阈值 / 命中率文案（`renderContextBar` / `levelOf` / `hitRateText`，子代理底行也共用）；`LEVEL_COLORS` = 青/黄/红，占用率 <70/<90/≥90，**整条一色不渐变**；命中率只在 ≥90% 给青色高亮（`hitRateAccent()`，其余中性） |
 | `context-breakdown.ts` | **上下文构成拆分**（面板用，纯函数；`!!`/`excludeFromContext` 与 pi 一样不计入）：system 消息的 `sections`/`toolsAdded` + 投影消息按来源归类成 系统提示词 / 工具定义 / 项目上下文 / 技能 / 扩展 / 用户 / 助手 / 思考 / 工具调用 / 工具结果 / 图片；字符口径与 pi 的 `estimateTokens()` 一致，再按 `getContextUsage().tokens` 归一化 |
 | `session-stats.ts` | **会话统计口径**（token / 费用 / 缓存命中率 / 轮次 / 用时），状态栏与信息面板共用；`collectUsageByKind()` 把 `type:"usage"` 外部用量（`pi.appendUsage` 的子代理 / cache_warm）按 kind 汇总；`createSessionStatsComputer()` / `createUsageByKindComputer()` 两个增量器（都额外校验末条，末条被就地改写立即生效） |
-| `info-panel.ts` | **会话信息面板**（`alt+i`）：带边框居中的 overlay；改会话名 / 模型（下拉 + fuzzy 过滤）/ 思考强度，支持鼠标点击（行聚焦、点模型/思考的值展开下拉、`‹ ›` 快切、双击改名、点选下拉项、滚轮）；颜色全部走主题 token（`text`/`muted`/`dim`/`accent`/`borderMuted`），跟随终端配色，并显示**上下文构成**（按来源的 token 占比，按大小排序 + 分类色条形图）、会话总时长 / 分支 / 目录 / **会话存档文件（`getSessionFile`/`getSessionDir`）** / 费用 / 总 token / **费用来源（按 usage kind：代理 / 预热…）** 与已加载的技能 / 扩展 / MCP 清单（startup.ts 共享扫描）；模型与思考是内联下拉 |
+| `info-panel.ts` | **会话信息面板**（`alt+i`）：带边框居中的 overlay；改会话名 / 模型（下拉 + fuzzy 过滤）/ 思考强度，支持鼠标点击（行聚焦、点模型/思考的值展开下拉、`‹ ›` 快切、双击改名、点选下拉项、滚轮）；颜色全部走主题 token（`text`/`muted`/`dim`/`accent`/`borderMuted`），跟随终端配色，并显示**上下文构成**（按来源的 token 占比，按大小排序 + 分类色条形图）、会话总时长 / 分支 / 目录 / **会话存档文件（`getSessionFile`/`getSessionDir`）** / 费用 / 总 token / **费用来源（按 usage kind：代理 / 预热…）** 与已加载的技能 / 扩展 / MCP 清单（`resource-cache.ts` 共享扫描）；模型与思考是内联下拉 |
 | `info-panel-view.ts` | 信息面板的**数据与纯渲染层**（从 info-panel.ts 拆出）：`collectSessionInfoView` / `collectContextBreakdown` / `buildSessionInfoRows` / `framePanel` / `cellsLine` / `fieldRow`（参数已摃成 `FieldRowOptions`）/ `reconcileModel`（刚切模型的本地权威值收敛）/ 相关类型与常量、模块级增量统计器；组件与交互仍在 `info-panel.ts` |
 | `reading.ts` | 阅读辅助：整轮结束后把视口带回回复开头 |
-| `startup.ts` | 启动页（异步扫描上下文/技能/扩展，in-flight 去重 + 按 cwd 缓存）；也是信息面板「加载」区（`collectSessionResources()`，含 mcp.json 扫描；`force` 支持面板 `r` 重扫）与状态栏技能三态（`collectSkillEntries()`）的数据来源 |
+| `resource-scan.ts` | **资源扫描（发现层）**：异步读盘、`settings.json` 的 skills/extensions 规则（`isEnabledByPatterns`）、各级 `AGENTS.md`/`CLAUDE.md` 发现、技能树（含 SKILL.md frontmatter）、扩展目录、用户级/项目级 `mcp.json`。只发现，不缓存、不渲染 |
+| `resource-cache.ts` | **资源缓存 + 两个对外数据源**：按 cwd 的真 LRU + in-flight 去重（`getStartupData` / `cachedStartupData` / `clearStartupCache`），以及状态栏用的 `collectSkillEntries()` 与信息面板用的 `collectSessionResources()`（后者 MCP **每次现读**，因为 `/mcp` 会直接写回文件） |
+| `startup-view.ts` | **启动页渲染**：logo、边框、上下文/技能/扩展三段清单（堆叠 / 内联两种布局）、`StartupHeader`。纯渲染，只吃数据 + 宽度 + 主题 |
+| `startup.ts` | 启动页**生命周期**（约 60 行）：`session_start` 时取缓存或触发扫描、把结果喂给 header、`reload` 时清缓存。扫描/缓存/渲染分别在 `resource-scan` / `resource-cache` / `startup-view` |
 | `lifecycle.ts` | 原型补丁生命周期（加载 / session_start / session_shutdown） |
 | `extension.ts` | 默认导出：按 `FEATURES` 注册一切 |
 | `TODO-overlays.md` | **待做**：overlay（弹窗）面板候选清单与结论（#1 信息面板已完成） |

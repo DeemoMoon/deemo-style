@@ -46,7 +46,7 @@ import {
 	type SessionStats,
 	type StatEntryLike,
 } from "./session-stats.ts";
-import { collectSkillEntries } from "./startup.ts";
+import { collectSkillEntries } from "./resource-cache.ts";
 import {
 	buildSkillStatuses,
 	extractLoadedSkillNames,
