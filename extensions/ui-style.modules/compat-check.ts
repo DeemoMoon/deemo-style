@@ -107,6 +107,8 @@ export function collectCompatReport(pi: ExtensionAPI, ctx: ExtensionContext): Co
 		"registerMarkdownTransformer",
 		"appendUsage",
 		"getMcpServers",
+		"getAllTools",
+		"getSettings",
 		"registerMcpServer",
 		"getThinkingLevel",
 		"setModel",
@@ -118,8 +120,10 @@ export function collectCompatReport(pi: ExtensionAPI, ctx: ExtensionContext): Co
 
 	// ---- ctx 与 sessionManager（面板/状态栏读的东西）----
 	const manager = (ctx as unknown as AnyRecord).sessionManager;
-	for (const name of ["mode", "cwd", "model", "ui", "getContextUsage", "isIdle"] as const) {
-		const result = name === "getContextUsage" || name === "isIdle" ? probeFunction(ctx, name) : probeField(ctx, name);
+	for (const name of ["mode", "cwd", "model", "ui", "getContextUsage", "isIdle", "getSystemPromptOptions"] as const) {
+		const result = name === "getContextUsage" || name === "isIdle" || name === "getSystemPromptOptions"
+			? probeFunction(ctx, name)
+			: probeField(ctx, name);
 		rows.push(row("ctx", `ctx.${name}`, result));
 	}
 	for (const name of ["getCwd", "getBranch", "getSessionName", "buildSessionProjection", "getSessionFile", "getSessionDir"]) {
