@@ -247,17 +247,26 @@ function columnWidthOf(width: number): number {
 function detailLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
 	const lines: string[] = ["明细（类合计降序，类内按大小降序）"];
 	const columnWidth = columnWidthOf(width);
-	// 名字 / 大小 / 百分比之间固定 2 空格，项与项之间也固定 2 空格：视觉间距一致，
-	// 不做列对齐（左对齐 + 固定列宽的空白本来就随名字长度变化）。
+	// 每个子项内部：名字、大小、百分比之间永远 2 空格（不把名字补到某列宽）。
+	// 每个类别**各自**按三列（每行三项）对齐：列宽 = 本类该列最宽项，补在整条末尾，
+	// 所以列起点对齐、但字段之间的间距仍是固定 2 空格；类别之间不共享列宽。
 	for (const category of model.categories) {
 		lines.push(`${category.label} ${formatTokens(category.tokens)} · ${pct(category.percent)}`);
 		const cells = category.items.map((item) => {
 			const text = `${item.label}  ${formatTokens(item.tokens)}  ${pct(item.percent)}`;
 			return visibleWidth(text) > columnWidth ? truncateToWidth(text, columnWidth, "…") : text;
 		});
-		for (let i = 0; i < cells.length; i += 3) {
-			const row = cells.slice(i, i + 3).join("  ");
-			lines.push(`  ${row}`.trimEnd());
+		const rows: string[][] = [];
+		for (let i = 0; i < cells.length; i += 3) rows.push(cells.slice(i, i + 3));
+		const colWidths: number[] = [];
+		for (const row of rows) {
+			row.forEach((cell, index) => {
+				colWidths[index] = Math.max(colWidths[index] ?? 0, visibleWidth(cell));
+			});
+		}
+		for (const row of rows) {
+			const text = row.map((cell, index) => padRight(cell, colWidths[index] ?? 0)).join("  ");
+			lines.push(`  ${text}`.trimEnd());
 		}
 	}
 	return lines;
