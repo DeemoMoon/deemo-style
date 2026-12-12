@@ -11,6 +11,7 @@ The skills speak in terms of canonical triage roles. This file maps those roles 
 | `ready-for-agent`   | `ready-for-agent`     | Fully specified, ready for an AFK agent  |
 | `ready-for-human`   | `ready-for-human`     | Requires human implementation            |
 | `wontfix`           | `wontfix`             | Will not be actioned                     |
+| `done`              | `done`                | 工单已完成（终态；勾掉验收项 + `**Done:**` 行） |
 
 ## Category roles (`Category:` line)
 

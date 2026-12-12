@@ -62,20 +62,23 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 
 ### 测试面：哪些导出允许「只被测试引用」
 
-本仓库的测试直接调纯函数，所以有一批导出**只被测试引用**（目前 49 个）。这是刻意的，
-但只在下面四种情况下成立：
+本仓库的测试直接调纯函数，所以有一批导出**只被测试引用**（目前约 50 个）。这是刻意的，
+但只在下面五种情况下成立：
 
-1. **算法 / 纯函数 / 组件**：没有更高层的入口能观测到它——`tailByBytes` 的 UTF-8 字节算术、
-   `windowedChildren` 的窗口选择、`ChildResultOverlay` 的鼠标/滚轮行为。绕到渲染层去断言
-   只会变成间接验证。
-2. **契约常量**：图标、配色、窗口行数、文案。测试断言的是「对外承诺的值」，改了本来就该红。
-3. **参照实现（oracle）**：`computeSessionStats` / `collectUsageByKind` 是增量器的简单版本，
-   生产不用，测试拿它当基准逐条比对。
+1. **算法 / 纯函数 / 组件**：没有更高层的入口能同样精确地观测到它——`tailByBytes` 的 UTF-8
+   字节算术、`windowedChildren` 的窗口选择、`ChildResultOverlay` 的滚轮行为。绕到渲染层去
+   断言只会变成间接验证。
+2. **契约常量**：图标、配色、窗口行数、文案。判据是**唯一出处**：测试断言的是「对外承诺的
+   那个值」。**重复常量不算**——两个地方各写一份同样的字符串，那本来就该合并成一个出处
+   （`COMPACTION_TEXT` 就是这样被删掉的）。
+3. **参照实现（oracle）**：`computeSessionStats` / `collectUsageByKind` / `messageChars` 是
+   增量版或 pi `estimateTokens()` 的对照实现，生产不调用，测试拿它当基准逐条比对。
 4. **测试钩子**：`setOverlayUiForTest` 这种显式命名、只给测试用的注入点。
+5. **patch 生命周期**：`patchSummaryStatusIndicators` / `unpatchSummaryStatusIndicators` 这类
+   成对的函数，行为测试要分别驱动「打上」与「撤回」两半。
 
-**不成立**的情况是：有更高层入口，却绕过它去断言内部步骤。新增导出时按这四条自检。
-反例（本轮清掉的）：`formatDateTime` 零调用、`COMPACTION_TEXT` 在压缩文案搬进
-`compaction-state.ts` 后成了重复常量——两者都已删除。
+**不成立**的情况是：有更高层入口，却绕过它去断言内部步骤。新增导出时按这五条自检。
+反例（本轮清掉的）：`formatDateTime` 零调用；`COMPACTION_TEXT` 与 `compactionLabel()` 重复。
 
 ## 测试
 

@@ -3728,7 +3728,6 @@ test("摘要/压缩指示器：文案换成「摘要生成中」/「压缩上下
 		BRANCH_SUMMARY_TEXT,
 		workingMessage,
 	} = await import("../extensions/ui-style.modules/editor.ts");
-	const { compactionLabel } = await import("../extensions/ui-style.modules/compaction-state.ts");
 	const { Loader } = await import("@earendil-works/pi-tui");
 	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/theme.ts");
 
@@ -3757,7 +3756,8 @@ test("摘要/压缩指示器：文案换成「摘要生成中」/「压缩上下
 
 		// ② 上下文压缩：同样换成「压缩上下文中」，且**不显示时钟/耗时**
 		const compactionText = compaction.render(80).map(strip).join("\n");
-		assert.ok(compactionText.includes(compactionLabel(undefined, "running")), `应显示「压缩上下文中」：\n${compactionText}`);
+		// 断言字面值：期望值不能取自被它验证的那个函数（否则是同义反复）。
+		assert.ok(compactionText.includes("压缩上下文中"), `应显示「压缩上下文中」：\n${compactionText}`);
 		assert.ok(!compactionText.includes("Compacting context"), `不该再有 pi 的英文文案：\n${compactionText}`);
 		// 输入框里的指示只有月相 + 文案：不带时钟/耗时（耗时由压缩块标题负责）
 		assert.ok(!compactionText.includes(ICON_CLOCK), `压缩指示不应有时钟：\n${compactionText}`);
@@ -3790,7 +3790,7 @@ test("摘要/压缩指示器：文案换成「摘要生成中」/「压缩上下
 	// 文案函数本身：默认"工作中"，传参可换字
 	assert.ok(strip(workingMessage(0)).includes("工作中"));
 	assert.ok(strip(workingMessage(0, BRANCH_SUMMARY_TEXT)).includes(BRANCH_SUMMARY_TEXT));
-	assert.ok(strip(workingMessage(0, compactionLabel(undefined, "running"))).includes(compactionLabel(undefined, "running")));
+	assert.ok(strip(workingMessage(0, "压缩上下文中")).includes("压缩上下文中"));
 });
 
 test("压缩块标题带时钟耗时（紫 + 扫光），输入框指示只有月相 + 文案", async () => {

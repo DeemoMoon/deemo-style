@@ -4,7 +4,7 @@
 
 **Blocked by:** 06（同两文件连续切分，先腾出压缩原因那段）
 
-**Status:** ready-for-agent
+**Status:** done
 **Done:** 2026-12-12 · 见本次提交（`motion.ts` 落盘；204 用例全绿）
 
 ## Comments

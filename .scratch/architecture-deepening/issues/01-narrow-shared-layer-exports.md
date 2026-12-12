@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 **Done:** 2026-12-12 · 见本次提交（16 个零 import 导出 → 0；206 用例全绿）
 
 ## Comments

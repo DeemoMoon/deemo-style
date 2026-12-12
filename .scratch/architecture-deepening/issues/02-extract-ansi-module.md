@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 **Done:** 2026-12-12 · 见本次提交（`ansi.ts` 落盘；204 用例全绿）
 
 ## Comments
