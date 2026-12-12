@@ -6,7 +6,8 @@
 
 **Blocked by:** 03（先让签名变纯、节拍成为显式入参，否则无从统一）
 
-**Status:** done
+Status: done
+Category: enhancement
 **Done:** 2026-12-12 · 见本次提交（三类数落进 `motion.ts`；206 用例全绿）
 
 ## Comments

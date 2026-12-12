@@ -4,7 +4,8 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** done
+Status: done
+Category: enhancement
 **Done:** 2026-12-12 · 判定「保持字段」，理由见 ADR-0003 与 Comments
 
 ## Comments

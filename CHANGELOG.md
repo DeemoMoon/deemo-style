@@ -1,5 +1,28 @@
 # Changelog
 
+## [未发布]
+
+### 文档：README 的数字与发版口径修正
+
+- `README` 目录结构：`extensions/ui-style.ts` 入口 21 → **22 行**（加文件头注释后没跟着改）。
+- `README` 目录结构：共享层「无 barrel：**10 个**模块」→ **13 个**，与 `modules/README.md` 的口径对齐
+  （拆出 `ansi.ts` / `motion.ts` / `pi-shapes.ts` / `compaction-state.ts` 后没同步）。
+- `README` 目录结构：`tests/`「**195 个单测** + 行为测试」→ **214 个用例（pure 102 + behavior 112）**；
+  同文件开头的「214 个用例」本来是对的，两处互相矛盾。
+- `README` 发布段：发版指令 `## [v<版本>] - 日期` → `## [<版本>] - 日期`，并写清「标题不带 `v`、tag 才带 `v`」
+  （例如 `## [1.4.0] - 2026-12-12` ↔ tag `v1.4.0`）；原指令会让人写出 38 条历史里唯一一条带 `v` 的标题。
+  补上 `v1.0.0` / `v1.0.1` 同样没有补 tag（tag 实际从 `v1.0.2` 起）。
+- `README` 目录结构补齐根目录漏列的部分：`docs/adr/`、`docs/agents/`、`docs/DESIGN-new-session-wizard.md`、
+  `.scratch/`、`GLOSSARY.md`、`CHANGELOG.md`。
+
+### 工单：元数据统一为裸行式字段
+
+- `.scratch/architecture-deepening/issues/` 下 10 个工单：`**Status:** done` → `Status: done`，
+  并按 `docs/agents/triage-labels.md` 的 Encoding 补一行 `Category: enhancement`
+  （10 票都是结构重构 / 接口收窄，没有 `bug`）。
+- `docs/agents/issue-tracker.md`：完成票的指令 `set **Status:** done` → `set Status: done`，
+  与同目录的 `triage-labels.md`、以及 `Type:` / `Claim` / `Resolve` 等字段的写法保持一致。
+
 ## [1.4.0] - 2026-12-12
 
 ### 清理：删掉过时的待做清单，修正文档里的过时内容

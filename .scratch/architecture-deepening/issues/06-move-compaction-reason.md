@@ -4,7 +4,8 @@
 
 **Blocked by:** 02（同文件连续两刀，先等 ANSI 层搬走，免得互相踩）
 
-**Status:** done
+Status: done
+Category: enhancement
 **Done:** 2026-12-12 · 见本次提交（`compaction-state.ts` 落盘；204 用例全绿）
 
 ## Comments

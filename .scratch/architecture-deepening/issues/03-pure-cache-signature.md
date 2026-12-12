@@ -4,7 +4,8 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** done
+Status: done
+Category: enhancement
 **Done:** 2026-12-12 · 见本次提交（`now` 入参 + `CachedView.renderNow` / `tick()`；205 用例全绿）
 
 ## Comments

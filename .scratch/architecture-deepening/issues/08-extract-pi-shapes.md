@@ -4,7 +4,8 @@
 
 **Blocked by:** 07（文本模块的最后一刀，等前面两刀落地）
 
-**Status:** done
+Status: done
+Category: enhancement
 **Done:** 2026-12-12 · 见本次提交（`pi-shapes.ts` 落盘；204 用例全绿）
 
 ## Comments

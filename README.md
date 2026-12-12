@@ -178,8 +178,9 @@ git tag v<版本> && git push origin v<版本>    # 之后可用 git:…@v<版�
 ```
 
 没有 `package.json` 就没有 `version` 字段，所以版本靠 **git tag** 表达，更新说明写在本文件与 `CHANGELOG.md`。
-**CHANGELOG 顶部的版本号要和最新 tag 对齐**：发版时把 `## [未发布]` 改成 `## [v<版本>] - 日期` 并打同名 tag。
-（历史上的 1.3.x 没有补 tag，需要的话可对着 CHANGELOG 里的日期回补。）
+**CHANGELOG 顶部的版本号要和最新 tag 对齐**：发版时把 `## [未发布]` 改成 `## [<版本>] - 日期` 并打
+同名 tag `v<版本>`（标题里**不带** `v`，与历史条目一致，例如 `## [1.4.0] - 2026-12-12` ↔ tag `v1.4.0`）。
+（历史上的 v1.0.0 / v1.0.1 与 1.3.x 没有补 tag，需要的话可对着 CHANGELOG 里的日期回补。）
 
 改完代码后：
 
@@ -193,7 +194,7 @@ git tag v<版本> && git push origin v<版本>
 ## 目录结构
 
 ```
-extensions/ui-style.ts                入口（21 行）
+extensions/ui-style.ts                入口（22 行）
 extensions/ui-style.modules/
   ansi.ts           ANSI / 控制字符清洗（stripAnsi / cleanText / hasVisibleText / stripBom）
   theme.ts          FEATURES 开关 / 对齐 / 配色 / 图标 / 连接符 / 颜色基元
@@ -208,7 +209,7 @@ extensions/ui-style.modules/
   prototype-patch.ts 补丁槽位接缝（原型/共享对象字段 + 主题 token）
   compaction-state.ts 压缩原因（manual/threshold/overflow）与文案
   pi-shapes.ts      pi 外部契约的形状镜像（usage / 工具渲染上下文 / keyHint）
-  （无 barrel：共享层 10 个模块由消费者直接 import）
+  （无 barrel：共享层 13 个模块由消费者直接 import）
   levels.ts         思考档位（顺序 / 模型能力过滤）
   context-bar.ts    上下文色条 + 档位阈值
   context-breakdown.ts 上下文构成拆分（面板用：按来源估算 token）
@@ -252,12 +253,19 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         195 个单测 + 行为测试 + static-check.mjs + run.sh
+tests/                         214 个用例（pure 102 + behavior 112）+ static-check.mjs + run.sh
 scripts/
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载
   sync-to-live.sh              仓库 → ~/.pi/agent/extensions/（默认 dry-run）
   check-drift.sh               仓库 ⇄ 部署目录一致性
   hooks/pre-commit             提交前跑 tests/run.sh
+docs/
+  adr/                         架构决策记录（补丁槽位接缝 / 无 barrel / 待收敛值）
+  agents/                      给 agent 的仓库约定（issue tracker / triage 标签 / 域文档）
+  DESIGN-new-session-wizard.md 新会话向导设计稿（实施前需对着当前 pi 重核）
+.scratch/                       工单与 spec（本地 markdown tracker，见 docs/agents/issue-tracker.md）
+GLOSSARY.md                    这套代码里自造概念的固定叫法
+CHANGELOG.md                   更新说明（版本靠 git tag 表达）
 ```
 
 ## 测试

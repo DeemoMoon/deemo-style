@@ -4,7 +4,8 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** done
+Status: done
+Category: enhancement
 **Done:** 2026-12-12 · 见本次提交（51 → 49，删 2 个真死；判据写进 modules/README）
 
 ## Comments
