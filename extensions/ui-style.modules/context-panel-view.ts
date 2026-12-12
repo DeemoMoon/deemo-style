@@ -301,6 +301,10 @@ export function renderContextPanelLines(model: ContextPanelModel, width: number,
 		lines.push(centerIn(`${grid[i] ?? ""}`, leftHalf) + centerIn(`${summary[i] ?? ""}`, rightHalf));
 	}
 	lines.push("");
-	lines.push(...detailLines(model, width, theme));
+	// 明细整块先水平居中，块内部仍左对齐（标题顶格、子项缩进）。
+	const details = detailLines(model, width, theme);
+	const blockWidth = details.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
+	const blockPad = Math.max(0, Math.floor((width - blockWidth) / 2));
+	for (const line of details) lines.push(`${" ".repeat(blockPad)}${line}`);
 	return lines.map((line) => (visibleWidth(line) > width ? truncateToWidth(line, width, "…") : line));
 }
