@@ -34,7 +34,9 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `subagent-result-overlay.ts` | 子代理结果弹窗（只读结论 + 鼠标/键盘/滚轮） |
 | `subagent-panel.ts` | **子代理面板外壳**：`HeaderView`（call 区标题+任务）、进度点与状态行、窗口选择（并行固定前 3 块 / 链式只看当前步）、块渲染缓存、渲染器注册 |
 | `edit-preview.ts` | edit 工具的**执行中 diff 预览**：参数归一、与 pi edit 同语义的精确/fuzzy 匹配、唯一命中/重叠检查、unified diff；独立成模块便于单测 |
-| `assistant.ts` | 助手消息原型补丁（悬挂缩进 / 去背景 / 思考块折叠预览 / 鼠标坐标换算）；用 pi-tui `Container.childLines.parts` 复用刚渲染的布局量高度（更早的 `mouseLayout` 回退已删：1.6.1 与 1.10.0 都没有该字段） |
+| `render-stats.ts` | **助手消息的渲染行数统计**：按消息时间戳记账（有界 200 条）、同毫秒用仲裁序号取最新；读者是 `reading.ts`（整轮结束后要不要跳回回复开头）。拆出来是因为**读者在别的模块** |
+| `thinking-preview.ts` | **思考块**：计时记录（`<timestamp>:<runIndex>`，上限 500）、折叠态预览视图（⎿ + 12 行尾窗，跨 `updateContent` 复用实例）、标题（思考中... / 思考 + 时钟）；`applyThinkingHeaders` 把 pi 的单行标签换成这套，补丁本体仍在 `assistant.ts` |
+| `assistant.ts` | 助手消息原型补丁：悬挂缩进 / 去背景 / 删围栏行 / 图标、**鼠标坐标换算（`mapMouseToRaw`）**、子块布局分析；用 pi-tui `Container.childLines.parts` 复用刚渲染的布局量高度
 | `skill-banner.ts` | 技能调用横幅原型补丁 |
 | `bash-exec.ts` | `!` 内联命令的绿色圆角框（原型补丁） |
 | `user-message.ts` | 用户消息样式 + markdown 变换（加粗/图标/h3~h6 改写）；主题 token 的改写走 `patchMapSlots`（可逆，且 pi 换外观产生的多个 Theme 实例逐个还原） |
@@ -48,7 +50,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `session-stats.ts` | **会话统计口径**（token / 费用 / 缓存命中率 / 轮次 / 用时），状态栏与信息面板共用；`collectUsageByKind()` 把 `type:"usage"` 外部用量（`pi.appendUsage` 的子代理 / cache_warm）按 kind 汇总；`createSessionStatsComputer()` / `createUsageByKindComputer()` 两个增量器（都额外校验末条，末条被就地改写立即生效） |
 | `info-panel.ts` | **会话信息面板**（`alt+i`）：带边框居中的 overlay；改会话名 / 模型（下拉 + fuzzy 过滤）/ 思考强度，支持鼠标点击（行聚焦、点模型/思考的值展开下拉、`‹ ›` 快切、双击改名、点选下拉项、滚轮）；颜色全部走主题 token（`text`/`muted`/`dim`/`accent`/`borderMuted`），跟随终端配色，并显示**上下文构成**（按来源的 token 占比，按大小排序 + 分类色条形图）、会话总时长 / 分支 / 目录 / **会话存档文件（`getSessionFile`/`getSessionDir`）** / 费用 / 总 token / **费用来源（按 usage kind：代理 / 预热…）** 与已加载的技能 / 扩展 / MCP 清单（`resource-cache.ts` 共享扫描）；模型与思考是内联下拉 |
 | `info-panel-view.ts` | 信息面板的**数据与纯渲染层**（从 info-panel.ts 拆出）：`collectSessionInfoView` / `collectContextBreakdown` / `buildSessionInfoRows` / `framePanel` / `cellsLine` / `fieldRow`（参数已摃成 `FieldRowOptions`）/ `reconcileModel`（刚切模型的本地权威值收敛）/ 相关类型与常量、模块级增量统计器；组件与交互仍在 `info-panel.ts` |
-| `reading.ts` | 阅读辅助：整轮结束后把视口带回回复开头 |
+| `reading.ts` | 阅读辅助：整轮结束后把视口带回回复开头（读 `render-stats.ts` 的行数统计） |
 | `resource-scan.ts` | **资源扫描（发现层）**：异步读盘、`settings.json` 的 skills/extensions 规则（`isEnabledByPatterns`）、各级 `AGENTS.md`/`CLAUDE.md` 发现、技能树（含 SKILL.md frontmatter）、扩展目录、用户级/项目级 `mcp.json`。只发现，不缓存、不渲染 |
 | `resource-cache.ts` | **资源缓存 + 两个对外数据源**：按 cwd 的真 LRU + in-flight 去重（`getStartupData` / `cachedStartupData` / `clearStartupCache`），以及状态栏用的 `collectSkillEntries()` 与信息面板用的 `collectSessionResources()`（后者 MCP **每次现读**，因为 `/mcp` 会直接写回文件） |
 | `startup-view.ts` | **启动页渲染**：logo、边框、上下文/技能/扩展三段清单（堆叠 / 内联两种布局）、`StartupHeader`。纯渲染，只吃数据 + 宽度 + 主题 |

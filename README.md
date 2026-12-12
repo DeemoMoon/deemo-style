@@ -211,6 +211,8 @@ extensions/ui-style.modules/
   panels.ts         本地工具面板（read/write/edit/grep/find/ls/bash/codemode/powershell）+ 注册
   web-tool-panel.ts web_search / web_fetch 的面板（标题 + 参数行 + 4 行窗口）
   edit-preview.ts   edit 工具的执行中 diff 预览（与 pi edit 语义对齐）
+  render-stats.ts   助手消息的渲染行数统计（reading.ts 跳回开头时读）
+  thinking-preview.ts 思考块：计时 / 折叠预览 / 标题
   assistant.ts      助手消息（原型补丁）
   user-message.ts   用户消息（原型补丁 + markdown 变换）
   skill-banner.ts   技能横幅（原型补丁）

@@ -50,9 +50,9 @@ import { resetContextUsageCache } from "./text.ts";
 import { withPrototypePatch } from "./lifecycle.ts";
 import {
 	patchAssistantMessageStyle,
-	resetThinkingTimings,
 	unpatchAssistantMessageStyle,
 } from "./assistant.ts";
+import { resetThinkingTimings } from "./thinking-preview.ts";
 import { registerToolRenderers } from "./panels.ts";
 import { registerSubagentPanel } from "./subagent-panel.ts";
 import {

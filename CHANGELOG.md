@@ -2,6 +2,15 @@
 
 ## [未发布]
 
+### 深化：assistant 拆出思考块与渲染统计
+
+- `assistant.ts` **1,069 → 643 行**，只剩补丁本体（渲染变换、鼠标换算、布局分析、内容生命周期）与契约形状。
+- 拆出两块：
+  - `thinking-preview.ts`（375）：思考块的计时记录、折叠态预览（⎿ + 12 行尾窗、实例跨 `updateContent` 复用）、标题（思考中... / 思考），以及把 pi 单行标签换成这套的 `applyThinkingHeaders`；
+  - `render-stats.ts`（97）：按消息时间戳记账的渲染行数（有界 200 条、同毫秒按仲裁序号取最新），**读者是 `reading.ts`**——以前它从 1,000 行的补丁模块里被读，属于"跨模块状态住在别人的实现里"。
+- 依赖方向：`assistant → {thinking-preview, render-stats}`、`thinking-preview → render-stats`、`reading → render-stats`；`thinking-preview` 只声明自己用到的那几个字段（`ThinkingHost` / `ThinkingMessageLike`），不反向依赖 `assistant` 的运行时类型，因此无环。
+- 行为零变化：208 用例全绿、43 个模块、static-check 与 `tsc`（默认 / `--strict`）通过。
+
 ### 深化：panels 拆成 配置 / 视图 / 工具集 / web 四块
 
 - `panels.ts` **1,031 → 362 行**，只剩「工具配置 + 注册」：标题规格表、各工具的面板工厂、工具名 → 工厂的查表。
