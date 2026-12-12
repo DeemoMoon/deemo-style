@@ -483,7 +483,7 @@ export class CompactionIndicatorView extends CachedView {
 	}
 
 	protected renderLines(width: number): string[] {
-		const elapsedMs = this.clock.startedAt === undefined ? 0 : Date.now() - this.clock.startedAt;
+		const elapsedMs = this.clock.startedAt === undefined ? 0 : this.renderNow - this.clock.startedAt;
 		// 标题（含行尾时钟与耗时）整行走同一个构建器：与输入框指示完全同色同动画。
 		const title = liveTitle(
 			ICON_COMPACTION,
@@ -503,7 +503,7 @@ export class CompactionIndicatorView extends CachedView {
 
 		// 原文是静态的（一次给全），但窗口按时间**自动下滚**：观感上像流式输出。
 		const maxOffset = Math.max(0, sourceLines.length - SUMMARY_WINDOW_LINES);
-		const elapsed = this.clock.startedAt === undefined ? 0 : Date.now() - this.clock.startedAt;
+		const elapsed = this.clock.startedAt === undefined ? 0 : this.renderNow - this.clock.startedAt;
 		const offset = Math.min(maxOffset, Math.floor(Math.max(0, elapsed) / SUMMARY_SCROLL_MS));
 		const windowLines = sourceLines.slice(offset, offset + SUMMARY_WINDOW_LINES);
 

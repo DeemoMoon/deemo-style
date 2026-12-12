@@ -233,14 +233,9 @@ interface RuntimePrototype {
  */
 const ASSISTANT_CACHE_SCHEMA = 2;
 
-/**
- * 流式期间缓存的时间粒度（毫秒）。
- *
- * 思考块的"耗时/扫光/尾窗"是时间驱动的：如果整条助手消息一直命中我们的行缓存，
- * 子组件根本不会被 render，动画就永远停住。所以流式期间让缓存按这个粒度失效
- * （50ms ≈ 20fps，和动画节拍一致）；非流式仍然是纯 (宽度, 版本) 缓存。
- */
-const ASSISTANT_STREAM_FRAME_MS = 50;
+// 流式期间让行缓存按「节拍 ÷2」（motion.ts 的 SIGNATURE_TICK_FAST_MS）失效：
+// 思考块的"耗时/扫光/尾窗"是时间驱动的，若整条助手消息一直命中行缓存，子组件
+// 根本不会被 render，动画就永远停住；非流式仍是纯 (宽度, 版本) 缓存。
 
 interface AssistantRenderCache {
 	/** 结构版本见 ASSISTANT_CACHE_SCHEMA。 */

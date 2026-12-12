@@ -20,11 +20,11 @@ Grilling 定的模型：**两层，不是一层**。
 - **实际观感变化只有一处**：扫光帧号粒度 40ms → 50ms（10fps 下不可见）。其余数值与改动前完全相同——这张票原本以为会改观感，收敛下来是零观感变化，因为模型 B 保住了现有取值。
 - 新增两条验收用例：`CachedView` 探针（同节拍命中且复用同一数组 / 跨节拍必重算且换新数组），以及「缓存粒度恒为节拍或它的一半」这条口径断言。
 - 206 用例全绿（原 205 + 新增 1），static-check 与 `tsc`（默认 / `--strict`）通过。
-- 工单：`.scratch/architecture-deepening/issues/09`（已勾完）。架构评审 9 个候选**全部落地**。
+- 工单：`.scratch/architecture-deepening/issues/09`（已勾完）。至此架构评审的 C1 / C2 / C3 / C4 / C6 / C7 / C9 全部落地；**C5（startup 三分）仍在工单 04**，未做。
 
 ### 架构深化 03：缓存签名变成真纯函数（C4a）
 
-- 块缓存签名不再自己读墙钟：`now` 成为 `ChildCacheSignatureOptions` 的**必传**字段（类型层面绕不过去），节拍常量命名为 `CHILD_SIGNATURE_TICK_MS`。
+- 块缓存签名不再自己读墙钟：`now` 成为 `ChildCacheSignatureOptions` 的**必传**字段（类型层面绕不过去），节拍常量当时命名为 `CHILD_SIGNATURE_TICK_MS`（09 之后并入 `SIGNATURE_TICK_FAST_MS`）。
 - `CachedView.render()` 一帧只取一次钟：`renderNow` 同时供 `cacheKey(now)` 与 `renderLines()` 使用，新增 `tick(now, tickMs)` 让子类按节拍变号，不再各自写 `Math.floor(Date.now() / N)`。
 - 5 个子类改收 `now`（助手思考块 / 工具面板 / 子代理块 / 子代理结果 / 压缩摘要块）；两处手写节拍改为 `this.tick(...)`。
 - 新增用例：把 `Date.now` 换成抛异常的桩后调用签名——它若偷读墙钟就直接炸；另钉住「同节拍内不变、跨节拍必换、完成的块与时间无关」。

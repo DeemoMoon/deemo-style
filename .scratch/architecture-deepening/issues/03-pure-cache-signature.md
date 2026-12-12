@@ -17,3 +17,5 @@
 - [x] 既有 203 条用例全绿（行为不变），static-check 与 `tsc`（默认 + `--strict`）通过
 - [x] `modules/README.md` 里该模块的描述同步（"纯函数"要么是真的，要么写清哪部分是注入的）
 - [x] CHANGELOG 记一条
+
+**收工时已知残留**：助手消息的思考块快照（`snapshot` / `joinedFor`）仍在 `Date.now()`——那段代码在 pi 组件的补丁里，拿不到 `CachedView.renderNow`（它不是 CachedView 子类）。签名与 `CachedView` 子类已全部收 `now`；这两处属「补丁路径只能自己取钟」，已在代码注释里说明。

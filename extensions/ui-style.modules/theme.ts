@@ -155,7 +155,7 @@ export const MUTED = "\x1b[38;2;128;128;128m";
 /** 更暗一档的灰：未占用格子 / `!!` 边框。 */
 export const DIM_GRAY_RGB: Rgb = [110, 110, 110];
 export const DIM_GRAY = sgr(DIM_GRAY_RGB);
-/** 天青（速度图标低档色 / 编辑器命令符号）；Rgb 原值单独导出，动画需要它。 */
+/** 天青（速度图标低档色 / 编辑器命令符号）。Rgb 原值只在本文件用来做 `sgr()`，不对外导出。 */
 const SKY_BLUE_RGB: Rgb = [125, 211, 252];
 export const SKY_BLUE = sgr(SKY_BLUE_RGB);
 /** 思考块的淡黄色（扫光要 Rgb 原值，SGR 交给 sgr() 生成，别写成两份常量）。 */

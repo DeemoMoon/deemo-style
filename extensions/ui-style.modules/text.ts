@@ -774,12 +774,7 @@ export function runningLine(theme: ThemeLike): string {
 	return `${theme.fg("dim", PREVIEW_CONNECTOR_FIRST)}${theme.fg("text", "执行中...")}`;
 }
 
-
-
-
 /** `⎿` 连接的折叠预览格式化（bash/read/write/edit/grep/find/powershell 共用）。 */
-
-
 export function formatIndentedPreview(
 	sourceLines: string[],
 	expanded: boolean,

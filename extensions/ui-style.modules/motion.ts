@@ -81,7 +81,7 @@ export const HOURGLASS_FRAME_MS = 1200;
 //
 // 相位是「时间戳 + 字符位置」的纯函数，在每次 render 时现算，靠 pi 本来就有的帧
 // （working spinner 80ms / 信息条 tick / `!` 的 loader 与输出推送）带动。这和耗时
-// 数字的跳动方式完全一致（见 theme.ts 文件头关于块时钟的说明）。
+// 数字的跳动方式完全一致（块时钟见 text.ts 的 `BlockClock`）。
 
 /** 高亮带宽度（字符数）：越大越柔和。 */
 const SHIMMER_BAND = 2.5;
