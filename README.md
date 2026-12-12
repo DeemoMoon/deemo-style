@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 209 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 210 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -235,6 +235,7 @@ extensions/ui-style.modules/
   info-panel.ts     会话信息面板（alt+i，组件与交互）
   info-panel-view.ts 信息面板的数据与纯渲染层（采集 / 纯函数 / 增量统计器）
   info-panel-dropdown.ts 下拉的纯逻辑（选项生成 / 过滤 / 可见行数）
+  info-panel-mouse.ts    鼠标命中分类（坐标换算 → 动作，纯函数）
   reading.ts        长回复结束后跳回开头
   lifecycle.ts      原型补丁的 session 生命周期
   extension.ts      默认导出：按 FEATURES 注册一切

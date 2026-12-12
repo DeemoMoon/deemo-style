@@ -54,12 +54,11 @@ import {
 	preservedIndex,
 	dropdownCapacity,
 } from "./info-panel-dropdown.ts";
+import { classifyPanelMouse } from "./info-panel-mouse.ts";
 import { supportedThinkingLevels } from "./levels.ts";
 import { collectSessionResources, type SessionResources } from "./resource-cache.ts";
 
 import {
-	ARROW_LEFT,
-	ARROW_ZONE,
 	type BuildOptions,
 	type ContentRow,
 	DROPDOWN_LAYOUT,
@@ -73,7 +72,6 @@ import {
 	MAX_INNER,
 	MIN_INNER,
 	type ModelLike,
-	ROW_PREFIX_WIDTH,
 	type SessionInfoView,
 	buildSessionInfoRows,
 	clampScroll,
@@ -549,30 +547,36 @@ class SessionInfoPanel implements Component {
 
 	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
 		const viewport = panelViewport(this.terminalRows, this.rows.length);
-		const scrollPanel = (): TuiMouseEventResult => {
-			// wheelDelta 正值 = 向下滚（与 pi 的约定一致：负值向上）
-			const delta = event.wheelDelta ?? 0;
-			const before = this.top;
-			this.top = clampScroll(this.top + delta, this.rows.length, viewport);
-			this.requestRender();
-			return { handled: true, render: this.top !== before };
-		};
+		const action = classifyPanelMouse(event, {
+			viewport,
+			top: this.top,
+			rowCount: this.rows.length,
+			width: this.width,
+			hits: this.hits,
+			dropdown: this.dropdownRange,
+		});
 
-		// 下拉区域优先：滚动/点击都先转给 SelectList，滚轮才不会滚到外层面板。
-		if (this.dropdown && this.dropdownRange) {
-			const dropdownTop = this.dropdownRange.start - this.top + 1; // +1 = 顶边框
-			const dropdownHeight = this.dropdownRange.end - this.dropdownRange.start;
-			if (event.y >= dropdownTop && event.y < dropdownTop + dropdownHeight) {
-				const result = this.dropdown.list.handleMouse({
-					...event,
-					// event.x 是相对面板**整行**的坐标，要扣掉两层前缀：
-					// framePanel 正文行的 "│ "（ROW_PREFIX_WIDTH）+
-					// 下拉行自身的前缀（DROPDOWN_PAD 空格 + │ + 空格 = DROPDOWN_PAD + 2）。
-					x: Math.max(0, event.x - ROW_PREFIX_WIDTH - DROPDOWN_PAD - 2),
-					y: event.y - dropdownTop - 1, // -1 = 下拉自己的顶边
-					width: this.dropdownInner(this.width - FRAME_EXTRA),
-					height: dropdownHeight,
-				});
+		switch (action.kind) {
+			case "none":
+				return undefined;
+			case "handled-false":
+				return { handled: false };
+			case "scroll": {
+				// wheelDelta 正值 = 向下滚（与 pi 的约定一致：负值向上）
+				const before = this.top;
+				this.top = clampScroll(this.top + action.delta, this.rows.length, viewport);
+				this.requestRender();
+				return { handled: true, render: this.top !== before };
+			}
+			case "dropdown-close":
+				// 点到下拉外面：先收起，再按普通点击继续（下面重新分类一次）。
+				this.dropdown = undefined;
+				this.requestRender();
+				return this.handleMouse(event);
+			case "dropdown-forward": {
+				const state = this.dropdown;
+				if (!state) return { handled: true };
+				const result = state.list.handleMouse({ ...event, ...action.point });
 				if (result) {
 					this.requestRender();
 					// 焦点始终留在面板上（不要让 pi 把焦点给列表组件）
@@ -580,74 +584,34 @@ class SessionInfoPanel implements Component {
 				}
 				return { handled: true };
 			}
-			// 滚轮在下拉外面：继续滚外层面板
-			if (event.type === "wheel") return scrollPanel();
-			// 点到下拉外面：先收起，再继续按普通点击处理
-			if (event.type === "press") {
-				this.dropdown = undefined;
-				this.requestRender();
-			} else {
-				return { handled: true };
-			}
-		}
-
-		if (event.type === "wheel") return scrollPanel();
-		if (event.type !== "press" && event.type !== "click") {
-			return undefined;
-		}
-		if (event.button !== "left") return undefined;
-
-		// event.y 是 overlay 整行坐标：0 是标题，1..viewport 才是内容，
-		// viewport+1 是底边框。不检查这里会把标题/底边框当成内容行。
-		if (event.y < 1 || event.y > viewport) return undefined;
-
-		const bodyRow = event.y - 1 + this.top; // -1 = 顶边框
-		const hit = this.hits[bodyRow];
-		if (!hit || bodyRow < 0 || bodyRow >= this.rows.length) return undefined;
-
-		// 箭头区：‹ ›（按"被点的那一行"切换，而不是当前焦点行）
-		// 命中范围按 ARROW_ZONE 的真实可见宽度算，字形一改就自动跟着变。
-		// hits 里的列相对 row.text，而 event.x 含 framePanel 的 "│ " 两列。
-		const arrowsCol = hit.arrowsCol === undefined ? undefined : hit.arrowsCol + ROW_PREFIX_WIDTH;
-		if (hit.field && arrowsCol !== undefined && event.x >= arrowsCol) {
-			const field = hit.field;
-			const leftWidth = visibleWidth(ARROW_LEFT);
-			const zoneWidth = visibleWidth(ARROW_ZONE);
-			const offset = event.x - arrowsCol;
-			if (offset < zoneWidth) {
-				this.focus = field;
-				const direction = offset < leftWidth ? -1 : 1;
-				void this.cycle(direction, field);
+			case "arrow": {
+				this.focus = action.field;
+				void this.cycle(action.direction, action.field);
 				return { handled: true, focus: true };
 			}
+			case "open-dropdown":
+				this.focus = action.field;
+				this.message = undefined;
+				this.openDropdown(action.field);
+				return { handled: true, focus: true };
+			case "rename":
+				// 改名只发生在会话名那一行；焦点也切过去（与原实现一致）。
+				if (this.focus !== "name") {
+					this.focus = "name";
+					this.message = undefined;
+				}
+				this.startEditing(action.selectAll, action.offset);
+				return { handled: true, focus: true };
+			case "focus":
+				if (this.focus !== action.field) {
+					this.focus = action.field;
+					this.message = undefined;
+				}
+				this.requestRender();
+				return { handled: true, focus: true };
+			case "handled":
+				return { handled: true };
 		}
-
-		if (!hit.field) return { handled: false };
-
-		const field = hit.field;
-		const valueCol = (hit.valueCol ?? 0) + ROW_PREFIX_WIDTH;
-		const onValue = event.x >= valueCol;
-		const doubleClick = (event.clickCount ?? 1) >= 2;
-
-		// 点模型 / 思考的值 → 直接展开下拉（点箭头仍然是快切）
-		if (field !== "name" && onValue) {
-			this.focus = field;
-			this.message = undefined;
-			this.openDropdown(field);
-			return { handled: true, focus: true };
-		}
-
-		// 单击行 → 聚焦；双击（或单击值）会话名 → 直接改名
-		if (this.focus !== field) {
-			this.focus = field;
-			this.message = undefined;
-		}
-		if (field === "name" && (doubleClick || onValue)) {
-			this.startEditing(doubleClick, event.x - valueCol);
-			return { handled: true, focus: true };
-		}
-		this.requestRender();
-		return { handled: true, focus: true };
 	}
 
 	private handleEditInput(data: string): void {

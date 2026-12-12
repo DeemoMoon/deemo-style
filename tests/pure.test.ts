@@ -548,6 +548,98 @@ test("reconcileModel：ctx 追上即清、未追上即覆盖并换下标、清�
 	assert.equal(r3.override, C);
 });
 
+test("classifyPanelMouse：坐标换算与判定（滚轮 / 下拉 / 箭头 / 值 / 改名 / 交还 pi）", async () => {
+	const { classifyPanelMouse, dropdownInnerWidth } = await import(
+		"../extensions/ui-style.modules/info-panel-mouse.ts"
+	);
+	const { ARROW_LEFT, ARROW_ZONE, DROPDOWN_PAD, FRAME_EXTRA, ROW_PREFIX_WIDTH } = await import(
+		"../extensions/ui-style.modules/info-panel-view.ts"
+	);
+	const { visibleWidth } = await import("@earendil-works/pi-tui");
+
+	// 布局：viewport 10、top 0、20 行；第 0 行不可编辑、第 1 行模型、第 2 行会话名。
+	const layout = {
+		viewport: 10,
+		top: 0,
+		rowCount: 20,
+		width: 60,
+		hits: [{}, { field: "model", arrowsCol: 0, valueCol: 8 }, { field: "name", valueCol: 6 }],
+	};
+	const ev = (over: Record<string, unknown>) => ({ type: "press", button: "left", x: 0, y: 1, ...over });
+
+	// ① 滚轮：只滚面板，delta 原样带走
+	assert.deepEqual(classifyPanelMouse(ev({ type: "wheel", wheelDelta: -3 }), layout), {
+		kind: "scroll",
+		delta: -3,
+	});
+
+	// ② 非点击类 / 非左键 / 标题与底边框 / 行不存在 → 交还 pi（undefined 语义）
+	assert.equal(classifyPanelMouse(ev({ type: "move" }), layout).kind, "none");
+	assert.equal(classifyPanelMouse(ev({ button: "right" }), layout).kind, "none");
+	assert.equal(classifyPanelMouse(ev({ y: 0 }), layout).kind, "none", "标题行不是内容行");
+	assert.equal(classifyPanelMouse(ev({ y: 11 }), layout).kind, "none", "底边框之外");
+	assert.equal(classifyPanelMouse(ev({ y: 1 }) && { ...layout, hits: [] }, layout).kind, "none");
+
+	// ③ 命中不可编辑行 → handled:false（不是 none：坐标是认过的）
+	assert.equal(classifyPanelMouse(ev({ y: 1 }), { ...layout, hits: [{}] }).kind, "handled-false");
+
+	// ④ 箭头区：按可见宽度算，左侧/右侧方向不同；超出箭头区则不算快切
+	const arrowsAbs = ROW_PREFIX_WIDTH; // arrowsCol(0) + 正文前缀
+	assert.deepEqual(classifyPanelMouse(ev({ y: 2, x: arrowsAbs }), layout), {
+		kind: "arrow",
+		field: "model",
+		direction: -1,
+	});
+	assert.deepEqual(classifyPanelMouse(ev({ y: 2, x: arrowsAbs + visibleWidth(ARROW_LEFT) }), layout), {
+		kind: "arrow",
+		field: "model",
+		direction: 1,
+	});
+	const beyondZone = classifyPanelMouse(ev({ y: 2, x: arrowsAbs + visibleWidth(ARROW_ZONE) + 1 }), layout);
+	assert.equal(beyondZone.kind, "focus", "箭头区之外就是普通行点击");
+
+	// ⑤ 点的列在值的右半边 → 模型/思考直接展开下拉
+	assert.deepEqual(classifyPanelMouse(ev({ y: 2, x: 8 + ROW_PREFIX_WIDTH }), layout), {
+		kind: "open-dropdown",
+		field: "model",
+	});
+
+	// ⑥ 会话名：双击（或点值）改名，offset 相对值的起点
+	assert.deepEqual(classifyPanelMouse(ev({ y: 3, x: 6 + ROW_PREFIX_WIDTH + 2, clickCount: 2 }), layout), {
+		kind: "rename",
+		selectAll: true,
+		offset: 2,
+	});
+	assert.deepEqual(classifyPanelMouse(ev({ y: 3, x: 6 + ROW_PREFIX_WIDTH }), layout), {
+		kind: "rename",
+		selectAll: false,
+		offset: 0,
+	});
+
+	// ⑦ 普通行点击（值左边）→ 聚焦
+	assert.deepEqual(classifyPanelMouse(ev({ y: 2, x: 1 }), layout), { kind: "focus", field: "model" });
+
+	// ⑧ 下拉打开时：区域内转发（x 扣两层前缀、y 相对列表、宽度按内容区算），区域外滚轮/点击/其它各走各的
+	const withDropdown = { ...layout, dropdown: { start: 2, end: 5 } };
+	const dropdownTop = 2 + 1; // start - top + 1
+	const forward = classifyPanelMouse(ev({ y: dropdownTop + 1, x: 10 }), withDropdown);
+	assert.equal(forward.kind, "dropdown-forward");
+	if (forward.kind === "dropdown-forward") {
+		assert.deepEqual(forward.point, {
+			x: 10 - ROW_PREFIX_WIDTH - DROPDOWN_PAD - 2,
+			y: 0,
+			width: dropdownInnerWidth(60 - FRAME_EXTRA),
+			height: 3,
+		});
+	}
+	assert.deepEqual(classifyPanelMouse(ev({ type: "wheel", wheelDelta: 2, y: 9 }), withDropdown), {
+		kind: "scroll",
+		delta: 2,
+	});
+	assert.equal(classifyPanelMouse(ev({ y: 9 }), withDropdown).kind, "dropdown-close");
+	assert.equal(classifyPanelMouse(ev({ type: "click", y: 9 }), withDropdown).kind, "handled");
+});
+
 test("信息面板下拉：选项生成 / 过滤 / 过滤后选中项位置 / 可见行数", async () => {
 	const { dropdownItemsFor, filterDropdownItems, preservedIndex, dropdownCapacity } = await import(
 		"../extensions/ui-style.modules/info-panel-dropdown.ts"

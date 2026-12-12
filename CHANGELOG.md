@@ -2,6 +2,14 @@
 
 ## [未发布]
 
+### 深化：info-panel 的鼠标命中提成纯函数
+
+- 新增 `info-panel-mouse.ts`：`classifyPanelMouse(event, layout)` 把一次鼠标事件翻译成动作（滚动 / 转发给下拉 / 收起下拉 / 快切 / 展开下拉 / 聚焦 / 改名 / 交还 pi），`dropdownInnerWidth` 单独给出下拉内容宽度。
+- 坐标换算全部集中到这一个纯函数里：顶边框 +1、`framePanel` 的 "│ " 两列、下拉自己的内边距 + 边框、箭头区按**可见宽度**算、负坐标钳 0。以前这些只能靠"构造真组件 + 发鼠标事件"间接验证，而它正是「点击展开/链接整体偏几列」这类 bug 的所在。
+- `handleMouse` 缩成一个 `switch (action.kind)`：每个分支只做副作用（改滚动、转发给 `SelectList`、开下拉、进改名、重绘）。`handled / handled:false / undefined` 三种语义与原实现逐条对齐。
+- 新增 1 条纯用例（8 组、30+ 断言），覆盖滚轮 / 下拉内外 / 箭头方向 / 值点击 / 双击改名 / 普通聚焦 / 非左键 / 边界行。
+- `info-panel.ts` 936 → 900 行。行为零变化：210 用例全绿（含原有 5 条鼠标行为测试）、48 模块、static-check 与 `tsc` 通过。
+
 ### 深化：info-panel 的下拉逻辑提成纯函数
 
 - 新增 `info-panel-dropdown.ts`：`dropdownItemsFor(view, field)`（模型项说明行 = `provider · 上下文窗口 · ⚡`；思考项 = 当前模型**支持**的档位 + 中文说明）、`filterDropdownItems`（沿用 pi-tui 的 `fuzzyFilter`，无匹配返回**空**而不是全量——否则 Enter 会误切）、`preservedIndex`（过滤后落回同名项，空结果 -1）、`dropdownCapacity`（可见行数随终端缩，最低 3）。
