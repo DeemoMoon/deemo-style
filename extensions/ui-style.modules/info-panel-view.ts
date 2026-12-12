@@ -505,9 +505,9 @@ export function buildSessionInfoRows(
 	rows.push({
 		text: cellsLine(
 			[
-				{ label: "输入", value: plain(formatTokens(stats.promptTokens)) },
-				{ label: "输出", value: plain(formatTokens(stats.outputTokens)) },
-				{ label: "总计", value: plain(formatTokens(stats.totalTokens)) },
+				{ label: "输入", value: plain(`${formatTokens(stats.promptTokens)} tok`) },
+				{ label: "输出", value: plain(`${formatTokens(stats.outputTokens)} tok`) },
+				{ label: "总计", value: plain(`${formatTokens(stats.totalTokens)} tok`) },
 			],
 			inner,
 			theme,

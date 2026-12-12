@@ -2468,7 +2468,7 @@ test("context panel：未知总量按估算标注；明细按类降序、类内�
 		reserveTokens: null,
 	});
 	assert.equal(model.estimated, true);
-	const header = renderContextPanelLines(model, 74, plainTheme)[0] ?? "";
+	const header = renderContextPanelLines(model, 74, plainTheme)[1] ?? "";
 	assert.match(header, /估算/);
 	assert.deepEqual(model.categories.map((c) => c.key), ["messages", "system"], "类按大小降序");
 	assert.deepEqual(model.categories[1]!.items.map((i) => i.label), ["基础说明", "规则"], "类内按大小降序");

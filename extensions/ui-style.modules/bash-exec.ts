@@ -416,7 +416,6 @@ function rebuildExecDisplay(instance: BashExecLike): void {
 		return;
 	}
 	instance.clear();
-	instance.addChild(new Spacer(1));
 	const view = new ExecBoxView(instance);
 	instance.__piExecView = view;
 	instance.addChild(view as unknown as Component);

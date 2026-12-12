@@ -9,7 +9,7 @@
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { contextBreakdown, type ContextMessageLike, type ContextPartKey } from "./context-breakdown.ts";
 import { contextUsageCached } from "./text.ts";
-import { openOverlay } from "./overlay.ts";
+import { openOverlay, OVERLAY_HINT } from "./overlay.ts";
 import { buildContextPanelModel, renderContextPanelLines, type ContextCategoryInput } from "./context-panel-view.ts";
 import { isMcpTool, toolDeclChars as declChars, type ContextUsageLike, type ToolLike } from "./pi-shapes.ts";
 
@@ -234,7 +234,7 @@ export async function showContextPanel(pi: ExtensionAPI, ctx: ExtensionContext):
 	await openOverlay(ctx, {
 		title: "上下文占用",
 		lines,
-		hint: "↑↓ 滚动 · PgUp/PgDn 翻页 · Esc 关闭",
+		hint: OVERLAY_HINT,
 		innerWidth: inner,
 	});
 }

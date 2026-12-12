@@ -2350,8 +2350,11 @@ test("上下文面板：/context 命令打开后按系统提示选项精确细�
 	assert.ok(text.includes("剩余"), text);
 	// 精确细分：系统段落、上下文文件、技能名都应出现在明细里。
 	assert.ok(text.includes("基础说明"), text);
-	assert.ok(text.includes("AGENTS.md"), text);
-	assert.ok(text.includes("tdd"), text);
+	// 行间空行后明细超过一屏：滚到底再断言文件/技能名。
+	component.handleInput("G");
+	const tail = strip(component.render(74).join("\n"));
+	assert.ok(tail.includes("AGENTS.md"), tail);
+	assert.ok(tail.includes("tdd"), tail);
 	for (const width of [40, 80, 120]) {
 		for (const line of component.render(width)) {
 			assert.ok(visibleWidth(line) <= width, `width=${width} 超宽：${visibleWidth(line)}`);

@@ -202,12 +202,11 @@ export async function openCompatPanel(pi: ExtensionAPI, ctx: ExtensionContext): 
 	const summary = compatSummary(rows);
 	const version = typeof VERSION === "string" ? VERSION : "未知版本";
 	const lines = formatCompatRows(rows);
-	const hint = summary.failed.length === 0
-		? `全部 ${summary.total} 项通过 · Esc 关闭`
-		: `${summary.failed.length} / ${summary.total} 项失败 · Esc 关闭`;
+	const status = summary.failed.length === 0
+		? `全部 ${summary.total} 项通过`
+		: `${summary.failed.length} / ${summary.total} 项失败`;
 	await openOverlay(ctx, {
-		title: `兼容性自检 · pi ${version}`,
+		title: `兼容性自检 · ${status} · pi ${version}`,
 		lines,
-		hint,
 	});
 }

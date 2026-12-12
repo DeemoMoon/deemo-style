@@ -219,7 +219,7 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 	const lines: string[] = [];
 	const { counts } = model;
 	lines.push(
-		`技能 ${counts.total} · 已载 ${counts.loaded} · 启用 ${counts.enabled} · 未启用 ${counts.disabled}`,
+		`技能 ${counts.total} · 已载 ${counts.loaded} · 启用 ${counts.enabled} · 未启用 ${counts.disabled} · 总 ${counts.total}`,
 	);
 
 	const groupLine = (label: string, rows: readonly ResourceSkillRow[], colorize: (text: string) => string) => {
@@ -258,7 +258,8 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 	// 每一项之间空一行，且第一行前、最后一行后各空一行（用户要求）。
 	const spaced: string[] = [""];
 	for (const line of lines) {
-		spaced.push(line, "");
+		const fitted = visibleWidth(line) > width ? truncateToWidth(line, width, "…") : line;
+		spaced.push(fitted, "");
 	}
 	return spaced;
 }

@@ -226,7 +226,7 @@ function gridLines(model: ContextPanelModel, theme: Theme): string[] {
 function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
 	const lines = model.categories.map((category) => {
 		const swatch = fg24(CATEGORY_COLORS[category.key], "⛁");
-		return `${swatch} ${padRight(category.label, 12)}${formatTokens(category.tokens).padStart(7)}${pct(category.percent).padStart(7)}`;
+		return `${swatch} ${padRight(category.label, 12)}${(formatTokens(category.tokens) + " tok").padStart(10)}${pct(category.percent).padStart(7)}`;
 	});
 	const reserveSwatch = fg24(DIM_GRAY_RGB, "⛀");
 	const reserveText = model.reserveTokens === null ? "--" : formatTokens(model.reserveTokens);
@@ -235,7 +235,7 @@ function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
 	lines.push(
 		`${reserveSwatch} ${padRight(reserveLabel, 12)}${reserveText.padStart(7)}${reservePctText.padStart(7)}`,
 	);
-	lines.push(`${theme.fg("dim", "⛶")} ${padRight("剩余", 12)}${formatTokens(model.freeTokens).padStart(7)}${pct(model.freePercent).padStart(7)}`);
+	lines.push(`${theme.fg("dim", "⛶")} ${padRight("剩余", 12)}${(formatTokens(model.freeTokens) + " tok").padStart(10)}${pct(model.freePercent).padStart(7)}`);
 	return lines;
 }
 
@@ -317,5 +317,9 @@ export function renderContextPanelLines(model: ContextPanelModel, width: number,
 	const blockWidth = details.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
 	const blockPad = Math.max(0, Math.floor((width - blockWidth) / 2));
 	for (const line of details) lines.push(`${" ".repeat(blockPad)}${line}`);
-	return lines.map((line) => (visibleWidth(line) > width ? truncateToWidth(line, width, "…") : line));
+	const fitted = lines.map((line) => (visibleWidth(line) > width ? truncateToWidth(line, width, "…") : line));
+	// 数据面板每行之间空一行（首行前/末行后也空一行）。
+	const spaced: string[] = [""];
+	for (const line of fitted) spaced.push(line, "");
+	return spaced;
 }

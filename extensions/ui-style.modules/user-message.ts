@@ -7,15 +7,20 @@
  * （一个扩展只能注册一个 markdown transformer，必须合并在同一回调里）。
  */
 
-import { foregroundAnsi } from "@earendil-works/pi-tui";
+import { foregroundAnsi, rgbColor } from "@earendil-works/pi-tui";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { UserMessageComponent } from "@earendil-works/pi-coding-agent";
 import {
+	ACCENT_BLUE,
+	ACCENT_CYAN,
+	ACCENT_GREEN,
+	ACCENT_VIOLET,
 	BOLD_OFF,
 	BOLD_ON,
+	DIM_GRAY_RGB,
 	FEATURES,
 	PI_OUTPUT_PAD,
 } from "./theme.ts";
@@ -187,7 +192,16 @@ function applyUserMessageTheme(ui: ExtensionContext["ui"]): void {
 		// 原值记在补丁槽位里（不在 Map 上），重复 apply 是幂等的：
 		// 换外观只是更新 patched 值，original 仍是 pi 自己的 token。
 		if (theme.fgAnsi) {
-			patchMapSlots(theme.fgAnsi, { [USER_THEME_TEXT]: foregroundAnsi(yellow, mode) });
+			patchMapSlots(theme.fgAnsi, {
+				[USER_THEME_TEXT]: foregroundAnsi(yellow, mode),
+				// Markdown 全局配色：代码/链接/引用/分隔线/列表符号与自绘块同一套色板。
+				mdCode: foregroundAnsi(rgbColor(...ACCENT_CYAN), mode),
+				mdCodeBlockBorder: foregroundAnsi(rgbColor(...DIM_GRAY_RGB), mode),
+				mdLink: foregroundAnsi(rgbColor(...ACCENT_BLUE), mode),
+				mdQuoteBorder: foregroundAnsi(rgbColor(...ACCENT_VIOLET), mode),
+				mdHr: foregroundAnsi(rgbColor(...DIM_GRAY_RGB), mode),
+				mdListBullet: foregroundAnsi(rgbColor(...ACCENT_GREEN), mode),
+			});
 		}
 		if (theme.bgAnsi) patchMapSlots(theme.bgAnsi, { [USER_THEME_BG]: NO_BACKGROUND });
 		patchedThemes.add(theme);
@@ -200,7 +214,16 @@ function applyUserMessageTheme(ui: ExtensionContext["ui"]): void {
 function restoreUserMessageTheme(): void {
 	for (const theme of patchedThemes) {
 		try {
-			if (theme.fgAnsi) unpatchMapSlots(theme.fgAnsi, [USER_THEME_TEXT]);
+			if (theme.fgAnsi)
+				unpatchMapSlots(theme.fgAnsi, [
+					USER_THEME_TEXT,
+					"mdCode",
+					"mdCodeBlockBorder",
+					"mdLink",
+					"mdQuoteBorder",
+					"mdHr",
+					"mdListBullet",
+				]);
 			if (theme.bgAnsi) unpatchMapSlots(theme.bgAnsi, [USER_THEME_BG]);
 		} catch {
 			// pi 内部结构变化：尽力而为。
