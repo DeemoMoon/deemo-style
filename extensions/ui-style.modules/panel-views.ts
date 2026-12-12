@@ -23,7 +23,7 @@ import type { Rgb, ThemeLike } from "./theme.ts";
 import { shimmerFrame } from "./motion.ts";
 import {
 	runningLine,
-} from "./text.ts";
+} from "./connector-text.ts";
 import {
 	blockTitle,
 } from "./block-clock.ts";

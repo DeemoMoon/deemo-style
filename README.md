@@ -196,6 +196,7 @@ extensions/ui-style.modules/
   block-clock.ts    块时钟（计时状态 + 耗时/标题展示口径）
   text.ts           数字/时长格式化、上下文缓存、工具输出、宽度与 LRU 工具
   text-preview.ts   折叠预览 / 取尾（字符·字节·行·SGR 对齐） / 换行归一 / 行数
+  connector-text.ts ⎿ 连接符拼行（换行/截断、执行中行、整段折叠预览）
   content-version.ts 内容版本号（缓存键用，有界 LRU + 内容哈希）
   tail.ts           CachedView / LiveTailView / IndentedPreviewView
   path-text.ts      路径显示（home 缩写、从左侧截断）

@@ -14,7 +14,9 @@ import {
 	contentWidthOf,
 } from "./theme.ts";
 import type { ThemeLike } from "./theme.ts";
-import { formatIndentedPreview } from "./text.ts";
+import {
+	formatIndentedPreview,
+} from "./connector-text.ts";
 import { ANIMATION_TICK_MS } from "./motion.ts";
 import type {
 	KeyHintFn,

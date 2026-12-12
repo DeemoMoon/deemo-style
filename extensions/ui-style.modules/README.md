@@ -6,7 +6,8 @@
 
 ## 结构
 
-共享层是 10 个**平级模块**：`ansi.ts`（控制序列）、`motion.ts`（扫光 + 节拍）、`theme.ts`（视觉原料 + 开关）、
+共享层是 13 个**平级模块**：`ansi.ts`（控制序列）、`motion.ts`（扫光 + 节拍）、`theme.ts`（视觉原料 + 开关）、
+`block-clock.ts`（块时钟）、`text-preview.ts`（预览与取尾）、`connector-text.ts`（连接符拼行）、
 `text.ts`（格式化 / 预览 / 文本归一）、`content-version.ts`（缓存键）、`tail.ts`（按宽度缓存与尾窗）、
 `path-text.ts`（路径显示）、`prototype-patch.ts`（补丁槽位接缝）、`compaction-state.ts`（压缩原因与文案）、`pi-shapes.ts`（外部契约镜像）。**本目录没有 barrel**（原 `core.ts` 已删）：消费者直接
 import 需要的那一个，import 语句本身就是「我要哪一层」的说明书，`export *` 的同名静默遮蔽
@@ -16,7 +17,10 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 |---|---|
 | `ansi.ts` | **ANSI / 控制字符层**：`stripAnsi`（只剥 ESC 序列）/ `cleanText`（剥完再归一换行、展开制表符、删 C0 控制字符）/ `hasVisibleText`（剥后是否还有非空白）/ `stripBom`。拼这些正则的**源码片段**（`OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `CONTROL_CHARS`）是模块私有的，全仓只此一份；`LEADING_CONTROL` / `LEADING_SPACES` 仍导出，因为两个渲染模块要按同一个口径切「行首控制序列 + 缩进」。纯字符串、零依赖 |
 | `theme.ts` | `FEATURES` 开关、对齐系统、配色/图标常量、`⎿` 连接符、颜色基元（`sgr` / `fg24` / `mixRgb` / `perCharGradient`）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（`prototype-patch.ts`）与扫光/节拍（`motion.ts`） |
-| `text.ts` | 耗时/用量格式化、折叠预览算法（`headLinesOfTexts` / `conclusionHead` 取头、`collapsePreviewLines`）、上下文占用缓存、文本归一；`blockTitle()`（块标题统一）/ `takeTail()`（安全取尾）/ `countTextLines()` / `lruGet()`/`lruSet()`（有界 LRU，替代“满则全清”） |
+| `block-clock.ts` | **块时钟**：`BlockClock` / `TimerState` / `getTimerState`（只存时间戳，耗时渲染时现算）、`touchClock`（幂等打点）、`clockElapsedMs` / `clockText` / `execClockText` / `liveClockText`（首帧阈值 + 定格）、`liveTitle` / `blockTitle`（统一块标题） |
+| `text-preview.ts` | **预览与取尾**（纯字符串）：`collapsePreviewLines`（折叠预览：取头 N 行 + 还有 N 行）、`headLinesOfTexts` / `conclusionHead`、`takeTail`（字符/字节、按行/按 SGR/代理对对齐）、`normalizeNewlines` / `shortenTail` / `countTextLines` / `moreLinesNoun` |
+| `connector-text.ts` | **⎿ 连接符拼行**：`connectorLines`（按宽度换行/截断 + 缩进 + 连接符 + 可选 hang 前缀）、`runningLine`（执行中）、`formatIndentedPreview`（整段折叠预览，keyHint 跟用户键位） |
+| `text.ts` | 数字/时长格式化（`formatDuration` / `formatPanelDuration` / `formatTokens` / `trimZero`）、上下文占用缓存（`contextUsageCached`）、`promptTokens` / `cacheHitRateFromTotals`、工具输出取文本（`resultOutput` + 按对象缓存）、宽度与 LRU 工具（`fitToWidth` / `lruGet` / `lruSet` / `truncateBold`）、`setText`。**不含**预览/取尾、块时钟、连接符拼行（已拆） |
 | `content-version.ts` | 内容版本号（缓存键用）：`textVersion()` 用 (长度 + 64 位内容哈希) 做键的**有界 LRU**，任意位置等长改写都换号、不依赖字符串对象身份、不存全文；`newContentVersion()` 与子代理 activity 版本共用自增源 |
 | `tail.ts` | `CachedView`（按宽度缓存 + 统一截宽，**一帧只取一次钟**：`renderNow` 交给 `cacheKey(now)`，按节拍变号用 `tick(now, tickMs)`）、`WidthKeyCache`（宽度+签名→行 的通用缓存）、`LiveTailView`（运行中的 tail -f 窗口）、`IndentedPreviewView` |
 | `path-text.ts` | 路径显示（`shortenPathLine` 等）：目录太长时从左侧砍、保住末尾项目名；原本就单独成模块 |

@@ -28,7 +28,6 @@ import {
 } from "../extensions/ui-style.modules/motion.ts";
 import {
 	formatDuration,
-	formatIndentedPreview,
 	formatPanelDuration,
 	formatTokens,
 	promptTokens,
@@ -38,6 +37,9 @@ import {
 	trimZero,
 	ExtensionStatusText,
 } from "../extensions/ui-style.modules/text.ts";
+import {
+	formatIndentedPreview,
+} from "../extensions/ui-style.modules/connector-text.ts";
 import {
 	clockElapsedMs,
 	execClockText,

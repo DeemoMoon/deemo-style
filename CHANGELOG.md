@@ -2,6 +2,19 @@
 
 ## [未发布]
 
+### 深化：text.ts 拆成 预览 / 块时钟 / 连接符 / 数字格式化
+
+`text.ts` **993 → 287 行**（本轮起点 830），三个杂货铺式职责各归其位：
+
+- `text-preview.ts`（267）：折叠预览（取头 N 行 + 「还有 N 行」）、取尾（字符/字节、按行/按 SGR/代理对对齐）、换行归一、单复数名词、行数统计——纯字符串族。
+- `block-clock.ts`（166）：`BlockClock` / `TimerState` / `getTimerState`、`touchClock`（幂等）、`clockElapsedMs` / `clockText` / `execClockText` / `liveClockText`（首帧阈值 + 定格）、`liveTitle` / `blockTitle`。这是「块」的概念，不是文本格式化。
+- `connector-text.ts`（165）：`connectorLines`（换行/截断 + 缩进 + 连接符 + hang）、`runningLine`、`formatIndentedPreview`（keyHint 跟用户键位）。
+- `text.ts`（287）：数字/时长格式化、token 缩写、上下文占用缓存、工具输出取文本、宽度与 LRU 工具、`setText`。
+
+依赖方向：`block-clock → text`（只取 `formatPanelDuration`）、`connector-text → text-preview`，其余单向；共享层从 10 个平级模块变成 13 个，`text.ts` 不再是整个共享层的落脚点。
+
+行为零变化：208 用例全绿、46 个模块、static-check 与 `tsc`（默认 / `--strict`）通过。
+
 ### 深化：assistant 拆出思考块与渲染统计
 
 - `assistant.ts` **1,069 → 643 行**，只剩补丁本体（渲染变换、鼠标换算、布局分析、内容生命周期）与契约形状。

@@ -14,8 +14,10 @@ import type { ThemeLike } from "./theme.ts";
 import {
 	resultOutput,
 	setText,
-	connectorLines,
 } from "./text.ts";
+import {
+	connectorLines,
+} from "./connector-text.ts";
 import type {
 	RenderResultOptionsLike,
 	ToolRenderContextLike,

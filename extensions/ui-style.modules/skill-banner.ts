@@ -24,7 +24,7 @@ import {
 } from "./theme.ts";
 import {
 	connectorLines,
-} from "./text.ts";
+} from "./connector-text.ts";
 import {
 	collapsePreviewLines,
 	headLinesOfTexts,

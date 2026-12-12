@@ -21,7 +21,7 @@ import {
 import type { ThemeLike } from "./theme.ts";
 import {
 	connectorLines,
-} from "./text.ts";
+} from "./connector-text.ts";
 import {
 	touchClock,
 } from "./block-clock.ts";

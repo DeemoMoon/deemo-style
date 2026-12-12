@@ -49,12 +49,14 @@ import type {
 	ThemeLike,
 } from "./theme.ts";
 import {
-	connectorLines,
 	formatPanelDuration,
 	lruGet,
 	lruSet,
 	formatTokens,
 } from "./text.ts";
+import {
+	connectorLines,
+} from "./connector-text.ts";
 import {
 	liveTitle,
 	blockTitle,
