@@ -242,7 +242,7 @@ function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
 
 /** 三列明细的单列宽（与顶部网格块同宽，保证上下列对齐）。 */
 function columnWidthOf(width: number): number {
-	return Math.max(12, Math.floor((width - 4) / 3));
+	return Math.max(12, Math.floor((width - 6) / 3));
 }
 
 function detailLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
@@ -254,11 +254,11 @@ function detailLines(model: ContextPanelModel, width: number, theme: Theme): str
 			const text = `${item.label} ${formatTokens(item.tokens)} ${pct(item.percent)}`;
 			return visibleWidth(text) > columnWidth ? truncateToWidth(text, columnWidth, "…") : text;
 		});
+		// 子项缩进 2 列，类别标题顶格 → 层级一眼能看出；项与项之间只留 2 空格，
+		// 不再按列宽补齐（补齐会让短项之间出现一大段空白）。
 		for (let i = 0; i < cells.length; i += 3) {
-			const row = [cells[i] ?? "", cells[i + 1] ?? "", cells[i + 2] ?? ""]
-				.map((text) => padRight(text, columnWidth))
-				.join("  ");
-			lines.push(row.trimEnd());
+			const row = [cells[i] ?? "", cells[i + 1] ?? "", cells[i + 2] ?? ""].filter(Boolean).join("  ");
+			lines.push(`  ${row}`.trimEnd());
 		}
 	}
 	return lines;
@@ -271,10 +271,12 @@ export function renderContextPanelLines(model: ContextPanelModel, width: number,
 	const columnWidth = columnWidthOf(width);
 	const header = `${model.estimated ? "估算 · " : ""}上下文窗口 ${formatTokens(model.windowTokens)} · 已用 ${formatTokens(model.baseTokens)} (${pct(model.percent)})`;
 	const lines: string[] = [header, ""];
-	// 顶部：网格占第一列宽，汇总占其余两列宽；与下方三列明细同一套列宽。
+	// 顶部：网格块 + 汇总；汇总的起始列与下方第二列明细的起始列对齐（2 缩进 + 22 列 + 2 间隔）。
+	const summaryColumnStart = columnWidth + 4;
+	const gridBlockWidth = summaryColumnStart - 2;
 	const rowCount = Math.max(grid.length, summary.length);
 	for (let i = 0; i < rowCount; i += 1) {
-		const left = padRight(grid[i] ?? "", columnWidth);
+		const left = padRight(grid[i] ?? "", gridBlockWidth);
 		lines.push(`${left}  ${summary[i] ?? ""}`.trimEnd());
 	}
 	lines.push("");
