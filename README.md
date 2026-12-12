@@ -19,7 +19,7 @@
 pi install git:github.com/DeemoMoon/deemo-style
 
 #    固定到某个版本（tag 仍然可用）
-pi install git:github.com/DeemoMoon/deemo-style@v1.2.0
+pi install git:github.com/DeemoMoon/deemo-style@v1.4.0
 
 # 2) 已经 clone 到本地
 pi install /path/to/deemo-style     # 从任意目录指向包目录
@@ -178,7 +178,8 @@ git tag v<版本> && git push origin v<版本>    # 之后可用 git:…@v<版�
 ```
 
 没有 `package.json` 就没有 `version` 字段，所以版本靠 **git tag** 表达，更新说明写在本文件与 `CHANGELOG.md`。
-**CHANGELOG 顶部的版本号要和最新 tag 对齐**（当前 tag 落后于 CHANGELOG 的 1.3.x 好几个版本，发布时补上）。
+**CHANGELOG 顶部的版本号要和最新 tag 对齐**：发版时把 `## [未发布]` 改成 `## [v<版本>] - 日期` 并打同名 tag。
+（历史上的 1.3.x 没有补 tag，需要的话可对着 CHANGELOG 里的日期回补。）
 
 改完代码后：
 
