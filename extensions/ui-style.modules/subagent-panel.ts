@@ -77,10 +77,10 @@ import { textVersion } from "./content-version.ts";
 import { CachedView } from "./tail.ts";
 import { hitRateText } from "./context-bar.ts";
 import { captureOverlayUi, showChildResultOverlay } from "./subagent-result-overlay.ts";
+import { SIGNATURE_TICK_FAST_MS } from "./motion.ts";
 import {
 	cacheHitRate,
 	childCacheSignature,
-	CHILD_SIGNATURE_TICK_MS,
 	childKey,
 	childStateSignature,
 	isChildActive,
@@ -404,7 +404,7 @@ class MultiAgentView extends CachedView {
 			String(this.expectedTotal ?? ""),
 			this.expanded ? 1 : 0,
 			sig,
-			this.running ? this.tick(now, CHILD_SIGNATURE_TICK_MS) : 0,
+			this.running ? this.tick(now, SIGNATURE_TICK_FAST_MS) : 0,
 		].join("\u0000");
 	}
 

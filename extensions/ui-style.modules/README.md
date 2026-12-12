@@ -23,7 +23,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `prototype-patch.ts` | **补丁槽位接缝**：`patchPrototypeSlots`/`unpatchPrototypeSlots`/`prototypeOriginal`（原型方法或共享对象上的字段，如 `theme.selectList.selectedText`）与 `patchMapSlots`/`unpatchMapSlots`（Map 条目，如主题 `fgAnsi`/`bgAnsi` 的 token）。幂等、只恢复仍归我们所有的、任何路径都清账；原值对 Map 记在模块级 WeakMap（不污染 token 表）。时序仍由 `lifecycle.ts` 管 |
 | `compaction-state.ts` | **压缩原因**（`manual` / `threshold` / `overflow`）这个会话级可变状态 + 按原因区分的文案：压缩摘要块在事件里写、输入框 Loader 指示器补丁读（Loader 拿不到结构化 reason）。以前住在 `text.ts` 的「统一动画节拍」一节下面，与节拍无关 |
 | `pi-shapes.ts` | **pi 的形状镜像（适配器层）**：`ContextUsageLike` / `UsageLike` / `ThinkingContentLike` / `InfoMessageLike` / `ToolRenderContextLike` / `ToolResultLike` / `RenderResultOptionsLike` / `KeyHintFn`，以及 `resolveKeyHint`（优先用渲染上下文给的 keyHint，没有才退回包里的实现）。只描述外部契约，**不 import 任何业务模块** |
-| `motion.ts` | **动画层**：标题扫光（`shimmerPosition` / `shimmerFrame` / `shimmerText` + 自己的 SGR 量化缓存）与统一动画节拍（`ANIMATION_TICK_MS` + `subscribeAnimationTick` 的单例定时器）。相位是「时间戳 + 位置」的纯函数，不新开定时器；只有 `FEATURES.shimmerTitle` 打开时才真的逐字符上色 |
+| `motion.ts` | **动画层**，数分三类：**节拍**（`ANIMATION_TICK_MS`，唯一旋钮 + `subscribeAnimationTick` 的单例定时器）、**缓存粒度**（`SIGNATURE_TICK_MS` = 节拍、`SIGNATURE_TICK_FAST_MS` = 节拍 ÷2，不许出现第三个数）、**观感参数**（扫光周期、思考快照节拍、月相/呼吸/沙漏）。另有标题扫光族（`shimmerPosition` / `shimmerFrame` / `shimmerText` + SGR 量化缓存），相位是纯函数，不新开定时器 |
 | `panels.ts` | 工具面板（bash / codemode / read / write / edit / grep / find / ls / powershell）；收起态统一 3 行尾窗，展开态 ls 用圆角框 |
 | `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 过程摘要），可单测；块缓存签名收 `now`（不读墙钟）（结论取头 `conclusionHead` 已移回 `text.ts`） |
 | `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 标题 + `⎿` 固定 5 行窗口（折叠）/ 全文（展开）；另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」） |
@@ -105,8 +105,8 @@ bash tests/run.sh   # 在仓库根目录
   `toolResult.durationMs`）；`!` 回放时时钟只跨一帧，`execClockText` 会当成
   无数据（`MIN_EXEC_CLOCK_MS`）。
 - **运行时动画全是纯函数**：标题扫光、工作中月相/呼吸都按“时间戳 + 位置”现算，不新开定时器。
-  统一节拍是 `text.ts` 的 `ANIMATION_TICK_MS`（100ms）；月相帧间隔 `WORKING_INTERVAL_MS`
-  与呼吸周期 `BREATH_PERIOD_MS` 在 `editor.ts` 顶部。**别把节拍调小**：它就是任务期间
+  统一节拍与观感参数都在 `motion.ts`（`ANIMATION_TICK_MS` / `WORKING_INTERVAL_MS` /
+  `BREATH_PERIOD_MS`）；缓存粒度只能是节拍或它的一半。**别把节拍调小**：它就是任务期间
   每秒全 transcript 重渲染的次数。
 - **每帧都要缓存**：pi 的 ScrollView 无视口裁剪，`requestRender` 会重渲染整个
   transcript，所以每个自绘组件都走 `CachedView` / 宽度缓存。

@@ -65,6 +65,7 @@ import {
 } from "./compaction-state.ts";
 import type { BlockClock } from "./text.ts";
 import type { CompactionReason } from "./compaction-state.ts";
+import { SIGNATURE_TICK_MS } from "./motion.ts";
 import { textVersion } from "./content-version.ts";
 import { CachedView } from "./tail.ts";
 import {
@@ -80,13 +81,6 @@ export const ICON_BRANCH = "\uDB85\uDCCA";
 
 /** 摘要块折叠态窗口行数（固定高度，不随摘要长度变化）。 */
 export const SUMMARY_WINDOW_LINES = 5;
-
-/**
- * 摘要块缓存键的节拍（毫秒）：扫光与耗时按这个粒度重画。
- *
- * 与全局统一节拍分开是暂时的——09（统一节拍口径）会决定是否合并，在那之前别动。
- */
-const SUMMARY_TICK_MS = 100;
 /**
  * 压缩中"原文窗口"的滚动节拍（毫秒/行）。
  *
@@ -485,7 +479,7 @@ export class CompactionIndicatorView extends CachedView {
 
 	protected override cacheKey(now: number): string {
 		// 扫光与耗时按节拍变化；压缩期间 pi 的 spinner 会持续给帧。
-		return `${this.clock.startedAt ?? 0}:${this.tick(now, SUMMARY_TICK_MS)}:${this.sourceLines.length}:${this.reason ?? ""}`;
+		return `${this.clock.startedAt ?? 0}:${this.tick(now, SIGNATURE_TICK_MS)}:${this.sourceLines.length}:${this.reason ?? ""}`;
 	}
 
 	protected renderLines(width: number): string[] {

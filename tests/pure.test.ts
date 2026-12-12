@@ -300,11 +300,17 @@ test("shimmerPosition：三角波左右往返（0 → 1 → 0）", () => {
 	assert.ok(Number.isFinite(shimmerPosition(base, base - 100)));
 });
 
-test("shimmerFrame：相位粒度 40ms，无起点时为 0", () => {
+test("shimmerFrame：相位粒度 = 节拍 ÷2（50ms），无起点时为 0", async () => {
+	const { ANIMATION_TICK_MS, SIGNATURE_TICK_FAST_MS } = await import(
+		"../extensions/ui-style.modules/motion.ts"
+	);
+	// 缓存粒度只能是节拍或它的一半（09 的口径）；写成第三个数字就会让「调一个数
+	// 会影响什么」失去答案。
+	assert.equal(SIGNATURE_TICK_FAST_MS, ANIMATION_TICK_MS / 2);
 	assert.equal(shimmerFrame(undefined), 0);
-	assert.equal(shimmerFrame(1000, 1039), 0);
-	assert.equal(shimmerFrame(1000, 1040), 1);
-	assert.equal(shimmerFrame(1000, 1999), 24);
+	assert.equal(shimmerFrame(1000, 1049), 0);
+	assert.equal(shimmerFrame(1000, 1050), 1);
+	assert.equal(shimmerFrame(1000, 1999), Math.floor(999 / SIGNATURE_TICK_FAST_MS));
 });
 
 test("shimmerText：宽度不变、颜色随时间变化、无起点时退化成单色", () => {
@@ -1845,8 +1851,9 @@ test("childCacheSignature：中间段等长改写必须让签名失效（N3 回�
 });
 
 test("childCacheSignature：签名只认传入的 now，不偷读墙钟；跨节拍必换号", async () => {
-	const { childCacheSignature, CHILD_SIGNATURE_TICK_MS } = await import(
-		"../extensions/ui-style.modules/subagent-data.ts"
+	const { childCacheSignature } = await import("../extensions/ui-style.modules/subagent-data.ts");
+	const { SIGNATURE_TICK_FAST_MS: CHILD_SIGNATURE_TICK_MS } = await import(
+		"../extensions/ui-style.modules/motion.ts"
 	);
 	const child = {
 		agent: "scout",
@@ -1876,6 +1883,37 @@ test("childCacheSignature：签名只认传入的 now，不偷读墙钟；跨节
 	const e = childCacheSignature(child, { ...base, running: false, now: 1 });
 	const f = childCacheSignature(child, { ...base, running: false, now: 9_999_999 });
 	assert.equal(e, f, "完成的块不该因为时间流逝而重渲染");
+});
+
+test("CachedView：同一节拍内复用缓存、跨节拍必重算（一帧只取一次钟）", async () => {
+	const { CachedView } = await import("../extensions/ui-style.modules/tail.ts");
+	const { ANIMATION_TICK_MS } = await import("../extensions/ui-style.modules/motion.ts");
+	class Probe extends CachedView {
+		calls = 0;
+		protected override cacheKey(now: number): string {
+			return String(this.tick(now));
+		}
+		protected override renderLines(): string[] {
+			this.calls += 1;
+			return [`第 ${this.calls} 次`];
+		}
+	}
+	const view = new Probe();
+	const realNow = Date.now;
+	let clock = 10_000;
+	Date.now = () => clock;
+	try {
+		const first = view.render(20);
+		const same = view.render(20);
+		assert.equal(view.calls, 1, "同一节拍内必须命中缓存（否则每帧全量重排）");
+		assert.equal(first, same, "命中必须返回同一个数组实例（pi 1.6 的只读复用约定）");
+		clock += ANIMATION_TICK_MS;
+		const next = view.render(20);
+		assert.equal(view.calls, 2, "跨节拍必须重算（否则扫光/耗时冻在缓存里）");
+		assert.notEqual(first, next, "跨节拍必须换新数组，不能原地改旧快照");
+	} finally {
+		Date.now = realNow;
+	}
 });
 
 test("takeTail：字符/字节两种口径 + line/sgr 对齐，切点不落代理对中间", () => {

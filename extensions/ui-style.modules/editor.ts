@@ -32,7 +32,7 @@ import {
 } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 import { cosWave } from "./text.ts";
-import { subscribeAnimationTick } from "./motion.ts";
+import { BREATH_PERIOD_MS, subscribeAnimationTick, WORKING_INTERVAL_MS } from "./motion.ts";
 import {
 	compactionLabel,
 	getActiveCompactionReason,
@@ -63,13 +63,6 @@ const BORDER_INSET = 1;
  * visibleWidth 逐帧验证）；且不再为帧着色（emoji 自带颜色，SGR 会破坏它）。
  */
 const WORKING_FRAMES = ["🌕", "🌖", "🌗", "🌘", "🌑", "🌒", "🌓", "🌔"];
-/**
- * 帧间隔（口味旋钮）：月亮转一圈 = 8 × WORKING_INTERVAL_MS。
- *
- * 这个值同时决定 spinner 驱动的整屏重渲染频率（spinner 每帧都会
- * requestRender）：80ms → 12.5 次/秒，180ms → 约 5.6 次/秒。
- */
-const WORKING_INTERVAL_MS = 180;
 
 /** 工作文案（无省略号：省略号会和后面的月相/计时挤在一起）。 */
 const WORKING_TEXT = "工作中";
@@ -81,9 +74,8 @@ const WORKING_TEXT = "工作中";
  * 所以整行是一条会横移的渐变带；同一个周期里每个字符都会亮黄→暗紫→亮黄
  * 走一遍，这就是“呼吸”的观感。纯前景色，无背景色，宽度不变。
  *
- * 采样节拍不在这个文件：跟信息条/沙漏共用 `motion.ts` 的 `ANIMATION_TICK_MS`。
+ * 采样节拍与周期都在 `motion.ts`：节拍 `ANIMATION_TICK_MS`、周期 `BREATH_PERIOD_MS`。
  */
-const BREATH_PERIOD_MS = 3400;
 /** 亮黄（呼吸的一极）。 */
 const BREATH_YELLOW: Rgb = [255, 214, 64];
 /** 暗紫（另一极；不要太亮，否则与亮黄的对比不够活泼）。 */

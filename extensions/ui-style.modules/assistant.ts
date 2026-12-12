@@ -30,6 +30,8 @@ import {
 } from "./theme.ts";
 import {
 	shimmerFrame,
+	SIGNATURE_TICK_FAST_MS,
+	THINKING_REFRESH_MS,
 } from "./motion.ts";
 import {
 	clockText,
@@ -544,13 +546,6 @@ function updateThinkingTiming(key: string, active: boolean, now: number): Thinki
  */
 /** 思考块的内容高度（行）：运行中看过程、完成后看尾部，都不超过这个数。 */
 const THINKING_TAIL_LINES = 12;
-/**
- * 思考块窗口内容的刷新节拍（毫秒）。
- *
- * 高速流式时文本每帧都在长；每帧都重排尾窗会让 12 行的小窗口一直在"往上顶"，
- * 看起来就是抖。按 ~7Hz 取快照，滚动变成稳定的步进。
- */
-const THINKING_REFRESH_MS = 150;
 /** 尾窗只看最后两段思考、每段最多取这么多字符（避免每帧处理整条链）。 */
 const THINKING_TAIL_TEXTS = 2;
 const THINKING_TAIL_CHARS = 8 * 1024;
@@ -816,7 +811,7 @@ export function patchAssistantMessageStyle(): void {
 		// 对所有助手消息重复执行。缓存键：宽度 + 内容版本（updateContent 递增）。
 		const version = this.__piAssistantStyleVersion ?? 0;
 		// 流式中按时间分帧，让思考块的扫光/耗时有机会在帧之间推进。
-		const frame = this.isStreaming === true ? Math.floor(Date.now() / ASSISTANT_STREAM_FRAME_MS) : 0;
+		const frame = this.isStreaming === true ? Math.floor(Date.now() / SIGNATURE_TICK_FAST_MS) : 0;
 		const cache = this.__piAssistantStyleCache;
 		if (isAssistantCacheValid(cache, width, version, frame)) {
 			// P2：命中即内容/宽度/帧都未变，行数也不变——不必每帧重写两张 Map。

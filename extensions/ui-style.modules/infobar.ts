@@ -34,6 +34,7 @@ import {
 } from "./text.ts";
 import {
 	ANIMATION_TICK_MS,
+	HOURGLASS_FRAME_MS,
 	subscribeAnimationTick,
 } from "./motion.ts";
 import type {
@@ -88,10 +89,9 @@ const SPEED_TIERS: readonly SpeedTier[] = [
  * 计时图标：4 个沙漏形态轮转（󰔟 → 󱦟 → 󰚭 → 󰞌），固定颜色。
  *
  * 曾经做过“亮度包络”（换字点压暗）想掩盖字形硬跳，实际观感更像闪烁，
- * 已经去掉；现在只是单纯的 4 帧轮转，每帧 HOURGLASS_FRAME_MS，
- * 一轮 = 4 × 1200 = 4.8s。**也不上色**（跟整行默认前景色一致）。
+ * 已经去掉；现在只是单纯的 4 帧轮转（间隔见 motion.ts 的 HOURGLASS_FRAME_MS，
+ * 一轮 = 4 × 1200 = 4.8s）。**也不上色**（跟整行默认前景色一致）。
  */
-const HOURGLASS_FRAME_MS = 1200;
 const HOURGLASS_FRAMES = [
 	INFO_ICON_TIME, // U+F051F nf-md-timer_sand
 	"\udb86\udd9f", // U+F199F

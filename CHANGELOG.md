@@ -2,6 +2,18 @@
 
 ## [未发布]
 
+### 架构深化 09：统一节拍口径（C4b）
+
+Grilling 定的模型：**两层，不是一层**。
+
+- **节拍** `ANIMATION_TICK_MS = 100`（唯一旋钮，驱动渲染频率）——数值不动。
+- **缓存粒度**只允许两档：`SIGNATURE_TICK_MS`（= 节拍，跟画面同频的内容）与 `SIGNATURE_TICK_FAST_MS`（= 节拍 ÷2，高频重算太贵但必须比画面细的内容）。原先散落的 `CHILD_SIGNATURE_TICK_MS`(50) / `SUMMARY_TICK_MS`(100) / `ASSISTANT_STREAM_FRAME_MS`(50) / `SHIMMER_FRAME_MS`(40) 全部并进这两档。
+- **观感参数**（动画长什么样）集中到 `motion.ts`：`SHIMMER_PERIOD_MS`、`THINKING_REFRESH_MS`(150)、`WORKING_INTERVAL_MS`(180)、`BREATH_PERIOD_MS`(3400)、`HOURGLASS_FRAME_MS`(1200)。`THINKING_REFRESH_MS` 是「防抖快照」而不是缓存粒度，**不进两档**。
+- **实际观感变化只有一处**：扫光帧号粒度 40ms → 50ms（10fps 下不可见）。其余数值与改动前完全相同——这张票原本以为会改观感，收敛下来是零观感变化，因为模型 B 保住了现有取值。
+- 新增两条验收用例：`CachedView` 探针（同节拍命中且复用同一数组 / 跨节拍必重算且换新数组），以及「缓存粒度恒为节拍或它的一半」这条口径断言。
+- 206 用例全绿（原 205 + 新增 1），static-check 与 `tsc`（默认 / `--strict`）通过。
+- 工单：`.scratch/architecture-deepening/issues/09`（已勾完）。架构评审 9 个候选**全部落地**。
+
 ### 架构深化 03：缓存签名变成真纯函数（C4a）
 
 - 块缓存签名不再自己读墙钟：`now` 成为 `ChildCacheSignatureOptions` 的**必传**字段（类型层面绕不过去），节拍常量命名为 `CHILD_SIGNATURE_TICK_MS`。
