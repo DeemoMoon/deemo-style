@@ -500,11 +500,12 @@ export function buildSessionInfoRows(
 			theme,
 		),
 	});
-	// Token：输入不含缓存读写，Total 含缓存读写（与 SessionStats 口径一致）。
+	// Token：输入 = prompt 总量（input + 缓存读 + 缓存写，缓存也是输入的一部分），
+	// 输出 = 生成 token；Total = 输入 + 输出。
 	rows.push({
 		text: cellsLine(
 			[
-				{ label: "输入", value: plain(formatTokens(stats.inputTokens)) },
+				{ label: "输入", value: plain(formatTokens(stats.promptTokens)) },
 				{ label: "输出", value: plain(formatTokens(stats.outputTokens)) },
 				{ label: "Total", value: plain(formatTokens(stats.totalTokens)) },
 			],
