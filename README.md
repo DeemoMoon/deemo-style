@@ -255,6 +255,7 @@ extensions/ui-style.modules/
 ```
 tests/                         214 个用例（pure 102 + behavior 112）+ static-check.mjs + run.sh
 scripts/
+  lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载
   sync-to-live.sh              仓库 → ~/.pi/agent/extensions/（默认 dry-run）
   check-drift.sh               仓库 ⇄ 部署目录一致性

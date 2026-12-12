@@ -23,6 +23,17 @@
 - `docs/agents/issue-tracker.md`：完成票的指令 `set **Status:** done` → `set Status: done`，
   与同目录的 `triage-labels.md`、以及 `Type:` / `Claim` / `Resolve` 等字段的写法保持一致。
 
+### 修复：`scripts/smoke.sh` 在 pnpm 全局安装的机器上必崩
+
+- 新增 `scripts/lib/pi-package.sh`，把「找 pi 包目录 / 找依赖目录」收成一处（`find_pi_package` /
+  `find_pi_deps_dir` / `shim_node_paths`），`tests/run.sh` 与 `scripts/smoke.sh` 共同 `source` 它。
+- 背景：本机 pi 是 **pnpm 全局**安装（`~/.local/share/pnpm/bin/pi` 是普通 shim 文件，`readlink -f`
+  解不出真身，`npm root -g` 指向的 linuxbrew 下没有 pi）。旧版 `smoke.sh` 只认 Homebrew / npm 全局
+  两种布局，`PI_PKG` 为空，第 3 步拼出 `file:///dist/index.js` → `ERR_MODULE_NOT_FOUND`。
+  `tests/run.sh` 早在 `33cb729` 就修过这类 shim 布局，但 `smoke.sh` 没拿到同一套逻辑——同类修复只落了一半。
+- 现在 `bash scripts/smoke.sh` 全链路通过：214 用例 → 干净 agent 目录安装 → 真实包发现 → 加载 `ui-style.ts`。
+- `tests/run.sh` 行为不变（同样的 `PI_PACKAGE_DIR` / `PI_DEPS_DIR` 环境变量与报错文案）。
+
 ## [1.4.0] - 2026-12-12
 
 ### 清理：删掉过时的待做清单，修正文档里的过时内容

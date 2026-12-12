@@ -17,69 +17,8 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(dirname "$here")"
 
-# pnpm / npm 全局安装的 pi 是个 shell shim，脚本里写着 NODE_PATH（真实包目录与依赖目录）。
-# `readlink -f` 对它无效（它是普通文件，不是符号链接），所以单独解析这一种布局。
-shim_node_paths() {
-	local bin
-	bin="$(command -v pi 2>/dev/null || true)"
-	[ -n "$bin" ] && [ -f "$bin" ] || return 0
-	grep -oE "NODE_PATH='[^']*'" "$bin" 2>/dev/null | head -1 |
-		sed "s/^NODE_PATH='//; s/'$//" | tr ':' '\n'
-}
-
-find_pi_package() {
-	if [ -n "${PI_PACKAGE_DIR:-}" ] && [ -d "$PI_PACKAGE_DIR" ]; then
-		printf '%s\n' "$PI_PACKAGE_DIR"
-		return 0
-	fi
-
-	# 1. pi 的可执行文件（Homebrew 之类是符号链接，readlink -f 后向上找 package.json）
-	local bin real dir
-	bin="$(command -v pi 2>/dev/null || true)"
-	if [ -n "$bin" ]; then
-		real="$(readlink -f "$bin" 2>/dev/null || true)"
-		# 1a. 包根目录（bin 在包内时）
-		dir="$real"
-		while [ -n "$dir" ] && [ "$dir" != "/" ]; do
-			if [ -d "$dir/dist" ] && grep -q '"name": "@earendil-works/pi-coding-agent"' "$dir/package.json" 2>/dev/null; then
-				printf '%s\n' "$dir"
-				return 0
-			fi
-			dir="$(dirname "$dir")"
-		done
-		# 1b. 常见的包装脚本布局（Homebrew: bin/pi -> libexec/lib/node_modules/...）
-		local base
-		base="$(dirname "$real")"
-		for dir in \
-			"$base/../libexec/lib/node_modules/@earendil-works/pi-coding-agent" \
-			"$base/../lib/node_modules/@earendil-works/pi-coding-agent" \
-			"$base/../libexec/node_modules/@earendil-works/pi-coding-agent"; do
-			if [ -d "$dir" ]; then
-				printf '%s\n' "$(cd "$dir" && pwd)"
-				return 0
-			fi
-		done
-	fi
-
-	# 2. 全局 node_modules
-	local root_dir
-	root_dir="$(npm root -g 2>/dev/null || true)"
-	if [ -n "$root_dir" ] && [ -d "$root_dir/@earendil-works/pi-coding-agent" ]; then
-		printf '%s\n' "$root_dir/@earendil-works/pi-coding-agent"
-		return 0
-	fi
-
-	# 1c. pnpm / npm 的 shell shim：NODE_PATH 里就写着真实包目录
-	local entry
-	while IFS= read -r entry; do
-		if [ -n "$entry" ] && [ -d "$entry/@earendil-works/pi-coding-agent/dist" ]; then
-			printf '%s\n' "$entry/@earendil-works/pi-coding-agent"
-			return 0
-		fi
-	done < <(shim_node_paths)
-
-	return 1
-}
+# pi 包目录与依赖目录的解析搬到了 scripts/lib/pi-package.sh（scripts/smoke.sh 共用同一份）。
+. "$root/scripts/lib/pi-package.sh"
 
 pkg="$(find_pi_package || true)"
 if [ -z "$pkg" ]; then
@@ -88,20 +27,8 @@ if [ -z "$pkg" ]; then
 fi
 # 依赖（pi-tui / jiti）不一定挂在 pi 包自己的 node_modules 下：pnpm 之类的提升布局会
 # 把它们放到更外层。PI_DEPS_DIR 指向那个外层 node_modules；不设就查 pi 包自己的。
-deps_dir="${PI_DEPS_DIR:-$pkg/node_modules}"
-if [ ! -d "$deps_dir/@earendil-works/pi-tui" ] || [ ! -d "$deps_dir/jiti" ]; then
-	# pnpm 提升布局：依赖在 shim 的 NODE_PATH 里（PI_DEPS_DIR 显式给了就不覆盖）
-	if [ -z "${PI_DEPS_DIR:-}" ]; then
-		entry_ok=""
-		while IFS= read -r entry; do
-			if [ -n "$entry" ] && [ -d "$entry/@earendil-works/pi-tui" ] && [ -d "$entry/jiti" ]; then
-				entry_ok="$entry"
-				break
-			fi
-		done < <(shim_node_paths)
-		[ -n "$entry_ok" ] && deps_dir="$entry_ok"
-	fi
-fi
+deps_dir="$(find_pi_deps_dir "$pkg" || true)"
+[ -n "$deps_dir" ] || deps_dir="$pkg/node_modules"
 for dep in @earendil-works/pi-tui jiti; do
 	if [ ! -d "$deps_dir/$dep" ]; then
 		echo "在 $deps_dir 下找不到 $dep；请设置 PI_DEPS_DIR 指向含它的 node_modules。" >&2
