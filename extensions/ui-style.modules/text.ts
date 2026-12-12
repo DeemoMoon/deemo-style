@@ -4,6 +4,7 @@
  * 依赖 `theme.ts`（连接符、颜色）与 pi-tui 的宽度/换行工具。
  */
 
+import { cleanText } from "./ansi.ts";
 import {
 	Text,
 	truncateToWidth,
@@ -442,39 +443,6 @@ export function formatTokens(count: number): string {
 	return `${Math.round(count / 1_000_000)}M`;
 }
 
-/** ANSI CSI / OSC 序列。 */
-/**
- * ANSI 转义序列的**正则源码片段**（不含标志位，可拼进更大的表达式）。
- * 全文件只此一份定义：stripAnsi 的全局匹配、行首前缀识别都从这里拼。
- */
-export const OSC_CSI_SOURCE =
-	"\\x1b\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\)|\\x1b\\[[0-9;?]*[ -/]*[@-~]";
-/** 再加上单字符转义（ESC + 单字节），只用于 stripAnsi。 */
-export const ANSI_SEQUENCE = new RegExp(`${OSC_CSI_SOURCE}|\\x1b[@-_]`, "g");
-/** 行首的一串 OSC/CSI 序列（保留控制序列，只处理其后的空格）。 */
-export const LEADING_ANSI_SOURCE = `(?:(?:${OSC_CSI_SOURCE})*)`;
-/** 行首的 OSC/CSI 控制序列（模块级常量：map 回调里每行都会用到）。 */
-export const LEADING_CONTROL = new RegExp(`^${LEADING_ANSI_SOURCE}`);
-/** 行首连续空格的匹配。 */
-export const LEADING_SPACES = /^ +/;
-/** 除换行/制表符外的 C0 控制字符。 */
-export const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
-
-export function stripAnsi(text: string): string {
-	return text.replace(ANSI_SEQUENCE, "");
-}
-
-export function cleanText(text: string): string {
-	return stripAnsi(text)
-		.replace(/\r\n?/g, "\n")
-		.replace(/\t/g, "    ")
-		.replace(CONTROL_CHARS, "");
-}
-
-/** 去掉 ANSI 后是否还有可见字符（判断空行用）。 */
-export function hasVisibleText(line: string): boolean {
-	return /\S/.test(line.replace(ANSI_SEQUENCE, ""));
-}
 
 /**
  * 余弦波：0 → 1 → 0（输入相位 0~1）。
@@ -623,10 +591,6 @@ export function normalizeNewlines(text: string): string {
 	return text.replace(/\r\n?/g, "\n");
 }
 
-/** 去掉 UTF-8 BOM（readFile 不剥；JSON.parse 与 diff 都容不下 BOM）。 */
-export function stripBom(text: string): string {
-	return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-}
 
 
 

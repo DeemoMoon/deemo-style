@@ -45,7 +45,6 @@ import type {
 } from "./theme.ts";
 import {
 	blockTitle,
-	cleanText,
 	clockText,
 	connectorLines,
 	countTextLines,
@@ -59,6 +58,9 @@ import {
 	setText,
 	touchClock,
 } from "./text.ts";
+import {
+	cleanText,
+} from "./ansi.ts";
 import type {
 	KeyHintFn,
 	RenderResultOptionsLike,

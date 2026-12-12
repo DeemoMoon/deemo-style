@@ -40,9 +40,11 @@ import {
 	RESET_FG,
 } from "./theme.ts";
 import {
-	cleanText,
 	fitToWidth,
 } from "./text.ts";
+import {
+	cleanText,
+} from "./ansi.ts";
 import {
 	ICON_SUBAGENT,
 	childFirstTextOutput,

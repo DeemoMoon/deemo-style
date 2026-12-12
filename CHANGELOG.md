@@ -2,6 +2,14 @@
 
 ## [未发布]
 
+### 架构深化 02：ANSI / 控制字符层独立成块
+
+- `text.ts` 里的 ANSI 一族（`stripAnsi` / `cleanText` / `hasVisibleText` / `stripBom` + `OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `LEADING_*` / `CONTROL_CHARS`）整块移入新的 `ansi.ts`（共享层第 7 个平级模块，纯字符串、零依赖）。
+- 6 个消费方（助手消息 / 用户消息 / 信息面板视图 / 工具面板 / 子代理弹窗 / 编辑预览）与测试改为直连；`text.ts` 只剩 `resultOutput` 内部一处 `cleanText` 调用。
+- **新增一条用例**：`LEADING_CONTROL` 只认行首控制序列（行中间的 SGR 不算前缀）、`LEADING_SPACES` 从前缀之后才开始吃空格 —— 用户消息左移一列就靠这个口径，此前没有测试钉住。
+- 行为零变化：模块数 31 → 32，204 用例全绿（原 203 + 新增 1），static-check 与 `tsc`（默认 / `--strict`）通过。
+- 工单：`.scratch/architecture-deepening/issues/02`（已勾完，解锁 06）。
+
 ### 评审修复：code-review 两轴（Standards / Spec）
 
 - **与 ADR 对齐**：`info-panel.ts` 不再 `export * from "./info-panel-view.ts"`（测试与外部直接 import 视图模块；与 ADR-0002 一致）；`restoreSelectListThemes` 取消导出（无消费者）。ADR-0001 的「生命周期」段校正为：工厂期补丁走 `withPrototypePatch`，主题 token / selectList 这类「随实例/外观才出现」的补丁由各自模块在 `session_shutdown` 回滚。同时在 ADR 里记下「两份已打补丁实例 Set」为**已知取舍、暂不去重**。

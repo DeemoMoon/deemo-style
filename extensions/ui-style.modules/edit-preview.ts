@@ -23,8 +23,10 @@ import {
 } from "./theme.ts";
 import {
 	normalizeNewlines,
-	stripBom,
 } from "./text.ts";
+import {
+	stripBom,
+} from "./ansi.ts";
 import { HOME } from "./path-text.ts";
 
 /** 执行中 diff 预览读取文件的大小上限（异步读，但超大文件也没必要为预览重塑）。 */

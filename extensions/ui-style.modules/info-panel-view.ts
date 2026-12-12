@@ -22,8 +22,10 @@ import {
 	formatDuration,
 	formatTimeOnly,
 	formatTokens,
-	stripAnsi,
 } from "./text.ts";
+import {
+	stripAnsi,
+} from "./ansi.ts";
 import {
 	formatCwd,
 	shortenPathLine,

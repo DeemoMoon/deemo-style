@@ -23,7 +23,7 @@ import {
 	hasVisibleText,
 	LEADING_CONTROL,
 	LEADING_SPACES,
-} from "./text.ts";
+} from "./ansi.ts";
 import {
 	patchMapSlots,
 	patchPrototypeSlots,

@@ -6,16 +6,17 @@
 
 ## 结构
 
-共享层是 6 个**平级模块**：`theme.ts`（视觉原料 + 开关）、`text.ts`（格式化 / 预览 / 节拍）、
-`content-version.ts`（缓存键）、`tail.ts`（按宽度缓存与尾窗）、`path-text.ts`（路径显示）、
-`prototype-patch.ts`（补丁槽位接缝）。**本目录没有 barrel**（原 `core.ts` 已删）：消费者直接
+共享层是 7 个**平级模块**：`ansi.ts`（控制序列）、`theme.ts`（视觉原料 + 开关）、
+`text.ts`（格式化 / 预览 / 节拍）、`content-version.ts`（缓存键）、`tail.ts`（按宽度缓存与尾窗）、
+`path-text.ts`（路径显示）、`prototype-patch.ts`（补丁槽位接缝）。**本目录没有 barrel**（原 `core.ts` 已删）：消费者直接
 import 需要的那一个，import 语句本身就是「我要哪一层」的说明书，`export *` 的同名静默遮蔽
 也就不存在了。
 
 | 文件 | 内容 |
 |---|---|
+| `ansi.ts` | **ANSI / 控制字符层**：`stripAnsi`（只剥 ESC 序列）/ `cleanText`（剥完再归一换行、展开制表符、删 C0 控制字符）/ `hasVisibleText`（剥后是否还有非空白）/ `stripBom`，以及 `OSC_CSI_SOURCE` 一族正则源码（全仓只此一份）。纯字符串、零依赖 |
 | `theme.ts` | `FEATURES` 开关、对齐系统与配色/图标常量、`⎿` 连接符、标题扫光（纯函数）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（已搬到 `prototype-patch.ts`） |
-| `text.ts` | 耗时/用量格式化、ANSI 清洗、折叠预览算法（`headLinesOfTexts` / `conclusionHead` 取头、`collapsePreviewLines`）、上下文占用缓存、统一动画节拍；`blockTitle()`（块标题统一）/ `takeTail()`（安全取尾）/ `countTextLines()` / `lruGet()`/`lruSet()`（有界 LRU，替代“满则全清”） |
+| `text.ts` | 耗时/用量格式化、折叠预览算法（`headLinesOfTexts` / `conclusionHead` 取头、`collapsePreviewLines`）、上下文占用缓存、统一动画节拍；`blockTitle()`（块标题统一）/ `takeTail()`（安全取尾）/ `countTextLines()` / `lruGet()`/`lruSet()`（有界 LRU，替代“满则全清”） |
 | `content-version.ts` | 内容版本号（缓存键用）：`textVersion()` 用 (长度 + 64 位内容哈希) 做键的**有界 LRU**，任意位置等长改写都换号、不依赖字符串对象身份、不存全文；`newContentVersion()` 与子代理 activity 版本共用自增源 |
 | `tail.ts` | `CachedView`（按宽度缓存 + 统一截宽）、`WidthKeyCache`（宽度+签名→行 的通用缓存）、`LiveTailView`（运行中的 tail -f 窗口）、`IndentedPreviewView` |
 | `path-text.ts` | 路径显示（`shortenPathLine` 等）：目录太长时从左侧砍、保住末尾项目名；原本就单独成模块 |

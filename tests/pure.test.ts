@@ -25,7 +25,6 @@ import {
 	CHROME_PAD,
 } from "../extensions/ui-style.modules/theme.ts";
 import {
-	cleanText,
 	countTextLines,
 	clockElapsedMs,
 	collapsePreviewLines,
@@ -34,13 +33,10 @@ import {
 	formatIndentedPreview,
 	formatPanelDuration,
 	formatTokens,
-	hasVisibleText,
 	headLinesOfTexts,
 	moreLinesNoun,
 	promptTokens,
 	shortenTail,
-	stripAnsi,
-	stripBom,
 	takeTail,
 	resultOutput,
 	lruGet,
@@ -49,6 +45,14 @@ import {
 	trimZero,
 	ExtensionStatusText,
 } from "../extensions/ui-style.modules/text.ts";
+import {
+	cleanText,
+	hasVisibleText,
+	stripAnsi,
+	stripBom,
+	LEADING_CONTROL,
+	LEADING_SPACES,
+} from "../extensions/ui-style.modules/ansi.ts";
 import { textVersion } from "../extensions/ui-style.modules/content-version.ts";
 import { tailVisualRows } from "../extensions/ui-style.modules/tail.ts";
 import {
@@ -146,6 +150,21 @@ test("stripAnsi / cleanText / hasVisibleText", () => {
 	assert.equal(hasVisibleText("   "), false);
 	assert.equal(hasVisibleText("\x1b[31m  \x1b[39m"), false);
 	assert.equal(hasVisibleText("\x1b[31mx\x1b[39m"), true);
+});
+
+test("LEADING_CONTROL / LEADING_SPACES：只认行首的控制序列，其后的空格才算缩进", () => {
+	// 行首连续的 OSC + CSI 全部归控制前缀（OSC 133 区标记必须保住）。
+	const line = "\x1b[49m\x1b]133;C\x07  hello  ";
+	const prefix = LEADING_CONTROL.exec(line)?.[0] ?? "";
+	assert.equal(prefix, "\x1b[49m\x1b]133;C\x07");
+	// 前缀之后的前导空格才是缩进（用户消息左移一列靠这个口径）。
+	assert.equal(LEADING_SPACES.exec(line.slice(prefix.length))?.[0], "  ");
+	// 行中间的 SGR 不算控制前缀（否则会把正文当成缩进切掉）。
+	assert.equal(LEADING_CONTROL.exec("abc\x1b[31m")?.[0], "");
+	// 纯空格行 / 空串：前缀为空，空格全归缩进。
+	assert.equal(LEADING_CONTROL.exec("   ")?.[0], "");
+	assert.equal(LEADING_SPACES.exec("   ")?.[0], "   ");
+	assert.equal(LEADING_CONTROL.exec("")?.[0], "");
 });
 
 test("stripBom", () => {

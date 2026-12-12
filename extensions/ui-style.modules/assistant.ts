@@ -31,14 +31,16 @@ import {
 } from "./theme.ts";
 import {
 	clockText,
+	takeTail,
+	blockTitle,
+	touchClock,
+} from "./text.ts";
+import {
 	hasVisibleText,
 	LEADING_ANSI_SOURCE,
 	LEADING_CONTROL,
-	takeTail,
-	blockTitle,
 	stripAnsi,
-	touchClock,
-} from "./text.ts";
+} from "./ansi.ts";
 import type {
 	BlockClock,
 	ThinkingContentLike,
