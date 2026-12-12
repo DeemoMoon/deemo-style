@@ -24,9 +24,11 @@ import {
 	hasVisibleText,
 	LEADING_CONTROL,
 	LEADING_SPACES,
+	patchMapSlots,
 	patchPrototypeSlots,
 	PI_OUTPUT_PAD,
 	prototypeOriginal,
+	unpatchMapSlots,
 	unpatchPrototypeSlots,
 } from "./core.ts";
 
@@ -167,26 +169,28 @@ interface ThemeInternals {
 	appearance?: "dark" | "light";
 }
 
-/** 改主题前先记下这两个 token 的原值（可能是 undefined = 原本没有），unpatch 时还原。 */
-let savedUserTheme:
-	| { theme: ThemeInternals; text: string | undefined; bg: string | undefined }
-	| undefined;
+/** 用户消息用到的两个主题 token 名（原值由补丁槽位记账，不在 Map 上）。 */
+const USER_THEME_TEXT = "userMessageText";
+const USER_THEME_BG = "userMessageBg";
+/**
+ * 已经打过补丁的 Theme 实例。pi 切外观会新建 Theme 实例，旧的实例也可能还被
+ * 某个已渲染的消息拿着——只记最后一个会在关功能后把旧实例永久留成黄字，
+ * 所以全部记账，unpatch 时逐个还原。
+ */
+const patchedThemes = new Set<ThemeInternals>();
 
 function applyUserMessageTheme(ui: ExtensionContext["ui"]): void {
 	try {
 		const theme = ui.theme as unknown as ThemeInternals;
-		// 只在第一次（或换了 Theme 实例时）记录原值，避免把“已经改成黄字”当成原值。
-		if (savedUserTheme === undefined || savedUserTheme.theme !== theme) {
-			savedUserTheme = {
-				theme,
-				text: theme.fgAnsi?.get("userMessageText"),
-				bg: theme.bgAnsi?.get("userMessageBg"),
-			};
-		}
 		const mode = theme.getColorMode?.() ?? "truecolor";
 		const yellow = theme.appearance === "light" ? USER_YELLOW_ON_LIGHT : USER_YELLOW_ON_DARK;
-		theme.fgAnsi?.set("userMessageText", foregroundAnsi(yellow, mode));
-		theme.bgAnsi?.set("userMessageBg", NO_BACKGROUND);
+		// 原值记在补丁槽位里（不在 Map 上），重复 apply 是幂等的：
+		// 换外观只是更新 patched 值，original 仍是 pi 自己的 token。
+		if (theme.fgAnsi) {
+			patchMapSlots(theme.fgAnsi, { [USER_THEME_TEXT]: foregroundAnsi(yellow, mode) });
+		}
+		if (theme.bgAnsi) patchMapSlots(theme.bgAnsi, { [USER_THEME_BG]: NO_BACKGROUND });
+		patchedThemes.add(theme);
 	} catch {
 		// 主题尚未初始化，或 pi 内部结构变化：只保留加粗和图标。
 	}
@@ -194,22 +198,15 @@ function applyUserMessageTheme(ui: ExtensionContext["ui"]): void {
 
 /** 还原被 applyUserMessageTheme 改写的主题 token（关功能 / 卸载 / 会话结束）。 */
 function restoreUserMessageTheme(): void {
-	const saved = savedUserTheme;
-	if (saved === undefined) return;
-	const { theme, text, bg } = saved;
-	try {
-		if (theme.fgAnsi) {
-			if (text === undefined) theme.fgAnsi.delete("userMessageText");
-			else theme.fgAnsi.set("userMessageText", text);
+	for (const theme of patchedThemes) {
+		try {
+			if (theme.fgAnsi) unpatchMapSlots(theme.fgAnsi, [USER_THEME_TEXT]);
+			if (theme.bgAnsi) unpatchMapSlots(theme.bgAnsi, [USER_THEME_BG]);
+		} catch {
+			// pi 内部结构变化：尽力而为。
 		}
-		if (theme.bgAnsi) {
-			if (bg === undefined) theme.bgAnsi.delete("userMessageBg");
-			else theme.bgAnsi.set("userMessageBg", bg);
-		}
-	} catch {
-		// pi 内部结构变化：尽力而为。
 	}
-	savedUserTheme = undefined;
+	patchedThemes.clear();
 }
 
 // CommonMark fence：缩进不超过 3 列，3 个以上的 ``` 或 ~~~ 开头。

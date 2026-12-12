@@ -7,6 +7,7 @@
  *   - `content-version.ts`：内容版本号（缓存键用，有界 LRU）
  *   - `tail.ts` ：CachedView / LiveTailView / IndentedPreviewView
  *   - `path-text.ts`：路径显示（原本就单独）
+ *   - `prototype-patch.ts`：补丁槽位接缝（原型方法槽 / Map 条目槽）
  *
  * 其它模块继续 `import ... from "./core.ts"` 即可，不用改 import 路径。
  */
@@ -16,3 +17,4 @@ export * from "./text.ts";
 export * from "./content-version.ts";
 export * from "./tail.ts";
 export * from "./path-text.ts";
+export * from "./prototype-patch.ts";

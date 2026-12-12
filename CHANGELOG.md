@@ -2,6 +2,23 @@
 
 ## [未发布]
 
+### 架构深化第二轮：三态与模型收敛提回接口后面
+
+- **C3（技能三态）**：`buildSkillStatuses(entries, loaded)` 从 `statusline` 的私有方法搬回 `skill-status.ts` 作纯函数。旧拆分只把类型与着色放进模块，真正会错的三态合并（含「扫描清单里没有但已加载」的兑底）留在 579 行的组件里且零测试；现在三条规则与测试同居，组件只剩拼接与截断。
+- **C7（模型收敛）**：`reconcileModel(view, override)` 提成 `info-panel-view.ts` 的纯函数（ctx 追上即清 / 未追上即覆盖并换下标 / 清单外只换模型且不就地改写入参）。旧实现在 `refresh()` 的私有分支里，而测试桩的 `ctx.model` 从不滞后，**那个分支在测试里结构上不可达**；现在三条规则各自可钒。
+- **C7（位置参数）**：`fieldRow` 从 10 个位置参数（调用点混排 `false`/`""`/`0`）改为 `FieldRowOptions`，与同模块的 `BuildOptions` 同风格。
+- **测试**：201 → 203（`buildSkillStatuses` 三条规则 / `reconcileModel` 四种分支）；`tsc` 默认与 `--strict` 均 0 错。
+- **测试（外部口径）**：`contextBreakdown` 里「pi 对 `!!` 也是 0」这条**外部假设**改为按版本断言 —— pi 1.9 起 `estimateTokens()` 不再看 `excludeFromContext`（`convertToLlm` 仍会把 `!!` 跳过），本仓库自己的口径仍是 0。本机 pi 1.9.x 下它此前一直红，现在 203/203 全绿。
+
+### 架构深化第一轮：补丁槽位接缝 + 预览工具归位
+
+- **C1（补丁接缝）**：新增 `prototype-patch.ts`，把 `patchPrototypeSlots` / `unpatchPrototypeSlots` / `prototypeOriginal` 从配色模块 `theme.ts` 搬出来——补丁机制和配色本来无关，回滚知识也不该分散在 `theme.ts`（机制）与 `lifecycle.ts`（时序）两处。`core.ts` 加 `export *`，6 个补丁模块的 import 路径不用改。
+- **C1（两处绕过接缝的隐藏补丁变成可逆）**：
+  - 主题 token：新增 `patchMapSlots` / `unpatchMapSlots`（Map 条目槽位，原值记在模块级 WeakMap，**不往 token 表里塞记账键**）。`user-message` 不再只记最后一个 Theme 实例——pi 切外观会新建实例，旧实现只还原最后一个，其余实例在关功能后永久留成黄字；现在按实例记账、逐个还原。
+  - `theme.selectList.selectedText`：`editor` 改走同一套槽位（`prototypeOriginal` 取真正的 pi 原函数，反复 /new、/resume 不叠层），并在 `session_shutdown` 还原（旧写法只防叠加、不回滚）。
+- **C9（跨域 import）**：`conclusionHead`（结论取头）从 `subagent-data.ts` 搬到 `text.ts`，与 `headLinesOfTexts` 同居；压缩摘要块不再为了一个取头工具依赖子代理域。
+- **测试**：195 → 201（新增 selectList 槽位重打不叠层 / `patchMapSlots` 可逆·幂等·失权·双表独立，以及「多 Theme 实例全部还原」的行为测试）；`tsc` 默认与 `--strict` 均 0 错；既有 1 条 `contextBreakdown` 口径失败与本次改动无关。
+
 ### 外部评审第六轮：正确性 + 性能 + 复用重构
 
 - **正确性**：`edit-preview` 把 `resolvePreviewPath` 挪进 try、调用链补 `.catch`（畸形 `file://` 不再让未处理拒绝崩进程）；`statusline` 的 `session_shutdown` 调 `footer.dispose()`（释放分支订阅/git 回调）；`user-message` 记录并还原被改写的主题 token；`editor` 给 `selectList.selectedText` 保存原函数、恒定重建（不叠加、可重打）；`LiveTailView.cacheKey` 恢复纯函数并删除 `refreshMs`/`WindowSnapshot` 死节流；`startup` 的 `dataCache` 改真 LRU；`resultOutput` 缓存加“文本总长度”校验（partial 原地追加不冻屏）；`panels`（历史回放计时）/`reading`（依赖 assistantStyle）注释修正。

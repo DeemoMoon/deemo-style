@@ -23,6 +23,7 @@ import {
 	touchClock,
 	UI_INDENT,
 	contentWidthOf,
+	conclusionHead,
 } from "./core.ts";
 import type {
 	BlockClock,
@@ -35,7 +36,6 @@ import {
 	childFooterText,
 	childKey,
 	childTitle,
-	conclusionHead,
 	displayItems,
 	failureText,
 	isChildActive,

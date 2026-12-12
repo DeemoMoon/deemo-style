@@ -32,6 +32,46 @@ export interface SkillStatus {
 	state: SkillLoadState;
 }
 
+/** 扫描到的技能清单条目（startup.ts 的 `collectSkillEntries` 产出，这里只取要用到的两项）。 */
+export interface SkillEntryLike {
+	name: string;
+	enabled: boolean;
+}
+
+/**
+ * 合并「扫描到的技能清单」与「已完全加载集合」，得到三态展示数据。
+ *
+ * 三条规则都在这里（以前藏在状态栏的私有方法里，测试只盖到着色那一半）：
+ *
+ *   1. 清单还没扫到（undefined / 空）→ 至少把已确定「完全加载」的技能先显示出来；
+ *   2. 清单里的每条 → loaded 优先（加载过就是加载过），其次 enabled / disabled；
+ *   3. 会话里加载过、但清单里没有的技能（例如被扫描忽略却仍被 `/skill:name`
+ *      显式调用）补在末尾，同样算 loaded。
+ */
+export function buildSkillStatuses(
+	entries: readonly SkillEntryLike[] | undefined,
+	loaded: ReadonlySet<string>,
+): SkillStatus[] {
+	if (entries === undefined || entries.length === 0) {
+		return [...loaded].map((name) => ({ name, state: "loaded" as const }));
+	}
+	const statuses: SkillStatus[] = [];
+	const seen = new Set<string>();
+	for (const entry of entries) {
+		seen.add(entry.name);
+		const state: SkillLoadState = loaded.has(entry.name)
+			? "loaded"
+			: entry.enabled
+				? "enabled"
+				: "disabled";
+		statuses.push({ name: entry.name, state });
+	}
+	for (const name of loaded) {
+		if (!seen.has(name)) statuses.push({ name, state: "loaded" });
+	}
+	return statuses;
+}
+
 /** 把一条技能按状态着色：完全加载=绿色 / 启用=正常色 / 未启用=灰色。 */
 export function formatSkillStatus(skill: SkillStatus): string {
 	switch (skill.state) {

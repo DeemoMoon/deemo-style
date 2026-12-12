@@ -69,6 +69,7 @@ import {
 	modelKey,
 	panelInnerWidth,
 	panelViewport,
+	reconcileModel,
 } from "./info-panel-view.ts";
 // 拆出后仍从本模块对外暴露纯渲染/数据 API（tests 与外部按旧路径 import）。
 export * from "./info-panel-view.ts";
@@ -849,20 +850,10 @@ class SessionInfoPanel implements Component {
 	private refresh(clearMessage = true): void {
 		if (this.closed) return;
 		const next = collectSessionInfoView(this.ctx, this.pi.getThinkingLevel(), this.resources);
-		if (this.modelOverride) {
-			// ctx.model 追上本地权威值 → 覆盖作废；否则继续用本地值
-			// （有的环境里 ctx.model 在同一 tick 还是旧值，会让人以为"按 → 没反应"）
-			if (modelKey(next.model) === modelKey(this.modelOverride)) {
-				this.modelOverride = undefined;
-			} else {
-				const index = next.models.findIndex(
-					(entry) => modelKey(entry) === modelKey(this.modelOverride),
-				);
-				next.model = this.modelOverride;
-				if (index >= 0) next.modelIndex = index;
-			}
-		}
-		this.view = next;
+		// 刚切模型时 `ctx.model` 可能还慢一帧，收敛规则住遵 info-panel-view 的纯函数里。
+		const reconciled = reconcileModel(next, this.modelOverride);
+		this.modelOverride = reconciled.override;
+		this.view = reconciled.view;
 		if (clearMessage) this.message = undefined;
 		this.requestRender();
 	}

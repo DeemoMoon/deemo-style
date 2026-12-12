@@ -189,6 +189,37 @@ export function unpatchSummaryStatusIndicators(): void {
 	);
 }
 
+const LIST_THEME_PREFIX = "ui-style:select-list";
+
+/** pi 主题里命令菜单的选中文字样式（只用到 selectedText 一项）。 */
+interface SelectListTheme {
+	selectedText: (text: string) => string;
+	[key: `ui-style:${string}`]: unknown;
+}
+
+/** 已打过补丁的 selectList 对象（每个 Theme 实例一个）。 */
+const patchedListThemes = new Set<SelectListTheme>();
+
+/** 命令菜单选中箭头 → 天青色（可逆：原函数保存在槽位上）。 */
+function patchSelectListTheme(selectList: SelectListTheme): void {
+	const original = prototypeOriginal(selectList, LIST_THEME_PREFIX, "selectedText");
+	patchPrototypeSlots(selectList, LIST_THEME_PREFIX, {
+		selectedText: (text: string): string =>
+			text.startsWith("→ ")
+				? `${SKY_BLUE}→ ${RESET_FG}` + original(text.slice(2))
+				: original(text),
+	});
+	patchedListThemes.add(selectList);
+}
+
+/** 还原命令菜单的选中箭头颜色（关功能 / 卸载 / 会话结束）。 */
+export function restoreSelectListThemes(): void {
+	for (const selectList of patchedListThemes) {
+		unpatchPrototypeSlots(selectList, LIST_THEME_PREFIX, ["selectedText"]);
+	}
+	patchedListThemes.clear();
+}
+
 class RoundedEditor extends CustomEditor {
 	/** 主题的默认边框色（off / 未知档位用它 → 在 system 主题下就是终端配色）。 */
 	private readonly neutralBorder: (text: string) => string;
@@ -233,22 +264,10 @@ class RoundedEditor extends CustomEditor {
 		});
 
 		// 命令菜单的选中箭头 → 用天青色；后面的命令名保持主题原来的强调色。
-		// 打标记只包一次：同一个主题实例下反复 /new、/resume 会反复构造
-		// RoundedEditor，不标记就会一层层累积闭包。
-		// 命令菜单的选中箭头 → 天青色；后面的命令名保持主题原来的强调色。
-		// 记下**原始** selectedText 并每次都用它重建包装：pi 同一主题实例下反复 /new、
-		// /resume 会反复构造 RoundedEditor，若在“已包装过”的上面再包会层层叠加；
-		// 用 `??=` 存原函数 + 恒定重建，既不会叠加、也能跟随后续代码变化重新打补丁
-		// （旧实现用 __piUiStylePatched 标记，一旦打上就再也无法重打/还原）。
-		const listTheme = theme.selectList as {
-			selectedText: (text: string) => string;
-			__piUiStyleOriginalSelectedText?: (text: string) => string;
-		};
-		const originalSelectedText = (listTheme.__piUiStyleOriginalSelectedText ??= listTheme.selectedText);
-		listTheme.selectedText = (text: string): string =>
-			text.startsWith("→ ")
-				? `${SKY_BLUE}→ ${RESET_FG}` + originalSelectedText(text.slice(2))
-				: originalSelectedText(text);
+		// 与其他猴子补丁走同一道槽位接缝（prototype-patch.ts）：取真正属于 pi 的
+		// selectedText 重建包装，所以同一主题实例下反复 /new、/resume 不会叠加；
+		// session_shutdown 时统一还原（旧写法只防叠加、不回滚）。
+		patchSelectListTheme(theme.selectList as unknown as SelectListTheme);
 	}
 
 	/** 防御性覆盖：pi-tui 当前直接读写 paddingX 字段、不经过这个方法；
@@ -418,5 +437,7 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 
 	pi.on("session_shutdown", () => {
 		stopBreathing();
+		// 选中箭头颜色是共享对象上的补丁，随会话收尾一起还原。
+		restoreSelectListThemes();
 	});
 }

@@ -2375,9 +2375,10 @@ test("subagent 面板：状态/用量/结论等纯函数", async () => {
 		childFooterText,
 		displayItems,
 		childFirstTextOutput,
-		conclusionHead,
 		processSummary,
 	} = await import("../extensions/ui-style.modules/subagent-data.ts");
+	// conclusionHead 是「预览取头」这一族的工具，已从子代理域搬到 text.ts。
+	const { conclusionHead } = await import("../extensions/ui-style.modules/text.ts");
 
 	// 状态标记：running / ok / fail 三种 kind
 	assert.equal(statusMark([subagentChild({ status: "running" })], true).kind, "running");
@@ -4678,4 +4679,55 @@ test("A1 回归：Loader 补丁重复打（/reload）也只包一层，unpatch �
 		unpatchSummaryStatusIndicators();
 	}
 	assert.equal(Loader.prototype.updateDisplay, pristine, "unpatch 后必须回到 pi 的原方法");
+});
+
+test("用户消息主题 token：补丁可逆，切换外观产生的多个 Theme 实例都会被还原", async () => {
+	const { setupMarkdownTransforms, unpatchUserMessagePad } = await import(
+		"../extensions/ui-style.modules/user-message.ts"
+	);
+	const startHandlers = [];
+	setupMarkdownTransforms({
+		on(event, fn) {
+			if (event === "session_start") startHandlers.push(fn);
+		},
+		registerMarkdownTransformer() {},
+	});
+
+	const PI_FG = "\x1b[38;2;1;1;1m";
+	const PI_BG = "\x1b[48;2;2;2;2m";
+	const mkTheme = () => ({
+		fgAnsi: new Map([["userMessageText", PI_FG]]),
+		bgAnsi: new Map([["userMessageBg", PI_BG]]),
+		getColorMode: () => "truecolor",
+		appearance: "dark",
+	});
+	// pi 切外观会新建 Theme 实例：三个实例都要记账，只记最后一个会让旧实例永久留黄。
+	const first = mkTheme();
+	const second = mkTheme();
+	// 原本没有这两个 token 的实例：还原时必须删除而不是留 undefined。
+	const bare = mkTheme();
+	bare.fgAnsi.delete("userMessageText");
+	bare.bgAnsi.delete("userMessageBg");
+
+	for (const ui of [{ theme: first }, { theme: second }, { theme: bare }]) {
+		startHandlers[0]({ type: "session_start" }, { mode: "tui", ui });
+	}
+	assert.notEqual(first.fgAnsi.get("userMessageText"), PI_FG, "第一个实例要被改成黄字");
+	assert.equal(first.bgAnsi.get("userMessageBg"), "\x1b[49m", "背景必须去掉");
+	assert.notEqual(second.fgAnsi.get("userMessageText"), PI_FG, "第二个实例也必须被改");
+	assert.equal(bare.bgAnsi.get("userMessageBg"), "\x1b[49m");
+
+	// 重复 apply 幂等：original 仍是 pi 的值，不会被自己的黄色覆盖。
+	startHandlers[0]({ type: "session_start" }, { mode: "tui", ui: { theme: first } });
+	unpatchUserMessagePad();
+
+	assert.equal(first.fgAnsi.get("userMessageText"), PI_FG, "旧实例必须一起还原");
+	assert.equal(first.bgAnsi.get("userMessageBg"), PI_BG);
+	assert.equal(second.fgAnsi.get("userMessageText"), PI_FG);
+	assert.equal(second.bgAnsi.get("userMessageBg"), PI_BG);
+	assert.equal(bare.fgAnsi.has("userMessageText"), false, "原本没有的 token 还原后必须删掉");
+	assert.equal(bare.bgAnsi.has("userMessageBg"), false);
+	for (const key of [...first.fgAnsi.keys(), ...first.bgAnsi.keys()]) {
+		assert.ok(!key.startsWith("ui-style:"), `token 表里不能出现记账键：${key}`);
+	}
 });

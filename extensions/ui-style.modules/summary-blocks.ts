@@ -42,6 +42,7 @@ import {
 	ACCENT_VIOLET,
 	liveTitle,
 	contentWidthOf,
+	conclusionHead,
 	lruGet,
 	lruSet,
 	formatTokens,
@@ -60,7 +61,6 @@ import {
 } from "./core.ts";
 import { setActiveCompactionReason } from "./core.ts";
 import type { BlockClock, CompactionReason, Rgb, ThemeLike } from "./core.ts";
-import { conclusionHead } from "./subagent-data.ts";
 
 /** 压缩块图标（Nerd Font U+F0CFF）。 */
 export const ICON_COMPACTION = "\uDB83\uDCFF";

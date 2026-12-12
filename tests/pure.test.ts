@@ -27,6 +27,7 @@ import {
 	headLinesOfTexts,
 	moreLinesNoun,
 	mixRgb,
+	patchMapSlots,
 	patchPrototypeSlots,
 	prototypeOriginal,
 	promptTokens,
@@ -48,6 +49,7 @@ import {
 	contentWidthOf,
 	touchClock,
 	trimZero,
+	unpatchMapSlots,
 	unpatchPrototypeSlots,
 	formatCwd,
 	shortenPathLine,
@@ -64,6 +66,7 @@ import {
 	panelInnerWidth,
 	clampScroll,
 	panelViewport,
+	reconcileModel,
 } from "../extensions/ui-style.modules/info-panel.ts";
 import { collectUsageByKind, computeSessionStats } from "../extensions/ui-style.modules/session-stats.ts";
 import { transformUserMarkdown } from "../extensions/ui-style.modules/user-message.ts";
@@ -94,6 +97,7 @@ import {
 } from "../extensions/ui-style.modules/context-breakdown.ts";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import {
+	buildSkillStatuses,
 	extractLoadedSkillNames,
 	formatSkillStatus,
 } from "../extensions/ui-style.modules/skill-status.ts";
@@ -459,6 +463,52 @@ test("panelViewport / clampScroll：窗口按终端行数封顶，滚动不越�
 	assert.equal(clampScroll(3, 5, 10), 0);
 });
 
+test("reconcileModel：ctx 追上即清、未追上即覆盖并换下标、清单外只换模型", () => {
+	type View = Parameters<typeof reconcileModel>[0];
+	const A = { id: "a", provider: "p" };
+	const B = { id: "b", provider: "p" };
+	const C = { id: "c", provider: "p" };
+	const makeView = (model: typeof A, models: (typeof A)[], modelIndex: number): View =>
+		({
+			model,
+			thought: "medium",
+			models,
+			modelIndex,
+			sessionName: "",
+			cwd: "/tmp",
+			stats: {},
+			entryCount: 0,
+			resources: { skills: [], extensions: [], mcp: [] },
+		}) as unknown as View;
+
+	// 没有待收敛的值：原样返回，不动对象身份（每次刷新不该造垃圾）。
+	const plain = makeView(A, [A, B], 0);
+	const r0 = reconcileModel(plain, undefined);
+	assert.equal(r0.view, plain);
+	assert.equal(r0.override, undefined);
+
+	// ctx 已追上本地权威值：覆盖作废。
+	const caught = makeView(A, [A, B], 0);
+	const r1 = reconcileModel(caught, A);
+	assert.equal(r1.view, caught, "追上时不该重建视图");
+	assert.equal(r1.override, undefined);
+
+	// ctx 还慢一帧：用本地值覆盖显示，并把下标一起改正（否则「按 → 停在原地」）。
+	const stale = makeView(A, [A, B], 0);
+	const r2 = reconcileModel(stale, B);
+	assert.equal(r2.view.model, B);
+	assert.equal(r2.view.modelIndex, 1, "下标必须跟着本地权威值");
+	assert.equal(r2.override, B, "本地值要留着，等 ctx 追上后才作废");
+	assert.equal(stale.model, A, "原视图不能被就地改写");
+
+	// 本地值不在可切换清单里：只换模型，下标保留。
+	const outside = makeView(A, [A, B], 0);
+	const r3 = reconcileModel(outside, C);
+	assert.equal(r3.view.model, C);
+	assert.equal(r3.view.modelIndex, 0, "清单里找不到就保留原下标");
+	assert.equal(r3.override, C);
+});
+
 test("buildSessionInfoRows：窄宽度下不超宽，长会话名被截断", () => {
 	const model = { id: "very-long-model-name-here", provider: "some-provider", contextWindow: 200000, reasoning: true };
 	const view = {
@@ -615,7 +665,14 @@ test("contextBreakdown：`!!`（excludeFromContext）不计入上下文，与 pi
 	const excluded = { role: "bashExecution", command: "ls", output: "x".repeat(400), excludeFromContext: true };
 	const plain = { role: "bashExecution", command: "ls", output: "x".repeat(400) };
 	assert.equal(messageChars(excluded), 0, "!! 的字符数应为 0");
-	assert.equal(estimateTokens(excluded as never), 0, "pi 对 !! 也是 0");
+	// pi 自己的 `estimateTokens` 从 1.9 起不再看 excludeFromContext（而 `convertToLlm`
+	// 仍会把 `!!` 整条跳过），所以这条是**外部假设**、按版本断言：1.6.x 为 0，
+	// 1.9.x 起计入（402 字符 / 4 = 101）。本仓库自己的口径始终是 0（见下面的 chars）。
+	const piTokens = estimateTokens(excluded as never);
+	assert.ok(
+		piTokens === 0 || piTokens === 101,
+		`pi 的 estimateTokens 对 !! 的口径又变了：${piTokens}（1.6 为 0，1.9 起计入）`,
+	);
 	assert.equal(messageChars(plain), 402, "普通 ! 命令仍计 2 + 400");
 
 	const onlyExcluded = contextBreakdown([excluded]);
@@ -1276,6 +1333,83 @@ test("patchPrototypeSlots：patch 中途部分失权，unpatch 只恢复仍持�
 	assert.equal(proto.b, originalB, "仍持有的 b 恢复原方法");
 });
 
+test("patchPrototypeSlots 用在共享对象上（命令菜单 selectedText）：重打不叠层，unpatch 回原函数", () => {
+	const calls: string[] = [];
+	const listTheme = {
+		selectedText: (text: string): string => {
+			calls.push(`pi:${text}`);
+			return text;
+		},
+	};
+	const original = listTheme.selectedText;
+	// 每构造一个编辑器就打一次（同一主题实例下反复 /new、/resume 会反复构造）。
+	const wrap = (): void => {
+		const base = prototypeOriginal(listTheme, "ui-style:select-list", "selectedText");
+		patchPrototypeSlots(listTheme, "ui-style:select-list", {
+			selectedText: (text: string): string => {
+				calls.push("ui");
+				return base(text);
+			},
+		});
+	};
+	wrap();
+	wrap();
+	wrap();
+	listTheme.selectedText("命令");
+	assert.deepEqual(calls, ["ui", "pi:命令"], `只能包一层，实际调用序列：${calls.join(",")}`);
+	unpatchPrototypeSlots(listTheme, "ui-style:select-list", ["selectedText"]);
+	assert.equal(listTheme.selectedText, original, "unpatch 后必须回到 pi 的原函数");
+	calls.length = 0;
+	listTheme.selectedText("再命令");
+	assert.deepEqual(calls, ["pi:再命令"], "unpatch 后不能再经过包装");
+});
+
+test("patchMapSlots：写入后可逆，原本没有的条目还原时删掉", () => {
+	const map = new Map<string, string>([["userMessageText", "pi-fg"]]);
+	patchMapSlots(map, { userMessageText: "ui-fg", userMessageBg: "ui-bg" });
+	assert.equal(map.get("userMessageText"), "ui-fg");
+	assert.equal(map.get("userMessageBg"), "ui-bg");
+	assert.equal(unpatchMapSlots(map, ["userMessageText", "userMessageBg"]), true);
+	assert.equal(map.get("userMessageText"), "pi-fg", "原有条目恢复原值");
+	assert.equal(map.has("userMessageBg"), false, "原本没有的条目必须删除而不是留 undefined");
+	// 记账不能落到被补的 Map 里（否则会被当成 token 读出来）。
+	assert.deepEqual([...map.keys()], ["userMessageText"], "Map 里不能出现任何记账键");
+});
+
+test("patchMapSlots：重复写幂等，original 不会被自己的值覆盖；换值只更新 patched", () => {
+	const map = new Map<string, string>([["t", "pi"]]);
+	patchMapSlots(map, { t: "ui-1" });
+	patchMapSlots(map, { t: "ui-1" });
+	patchMapSlots(map, { t: "ui-2" });
+	assert.equal(map.get("t"), "ui-2");
+	unpatchMapSlots(map);
+	assert.equal(map.get("t"), "pi", "original 必须始终是 pi 的原值");
+});
+
+test("patchMapSlots：失权（第三方改写）后 unpatch 不动它，清账后可重新接管", () => {
+	const map = new Map<string, string>([["t", "pi"]]);
+	patchMapSlots(map, { t: "ui" });
+	map.set("t", "foreign");
+	assert.equal(unpatchMapSlots(map, ["t"]), false, "失权的条目不算收回");
+	assert.equal(map.get("t"), "foreign", "第三方值不能被覆盖");
+	patchMapSlots(map, { t: "ui-again" });
+	assert.equal(map.get("t"), "ui-again");
+	unpatchMapSlots(map);
+	assert.equal(map.get("t"), "foreign", "重新接管后的 original 是第三方值（像原型补丁一样）");
+});
+
+test("patchMapSlots：两张表各自记账，unpatch 互不影响", () => {
+	const fg = new Map<string, string>([["t", "fg-pi"]]);
+	const bg = new Map<string, string>([["t", "bg-pi"]]);
+	patchMapSlots(fg, { t: "fg-ui" });
+	patchMapSlots(bg, { t: "bg-ui" });
+	unpatchMapSlots(fg);
+	assert.equal(fg.get("t"), "fg-pi");
+	assert.equal(bg.get("t"), "bg-ui", "另一张表的补丁必须还在");
+	unpatchMapSlots(bg);
+	assert.equal(bg.get("t"), "bg-pi");
+});
+
 test("computeSessionStats：缺 timestamp 的第二轮不从上一轮结束时间虚增 activeMs", () => {
 	const entries = [
 		{ type: "message", timestamp: "2026-01-01T00:00:00.000Z", message: { role: "user" } },
@@ -1757,6 +1891,33 @@ test("技能三态：只显示名字，完全加载绿 / 启用正常色 / 未�
 	for (const out of [loaded, enabled, disabled]) {
 		assert.ok(!/[◉◐○]/.test(out), out);
 	}
+});
+
+test("buildSkillStatuses：清单未到 / 三态合并 / 清单外仍加载，三条规则都住在纯函数里", () => {
+	// 1) 清单还没扫到：至少把已确定「完全加载」的技能先显示出来。
+	assert.deepEqual(buildSkillStatuses(undefined, new Set(["docx"])), [
+		{ name: "docx", state: "loaded" },
+	]);
+	assert.deepEqual(buildSkillStatuses([], new Set(["docx"])), [{ name: "docx", state: "loaded" }]);
+
+	// 2) 三态：加载过就是 loaded（优先于 enabled），否则按 enabled 分。
+	// 3) 清单里没有却加载过的技能补在末尾。
+	assert.deepEqual(
+		buildSkillStatuses(
+			[
+				{ name: "docx", enabled: true },
+				{ name: "old", enabled: false },
+				{ name: "xlsx", enabled: true },
+			],
+			new Set(["docx", "ghost"]),
+		),
+		[
+			{ name: "docx", state: "loaded" },
+			{ name: "old", state: "disabled" },
+			{ name: "xlsx", state: "enabled" },
+			{ name: "ghost", state: "loaded" },
+		],
+	);
 });
 
 test("extractLoadedSkillNames：从 <skill> 块（字符串/块数组）里认出已完全加载的技能", () => {

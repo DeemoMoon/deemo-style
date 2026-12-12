@@ -149,6 +149,38 @@ export interface SessionInfoView {
 	context?: ContextBreakdown;
 }
 
+/** `reconcileModel` 的结果：该用的视图 + 仍需保留的本地权威值。 */
+export interface ModelReconcile {
+	view: SessionInfoView;
+	/** undefined = ctx 已追上（或本来就没有待收敛的值）。 */
+	override: ModelLike | undefined;
+}
+
+/**
+ * 用本地权威值收敛刚切模型的视图（纯函数，不再藏在面板组件的私有字段里）。
+ *
+ * `ctx.model` 是实时值，但在 `setModel` 落地的同一 tick 里可能仍是旧值。于是：
+ *
+ *   - ctx 已追上 → 本地值作废（返回 undefined），否则「按 → 一直停在同一个模型」；
+ *   - 未追上 → 用本地值覆盖显示，并把它在 `models` 里的下标一起改正；
+ *   - 列表里找不到它 → 只改模型，下标保留（列表是「可切换集合」，未必含当前值）。
+ *
+ * 三条规则以前分别散在 `refresh()` 的 if/else 里，而测试桩的 `ctx.model` 从不滞后，
+ * 那个分支在测试里根本不可达；提成纯函数后才能直接钉住三种情况。
+ */
+export function reconcileModel(
+	view: SessionInfoView,
+	override: ModelLike | undefined,
+): ModelReconcile {
+	if (override === undefined) return { view, override: undefined };
+	if (modelKey(view.model) === modelKey(override)) return { view, override: undefined };
+	const index = view.models.findIndex((entry) => modelKey(entry) === modelKey(override));
+	const patched = index >= 0
+		? { ...view, model: override, modelIndex: index }
+		: { ...view, model: override };
+	return { view: patched, override };
+}
+
 /**
  * 取一份上下文拆分快照。
  *
@@ -283,18 +315,38 @@ function cellsLine(cells: Cell[], width: number, theme: Theme): string {
 }
 
 /** 可编辑行：焦点行前面加 ▸，标签与值都用强调色。 */
-function fieldRow(
-	cell: Cell,
-	field: EditableField,
-	focus: EditableField | undefined,
-	editing: boolean,
-	draft: string,
-	cursor: number,
-	theme: Theme,
-	width: number,
-	arrows: boolean,
-	selectAll = false,
-): { text: string; arrowsCol?: number; valueCol?: number; minWidth?: number } {
+/** `fieldRow` 的参数（以前是 10 个位置参数，调用点里混排的 `false`/`""`/`0` 极易错位）。 */
+export interface FieldRowOptions {
+	cell: Cell;
+	field: EditableField;
+	focus?: EditableField;
+	editing?: boolean;
+	draft?: string;
+	cursor?: number;
+	theme: Theme;
+	width: number;
+	arrows?: boolean;
+	selectAll?: boolean;
+}
+
+function fieldRow(options: FieldRowOptions): {
+	text: string;
+	arrowsCol?: number;
+	valueCol?: number;
+	minWidth?: number;
+} {
+	const {
+		cell,
+		field,
+		focus,
+		editing = false,
+		draft = "",
+		cursor = 0,
+		theme,
+		width,
+		arrows = false,
+		selectAll = false,
+	} = options;
 	const focused = focus === field;
 	const pad = " ".repeat(Math.max(2, LABEL_WIDTH - visibleWidth(cell.label)));
 	// 颜色全部走主题 token（system 主题下就是终端自己的配色），不再写死灰阶。
@@ -421,46 +473,39 @@ export function buildSessionInfoRows(
 
 	rows.push({ text: `${IND}${theme.fg("dim", "概览")}` });
 	pushField(
-		fieldRow(
-			{ label: "模型", value: modelValue },
-			"model",
-			focused,
-			false,
-			"",
-			0,
+		fieldRow({
+			cell: { label: "模型", value: modelValue },
+			field: "model",
+			focus: focused,
 			theme,
-			inner,
-			options.forceArrows === true || view.models.length > 1,
-		),
+			width: inner,
+			arrows: options.forceArrows === true || view.models.length > 1,
+		}),
 		"model",
 	);
 	pushField(
-		fieldRow(
-			{ label: "思考", value: thoughtValue },
-			"thinking",
-			focused,
-			false,
-			"",
-			0,
+		fieldRow({
+			cell: { label: "思考", value: thoughtValue },
+			field: "thinking",
+			focus: focused,
 			theme,
-			inner,
-			options.forceArrows === true || levelCount > 1,
-		),
+			width: inner,
+			arrows: options.forceArrows === true || levelCount > 1,
+		}),
 		"thinking",
 	);
 	pushField(
-		fieldRow(
-			{ label: "会话", value: nameValue },
-			"name",
-			focused,
-			options.editing === true && focused === "name",
-			options.draft ?? view.sessionName,
-			options.cursor ?? 0,
+		fieldRow({
+			cell: { label: "会话", value: nameValue },
+			field: "name",
+			focus: focused,
+			editing: options.editing === true && focused === "name",
+			draft: options.draft ?? view.sessionName,
+			cursor: options.cursor ?? 0,
 			theme,
-			inner,
-			false,
-			options.selectAll === true,
-		),
+			width: inner,
+			selectAll: options.selectAll === true,
+		}),
 		"name",
 	);
 	// 会话**创建时间**（绝对时刻）：一行放不下（`2026年11月19日 10时00分00秒` 在

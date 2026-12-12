@@ -7,6 +7,7 @@
 # 拷进去再跑 node --test。
 #
 #   bash tests/run.sh
+#   PI_DEPS_DIR=<含 @earendil-works/pi-tui 的 node_modules>   # pnpm 提升布局时需要
 #
 # 只读操作，不会改动 ~/.pi/agent 下的任何文件。
 
@@ -65,9 +66,12 @@ if [ -z "$pkg" ]; then
 	echo "找不到 @earendil-works/pi-coding-agent；请设置 PI_PACKAGE_DIR 指向该包目录。" >&2
 	exit 1
 fi
+# 依赖（pi-tui / jiti）不一定挂在 pi 包自己的 node_modules 下：pnpm 之类的提升布局会
+# 把它们放到更外层。PI_DEPS_DIR 指向那个外层 node_modules；不设就查 pi 包自己的。
+deps_dir="${PI_DEPS_DIR:-$pkg/node_modules}"
 for dep in @earendil-works/pi-tui jiti; do
-	if [ ! -d "$pkg/node_modules/$dep" ]; then
-		echo "在 $pkg 下找不到 $dep" >&2
+	if [ ! -d "$deps_dir/$dep" ]; then
+		echo "在 $deps_dir 下找不到 $dep；请设置 PI_DEPS_DIR 指向含它的 node_modules。" >&2
 		exit 1
 	fi
 done
@@ -77,13 +81,13 @@ trap 'rm -rf "$tmp"' EXIT
 
 mkdir -p "$tmp/node_modules/@earendil-works"
 ln -s "$pkg" "$tmp/node_modules/@earendil-works/pi-coding-agent"
-ln -s "$pkg/node_modules/@earendil-works/pi-tui" "$tmp/node_modules/@earendil-works/pi-tui"
-ln -s "$pkg/node_modules/jiti" "$tmp/node_modules/jiti"
+ln -s "$deps_dir/@earendil-works/pi-tui" "$tmp/node_modules/@earendil-works/pi-tui"
+ln -s "$deps_dir/jiti" "$tmp/node_modules/jiti"
 # tsc 的 typeRoots 只看 node_modules/@types（不会穿过上面那个符号链接进 pi 包），
 # 不把 @types/node 链进来就会报一串 "Cannot find module 'node:fs/promises'" / process。
-if [ -d "$pkg/node_modules/@types/node" ]; then
+if [ -d "$deps_dir/@types/node" ]; then
 	mkdir -p "$tmp/node_modules/@types"
-	ln -s "$pkg/node_modules/@types/node" "$tmp/node_modules/@types/node"
+	ln -s "$deps_dir/@types/node" "$tmp/node_modules/@types/node"
 fi
 cp -r "$root/extensions" "$tmp/extensions"
 cp -r "$root/tests" "$tmp/tests"

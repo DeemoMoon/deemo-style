@@ -41,9 +41,9 @@ import {
 } from "./session-stats.ts";
 import { collectSkillEntries } from "./startup.ts";
 import {
+	buildSkillStatuses,
 	extractLoadedSkillNames,
 	formatSkillStatus,
-	type SkillLoadState,
 	type SkillStatus,
 } from "./skill-status.ts";
 // 注意：缓存命中率是"越高越好"，用 hitRateText（levelOf 是"越高越糟"，别混）
@@ -284,29 +284,9 @@ class StatusLineFooter implements Component {
 		}
 	}
 
-	/** 合并「扫描到的技能清单」与「已完全加载集合」，得到三态展示数据。 */
-	private buildSkillStatuses(): SkillStatus[] {
-		const entries = this.skillEntries;
-		if (!entries || entries.length === 0) {
-			// 清单还没到：至少把已经确定「完全加载」的技能先显示出来。
-			return [...this.loadedSkills].map((name) => ({ name, state: "loaded" as const }));
-		}
-		const statuses: SkillStatus[] = [];
-		const seen = new Set<string>();
-		for (const entry of entries) {
-			seen.add(entry.name);
-			const state: SkillLoadState = this.loadedSkills.has(entry.name)
-				? "loaded"
-				: entry.enabled
-					? "enabled"
-					: "disabled";
-			statuses.push({ name: entry.name, state });
-		}
-		// 会话里加载过、但扫描清单里没有的技能（例如扫描忽略却仍被显式调用）。
-		for (const name of this.loadedSkills) {
-			if (!seen.has(name)) statuses.push({ name, state: "loaded" });
-		}
-		return statuses;
+	/** 合并「扫描到的技能清单」与「已完全加载集合」：规则都在 skill-status.ts 里。 */
+	private skillStatuses(): SkillStatus[] {
+		return buildSkillStatuses(this.skillEntries, this.loadedSkills);
 	}
 
 	/** 技能条：只列技能名（完全加载绿 / 启用正常色 / 未启用灰），无符号；无技能时返回空串。 */
@@ -325,7 +305,7 @@ class StatusLineFooter implements Component {
 		innerWidth: number,
 		separator: string,
 	): string {
-		const statuses = FEATURES.statuslineSkills ? this.buildSkillStatuses() : [];
+		const statuses = FEATURES.statuslineSkills ? this.skillStatuses() : [];
 		const skillSeg = this.skillSegment(statuses);
 		const sepWidth = visibleWidth(separator);
 

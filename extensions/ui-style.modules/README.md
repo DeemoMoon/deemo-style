@@ -8,14 +8,15 @@
 
 | 文件 | 内容 |
 |---|---|
-| `core.ts` | **共享层入口（shim）**：只做 `export *`，把下面三层重新聚合成原来的出口，其它模块的 import 路径不用改 |
-| `theme.ts` | `FEATURES` 开关、对齐系统与配色/图标常量、`⎿` 连接符、标题扫光（纯函数）；`contentWidthOf()`（块正文宽度唯一出处） |
-| `text.ts` | 耗时/用量格式化、ANSI 清洗、折叠预览算法、上下文占用缓存、统一动画节拍；`blockTitle()`（块标题统一）/ `takeTail()`（安全取尾）/ `countTextLines()` / `lruGet()`/`lruSet()`（有界 LRU，替代“满则全清”） |
+| `core.ts` | **共享层入口（shim）**：只做 `export *`，把下面几层重新聚合成原来的出口，其它模块的 import 路径不用改 |
+| `theme.ts` | `FEATURES` 开关、对齐系统与配色/图标常量、`⎿` 连接符、标题扫光（纯函数）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（已搬到 `prototype-patch.ts`） |
+| `text.ts` | 耗时/用量格式化、ANSI 清洗、折叠预览算法（`headLinesOfTexts` / `conclusionHead` 取头、`collapsePreviewLines`）、上下文占用缓存、统一动画节拍；`blockTitle()`（块标题统一）/ `takeTail()`（安全取尾）/ `countTextLines()` / `lruGet()`/`lruSet()`（有界 LRU，替代“满则全清”） |
 | `content-version.ts` | 内容版本号（缓存键用）：`textVersion()` 用 (长度 + 64 位内容哈希) 做键的**有界 LRU**，任意位置等长改写都换号、不依赖字符串对象身份、不存全文；`newContentVersion()` 与子代理 activity 版本共用自增源 |
 | `tail.ts` | `CachedView`（按宽度缓存 + 统一截宽）、`WidthKeyCache`（宽度+签名→行 的通用缓存）、`LiveTailView`（运行中的 tail -f 窗口）、`IndentedPreviewView` |
 | `path-text.ts` | 路径显示（`shortenPathLine` 等）：目录太长时从左侧砍、保住末尾项目名；原本就单独成模块 |
+| `prototype-patch.ts` | **补丁槽位接缝**：`patchPrototypeSlots`/`unpatchPrototypeSlots`/`prototypeOriginal`（原型方法或共享对象上的字段，如 `theme.selectList.selectedText`）与 `patchMapSlots`/`unpatchMapSlots`（Map 条目，如主题 `fgAnsi`/`bgAnsi` 的 token）。幂等、只恢复仍归我们所有的、任何路径都清账；原值对 Map 记在模块级 WeakMap（不污染 token 表）。时序仍由 `lifecycle.ts` 管 |
 | `panels.ts` | 工具面板（bash / codemode / read / write / edit / grep / find / ls / powershell）；收起态统一 3 行尾窗，展开态 ls 用圆角框 |
-| `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 结论折叠 / 过程摘要），可单测 |
+| `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 过程摘要），可单测（结论取头 `conclusionHead` 已移回 `text.ts`） |
 | `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 标题 + `⎿` 固定 5 行窗口（折叠）/ 全文（展开）；另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」） |
 | `subagent-block.ts` | **子代理块渲染**：`AgentBlockView`（块标题 → 黄色「任务」→ 滚动输出 / 结论头 4 行 → 过程摘要 → 底行）与行拼装助手；单个/并行/链式共用 |
 | `subagent-result-overlay.ts` | 子代理结果弹窗（只读结论 + 鼠标/键盘/滚轮） |
@@ -24,17 +25,17 @@
 | `assistant.ts` | 助手消息原型补丁（悬挂缩进 / 去背景 / 思考块折叠预览 / 鼠标坐标换算）；用 pi-tui `Container.childLines.parts` 复用刚渲染的布局量高度（旧字段 `mouseLayout` 仅作兼容回退） |
 | `skill-banner.ts` | 技能调用横幅原型补丁 |
 | `bash-exec.ts` | `!` 内联命令的绿色圆角框（原型补丁） |
-| `user-message.ts` | 用户消息样式 + markdown 变换（加粗/图标/h3~h6 改写） |
-| `editor.ts` | 圆角输入框 + 输入符号 + 工作中呼吸文案；圆角框的 `borderColor` 由自己按档位算（`thinkingBorderRgb()`：off 默认 / low 青 / high 黄 / max 红），pi 写入的 7 档 ramp 被忽略；`!` 模式用 `bashMode` |
+| `user-message.ts` | 用户消息样式 + markdown 变换（加粗/图标/h3~h6 改写）；主题 token 的改写走 `patchMapSlots`（可逆，且 pi 换外观产生的多个 Theme 实例逐个还原） |
+| `editor.ts` | 圆角输入框 + 输入符号 + 工作中呼吸文案；圆角框的 `borderColor` 由自己按档位算（`thinkingBorderRgb()`：off 默认 / low 青 / high 黄 / max 红），pi 写入的 7 档 ramp 被忽略；`!` 模式用 `bashMode`；命令菜单选中箭头的 `selectList.selectedText` 是槽位补丁，`session_shutdown` 时还原 |
 | `infobar.ts` | 输入框上方信息条；速度图标 3 档字形**各配一色**（≤60 青 / 61~150 黄 / ≥151 红，速度表的"热"隐喻）；沙漏不上色 |
 | `statusline.ts` | 输入框下方状态栏；**第一行左右两块等宽对称**（以左侧元信息宽度为标准）：左 = 模型/思考/缓存（贴左），右 = 上下文百分比 + 色条（贴右），中间留空；第二行会话名/git/目录 + 技能加载三态（原第三行并入）。档位文字不上色，命中率只在 ≥90% 高亮，上下文百分比与色条同色 |
-| `skill-status.ts` | **技能加载三态**（纯逻辑 + 着色）：`disabled` 未启用 / `enabled` 启用（仅名+述）/ `loaded` 完全加载；`extractLoadedSkillNames()` 从消息里的 `<skill>` 块认出已加载技能 |
+| `skill-status.ts` | **技能加载三态**（纯逻辑 + 着色）：`disabled` 未启用 / `enabled` 启用（仅名+述）/ `loaded` 完全加载；`buildSkillStatuses()`（扫描清单 + 已加载集合 → 三态，含「清单未到」与「清单外仍加载」两条兑底）/ `formatSkillStatus()` / `extractLoadedSkillNames()`（从 `<skill>` 块认出已加载技能） |
 | `levels.ts` | 思考档位（顺序 / 模型能力过滤），状态栏与信息面板共用；`thinkingBorderRgb()` 给出**输入框边框**的四档颜色（off 默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红），档位文字本身不上色 |
 | `context-bar.ts` | 上下文色条（状态栏）+ 档位阈值 / 命中率文案（`renderContextBar` / `levelOf` / `hitRateText`，子代理底行也共用）；`LEVEL_COLORS` = 青/黄/红，占用率 <70/<90/≥90，**整条一色不渐变**；命中率只在 ≥90% 给青色高亮（`hitRateAccent()`，其余中性） |
 | `context-breakdown.ts` | **上下文构成拆分**（面板用，纯函数；`!!`/`excludeFromContext` 与 pi 一样不计入）：system 消息的 `sections`/`toolsAdded` + 投影消息按来源归类成 系统提示词 / 工具定义 / 项目上下文 / 技能 / 扩展 / 用户 / 助手 / 思考 / 工具调用 / 工具结果 / 图片；字符口径与 pi 的 `estimateTokens()` 一致，再按 `getContextUsage().tokens` 归一化 |
 | `session-stats.ts` | **会话统计口径**（token / 费用 / 缓存命中率 / 轮次 / 用时），状态栏与信息面板共用；`collectUsageByKind()` 把 `type:"usage"` 外部用量（`pi.appendUsage` 的子代理 / cache_warm）按 kind 汇总；`createSessionStatsComputer()` / `createUsageByKindComputer()` 两个增量器（都额外校验末条，末条被就地改写立即生效） |
 | `info-panel.ts` | **会话信息面板**（`alt+i`）：带边框居中的 overlay；改会话名 / 模型（下拉 + fuzzy 过滤）/ 思考强度，支持鼠标点击（行聚焦、点模型/思考的值展开下拉、`‹ ›` 快切、双击改名、点选下拉项、滚轮）；颜色全部走主题 token（`text`/`muted`/`dim`/`accent`/`borderMuted`），跟随终端配色，并显示**上下文构成**（按来源的 token 占比，按大小排序 + 分类色条形图）、会话总时长 / 分支 / 目录 / **会话存档文件（`getSessionFile`/`getSessionDir`）** / 费用 / 总 token / **费用来源（按 usage kind：代理 / 预热…）** 与已加载的技能 / 扩展 / MCP 清单（startup.ts 共享扫描）；模型与思考是内联下拉 |
-| `info-panel-view.ts` | 信息面板的**数据与纯渲染层**（从 info-panel.ts 拆出）：`collectSessionInfoView` / `collectContextBreakdown` / `buildSessionInfoRows` / `framePanel` / `cellsLine` / `fieldRow` 等纯函数、相关类型与常量、模块级增量统计器；组件与交互仍在 `info-panel.ts` |
+| `info-panel-view.ts` | 信息面板的**数据与纯渲染层**（从 info-panel.ts 拆出）：`collectSessionInfoView` / `collectContextBreakdown` / `buildSessionInfoRows` / `framePanel` / `cellsLine` / `fieldRow`（参数已摃成 `FieldRowOptions`）/ `reconcileModel`（刚切模型的本地权威值收敛）/ 相关类型与常量、模块级增量统计器；组件与交互仍在 `info-panel.ts` |
 | `reading.ts` | 阅读辅助：整轮结束后把视口带回回复开头 |
 | `startup.ts` | 启动页（异步扫描上下文/技能/扩展，in-flight 去重 + 按 cwd 缓存）；也是信息面板「加载」区（`collectSessionResources()`，含 mcp.json 扫描；`force` 支持面板 `r` 重扫）与状态栏技能三态（`collectSkillEntries()`）的数据来源 |
 | `lifecycle.ts` | 原型补丁生命周期（加载 / session_start / session_shutdown） |
