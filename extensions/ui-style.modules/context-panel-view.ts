@@ -247,8 +247,9 @@ function columnWidthOf(width: number): number {
 function detailLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
 	const lines: string[] = ["明细（类合计降序，类内按大小降序）"];
 	const columnWidth = columnWidthOf(width);
-	// 所有间隔一律固定 2 空格（名字↔大小、大小↔百分比、子项↔子项），不做任何补位。
-	// 代价：大小/百分比不再成列——这是「名字长度不同 + 间距恒定」的必然结果。
+	// 这是截图那一版去掉「用于对齐的补位空格」后的结果：保留每类三列的排布，
+	// 但每条子项不再按列宽补空格，所以后续内容会紧跟着前一条（整体左移）。
+	// 名字↔大小↔百分比、子项↔子项，全部固定 2 空格；代价是大小/百分比不成列。
 	for (const category of model.categories) {
 		lines.push(`${category.label} ${formatTokens(category.tokens)} · ${pct(category.percent)}`);
 		const cells = category.items.map((item) => {
