@@ -183,7 +183,28 @@ for (const file of listed) {
 	if (!files.includes(file)) docsProblems.push(`README.md: 目录结构里列了不存在的 ${file}`);
 }
 
-// 3) 同一个颜色字面量不许出现在两个以上模块文件里（唯一出处是 theme.ts）
+// 3) modules/README 的「共享层 N 个」= 那一段里列出的、实际存在的模块数
+const modulesReadme = readDoc("extensions/ui-style.modules/README.md");
+const sharedDecl = modulesReadme.match(/共享层是\s*(\d+)\s*个/u);
+if (sharedDecl) {
+	const from = sharedDecl.index;
+	const to = modulesReadme.indexOf("\n\n", from);
+	const paragraph = modulesReadme.slice(from, to === -1 ? undefined : to);
+	const named = [
+		...new Set(
+			[...paragraph.matchAll(/`([a-z0-9-]+\.ts)`/gu)]
+				.map((m) => m[1])
+				.filter((name) => files.includes(name)),
+		),
+	];
+	if (named.length !== Number(sharedDecl[1])) {
+		docsProblems.push(
+			`extensions/ui-style.modules/README.md: 写「共享层 ${sharedDecl[1]} 个」，该段列出的实际模块是 ${named.length} 个`,
+		);
+	}
+}
+
+// 4) 同一个颜色字面量不许出现在两个以上模块文件里（唯一出处是 theme.ts）
 const colorOwners = new Map();
 for (const file of files) {
 	for (const m of sources.get(file).matchAll(/\\x1b\[(?:38|48);2;\d+;\d+;\d+m/gu)) {
@@ -209,5 +230,5 @@ if (problems.length > 0 || unusedImports.length > 0 || cycles.length > 0 || docs
 }
 console.log(
 	`静态检查通过：${files.length} 个模块，没有「用了别的模块的导出却没 import」、未使用的 import 或循环依赖；` +
-		`文档一致性通过（${testCount} 个用例、目录结构清单、颜色字面量唯一出处）`,
+		`文档一致性通过（${testCount} 个用例、目录结构清单、共享层计数、颜色字面量唯一出处）`,
 );

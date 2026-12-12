@@ -24,9 +24,21 @@ const dataPromiseCache = new Map<string, Promise<StartupData>>();
  * 缓存感知的启动页数据：命中就用缓存，否则扫一次并回填（面板的「加载」区也走这里）。
  * `force` 用于面板按 `r` 时真正重扫（否则 dataCache 会一直返回旧技能/扩展清单）。
  */
-export async function getStartupData(cwd: string, force = false): Promise<StartupData> {
+export async function getStartupData(
+	cwd: string,
+	options: {
+		/** 强制重扫（面板按 `r` 时用），不读缓存。 */
+		force?: boolean;
+		/**
+		 * 扫描实现（默认 `collectStartupData`）。显式传入是为了**能测**
+		 * 「扫一次失败不污染缓存、下次会重试」：真实扫描对 fs 错误是全容忍的，
+		 * 否则那段 catch 分支在测试里永远走不到。
+		 */
+		scan?: (cwd: string) => Promise<StartupData>;
+	} = {},
+): Promise<StartupData> {
 	const key = pathKey(cwd);
-	if (!force) {
+	if (options.force !== true) {
 		const cached = dataCache.get(key);
 		if (cached) {
 			// 真 LRU：命中后挪到队尾，避免正在用的 cwd 反被当成“最早插入”淘汰。
@@ -38,7 +50,8 @@ export async function getStartupData(cwd: string, force = false): Promise<Startu
 		if (pending) return pending;
 	}
 
-	const promise = collectStartupData(cwd);
+	const scan = options.scan ?? collectStartupData;
+	const promise = scan(cwd);
 	dataPromiseCache.set(key, promise);
 	promise.then(
 		(data) => {
@@ -95,7 +108,7 @@ export async function collectSessionResources(
 	options: { force?: boolean } = {},
 ): Promise<SessionResources> {
 	const [data, mcp] = await Promise.all([
-		getStartupData(cwd, options.force === true),
+		getStartupData(cwd, { force: options.force === true }),
 		collectMcpServers(cwd),
 	]);
 	const enabledNames = (entries: ReadonlyArray<{ name: string; enabled: boolean }>): string[] =>

@@ -2093,13 +2093,33 @@ test("启动资源缓存：并发只扫一次、命中复用同一份、force �
 	assert.equal(await cache.getStartupData(dir), a, "命中缓存必须返回同一份数据");
 
 	// force：真重扫（新对象），并替换缓存里的那份。
-	const forced = await cache.getStartupData(dir, true);
+	const forced = await cache.getStartupData(dir, { force: true });
 	assert.notEqual(forced, a, "force 必须真的重扫");
 	assert.equal(cache.cachedStartupData(dir), forced, "force 的结果要成为新的缓存值");
 
 	// clear：reload 之后不能再读到旧清单。
 	cache.clearStartupCache();
 	assert.equal(cache.cachedStartupData(dir), undefined, "清缓存后不能再读到旧数据");
+
+	// 失败重试：扫一次挂了不能污染缓存，下一次必须重新扫（并成功）。
+	// 真实扫描对 fs 错误是全容忍的，所以这里注入一个会失败的 scan。
+	const flaky = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/resource-cache.ts", import.meta.url)));
+	const dir2 = mkdtempSync(join(tmpdir(), "ui-style-cache-fail-"));
+	const empty = { context: [], skills: [], extensions: [] };
+	let calls = 0;
+	const scan = async () => {
+		calls += 1;
+		if (calls === 1) throw new Error("扫描挂了");
+		return empty;
+	};
+	await assert.rejects(flaky.getStartupData(dir2, { scan }), /扫描挂了/, "第一次要如实抛错");
+	assert.equal(calls, 1);
+	assert.equal(flaky.cachedStartupData(dir2), undefined, "失败不能写入缓存");
+	const retried = await flaky.getStartupData(dir2, { scan });
+	assert.equal(calls, 2, "第二次必须真的再扫一次，不能复用失败的 Promise");
+	assert.deepEqual(retried, empty);
+	assert.deepEqual(flaky.cachedStartupData(dir2), empty, "成功后要回填缓存");
+	flaky.clearStartupCache();
 });
 
 test("#3 edit 展开态：diff 只在 result 区出现一次（不再重复）", async () => {
