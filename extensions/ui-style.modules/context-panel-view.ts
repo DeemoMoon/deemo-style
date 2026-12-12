@@ -74,9 +74,8 @@ const CATEGORY_COLORS: Record<ContextCategoryKey, readonly [number, number, numb
 	other: CONTEXT_PART_COLORS.other,
 };
 
-// 网格 12 列 × 9 行：宽 23 列，恰好等于下方三列明细的单列宽；行数与右侧汇总
-// （7 类 + 预留 + 剩余）齐平，上下两块天然对齐。
-const GRID_COLS = 12;
+// 网格 16 列 × 9 行：行数与右侧汇总（7 类 + 预留 + 剩余）齐平。
+const GRID_COLS = 16;
 const GRID_ROWS = 9;
 const GRID_CELLS = GRID_COLS * GRID_ROWS;
 const TOP_ITEMS = 8;
@@ -283,12 +282,12 @@ export function renderContextPanelLines(model: ContextPanelModel, width: number,
 	const rowCount = Math.max(grid.length, summary.length);
 	const topWidth = Math.max(
 		...Array.from({ length: rowCount }, (_, i) =>
-			visibleWidth(`${padRight(grid[i] ?? "", gridWidth)}  ${summary[i] ?? ""}`.trimEnd()),
+			visibleWidth(`${padRight(grid[i] ?? "", gridWidth)}   ${summary[i] ?? ""}`.trimEnd()),
 		),
 	);
 	const topPad = Math.max(0, Math.floor((width - topWidth) / 2));
 	for (let i = 0; i < rowCount; i += 1) {
-		const row = `${padRight(grid[i] ?? "", gridWidth)}  ${summary[i] ?? ""}`.trimEnd();
+		const row = `${padRight(grid[i] ?? "", gridWidth)}   ${summary[i] ?? ""}`.trimEnd();
 		lines.push(`${" ".repeat(topPad)}${row}`);
 	}
 	lines.push("");
