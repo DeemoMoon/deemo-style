@@ -1,7 +1,9 @@
 /**
- * 文本层：耗时/用量格式化、ANSI 清洗、折叠预览算法、上下文占用缓存、动画节拍。
+ * 文本层：耗时/用量格式化、折叠预览算法、上下文占用缓存、文本归一与缓
+ * 存工具。
  *
- * 依赖 `theme.ts`（连接符、颜色）与 pi-tui 的宽度/换行工具。
+ * 依赖 `ansi.ts`（清洗）、`theme.ts`（连接符、颜色）、`motion.ts`（扫光）与
+ * pi-tui 的宽度/换行工具。
  */
 
 import { cleanText } from "./ansi.ts";
@@ -25,7 +27,7 @@ import {
 	PREVIEW_CONNECTOR_WIDTH,
 	UI_INDENT,
 } from "./theme.ts";
-import { shimmerText } from "./theme.ts";
+import { shimmerText } from "./motion.ts";
 import type { Rgb, ThemeLike } from "./theme.ts";
 
 
@@ -115,65 +117,6 @@ export class ExtensionStatusText {
 /** 会话结束/切换时丢掉缓存（新会话的 leaf id 虽然不会撞，但没必要留着）。 */
 export function resetContextUsageCache(): void {
 	contextUsageCache = undefined;
-}
-
-// ---- 统一动画节拍（呼吸文案 / 信息条 / 沙漏包络共用） ---------------------
-//
-// 以前每块自己 setInterval（呼吸 60ms、信息条 120ms、spinner 180ms），
-// 每次打点都是一次 requestRender → 整屏重渲染（pi 的 ScrollView 无视口裁剪）。
-// 现在我们的三个消费方共用同一个 interval，pi 的 TUI 又会在 16ms 窗口内合并
-// 重复请求，所以任务期间的帧率从“几个 timer 之和”降到“取最小间隔”（见 ANIMATION_TICK_MS）。
-
-
-/**
- * 节拍间隔（毫秒）：取各消费方需要的最小值。
- *
- * 这个值直接等于"任务期间每秒一次的全 transcript 重渲染次数"（pi 的
- * MIN_RENDER_INTERVAL_MS=16 不会帮你合并，ScrollView 也没有视口裁剪），
- * 所以别轻易调小：100ms = 10fps 已经够扫光/呼吸看着顺，200ms 会明显卡顿。
- */
-export const ANIMATION_TICK_MS = 100;
-
-type TickListener = (now: number) => void;
-
-const tickListeners = new Map<string, TickListener>();
-let tickTimer: ReturnType<typeof setInterval> | undefined;
-
-function startTicker(): void {
-	if (tickTimer) return;
-	tickTimer = setInterval(() => {
-		const now = Date.now();
-		for (const listener of [...tickListeners.values()]) {
-			try {
-				listener(now);
-			} catch {
-				// 动画只是装饰：一个 listener 失败不能拖垮整个 tick，更不能变成
-				// uncaught exception 把 pi 进程带走。
-			}
-		}
-	}, ANIMATION_TICK_MS);
-	// 不阻止进程退出。
-	(tickTimer as { unref?: () => void }).unref?.();
-}
-
-function stopTicker(): void {
-	if (!tickTimer) return;
-	clearInterval(tickTimer);
-	tickTimer = undefined;
-}
-
-/**
- * 订阅动画节拍（幂等：同 id 会替换旧回调，方便 /reload）。
- *
- * 返回退订函数；最后一个订阅者退订时定时器自动停掉，空闲时不会有任何 timer。
- */
-export function subscribeAnimationTick(id: string, listener: TickListener): () => void {
-	tickListeners.set(id, listener);
-	startTicker();
-	return () => {
-		if (tickListeners.get(id) === listener) tickListeners.delete(id);
-		if (tickListeners.size === 0) stopTicker();
-	};
 }
 
 /** pi 的单条消息 usage（input 不含缓存部分，缓存单独计）。 */

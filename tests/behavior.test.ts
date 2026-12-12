@@ -22,7 +22,7 @@ const extension = await jiti.import(fileURLToPath(new URL("../extensions/ui-styl
 	default: true,
 });
 
-const { SHIMMER_PERIOD_MS } = await jiti.import("../extensions/ui-style.modules/theme.ts");
+const { SHIMMER_PERIOD_MS } = await jiti.import("../extensions/ui-style.modules/motion.ts");
 
 const handlers = new Map();
 const toolRenderers = [];

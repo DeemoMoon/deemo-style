@@ -1,8 +1,8 @@
 /**
- * 主题层：功能开关、配色 / 图标 / 对齐常量、标题扫光。
+ * 主题层：功能开关、配色 / 图标 / 对齐常量、颜色基元。
  *
  * 共享层的第一块（无本地依赖，其它模块都只从它取"视觉原料"）。补丁机制不在
- * 这里，在 `prototype-patch.ts`；也没有聚合层，消费者直接 import 本文件。
+ * 这里，在 `prototype-patch.ts`；扫光与节拍在 `motion.ts`；也没有聚合层，消费者直接 import 本文件。
  */
 
 import { visibleWidth } from "@earendil-works/pi-tui";
@@ -61,30 +61,9 @@ export const sgr = (rgb: Rgb): string => `\x1b[38;2;${rgb[0]};${rgb[1]};${rgb[2]
 /** 用 24-bit 前景色渲染一段文字。 */
 export const fg24 = (rgb: Rgb, text: string): string => `${sgr(rgb)}${text}\x1b[39m`;
 
-// ---- 标题扫光（运行中的块） ------------------------------------------------
+// ---- 颜色基元：混合 / 逐字符着色 -------------------------------------------
 //
-// 不新开定时器：相位是「时间戳 + 字符位置」的纯函数，在每次 render 时现算，
-// 靠 pi 本来就有的帧（working spinner 80ms / 信息条 tick 200ms / `!` 的 loader
-// 与输出推送）带动。这和耗时数字的跳动方式完全一致（见文件头的 BlockClock 说明）。
-
-/**
- * 扫光往返周期（毫秒）：左 → 右 → 左。
- *
- * 调慢过一次（1400 → 2800）：1.4s 一个来回在 10fps 的帧下像"闪"，慢下来才读得出
- * "光带在移动"。这是全局旋钮，标题 / 工具面板 / `!` 命令 / 思考块共用。
- */
-export const SHIMMER_PERIOD_MS = 2800;
-/** 高亮带宽度（字符数）：越大越柔和。 */
-const SHIMMER_BAND = 2.5;
-/** 高亮处向白色混合的最大比例（只提亮，不换色相）。 */
-const SHIMMER_MIX = 0.78;
-/** 高亮色：纯白。 */
-const SHIMMER_HIGHLIGHT: Rgb = [255, 255, 255];
-/**
- * 缓存键用的相位粒度（毫秒）。比 pi 的 80ms 帧细，动画不会因缓存漏帧，
- * 同时避免每帧都重算同一个键。
- */
-const SHIMMER_FRAME_MS = 40;
+// 扫光（motion.ts）与输入框呼吸文案（editor.ts）共用这两个原语，所以留在主题层。
 
 /** 两个颜色按 t（0~1）线性混合。 */
 export function mixRgb(from: Rgb, to: Rgb, t: number): Rgb {
@@ -94,40 +73,6 @@ export function mixRgb(from: Rgb, to: Rgb, t: number): Rgb {
 		Math.round(from[1] + (to[1] - from[1]) * clamped),
 		Math.round(from[2] + (to[2] - from[2]) * clamped),
 	];
-}
-
-/** 相位（0~1）：三角波，0 = 高亮带在最左，1 = 在最右。 */
-export function shimmerPosition(startedAt: number, now = Date.now()): number {
-	const phase = ((now - startedAt) % SHIMMER_PERIOD_MS) / SHIMMER_PERIOD_MS;
-	// JS 的 % 对负数返回负数，先归一化回 [0,1)
-	const wrapped = phase < 0 ? phase + 1 : phase;
-	return wrapped < 0.5 ? wrapped * 2 : (1 - wrapped) * 2;
-}
-
-/** 扫光缓存键（帧序号）：相位变了标题就得重画，否则动画会停在缓存里。 */
-export function shimmerFrame(startedAt: number | undefined, now = Date.now()): number {
-	if (startedAt === undefined) return 0;
-	return Math.floor((now - startedAt) / SHIMMER_FRAME_MS);
-}
-
-/**
- * 扫光用的 SGR 缓存：`base 色 + 量化后的混合比例 → 转义串`。
- *
- * 每帧每个字符都要一条 SGR；比例是连续值，但肉眼分辨不到 1/64 的差别，所以量化到
- * 64 档做缓存。缓存上限很小（base 只有几种颜色 × 64 档），可以放心常驻进程。
- */
-const SHIMMER_SGR_STEPS = 64;
-const shimmerSgrCache = new Map<string, string>();
-
-function shimmerSgr(base: Rgb, t: number): string {
-	const step = Math.round(Math.max(0, Math.min(1, t)) * SHIMMER_SGR_STEPS);
-	const key = `${base[0]},${base[1]},${base[2]}|${step}`;
-	const cached = shimmerSgrCache.get(key);
-	if (cached !== undefined) return cached;
-	const mixed = mixRgb(base, SHIMMER_HIGHLIGHT, step / SHIMMER_SGR_STEPS);
-	const value = sgr(mixed);
-	if (shimmerSgrCache.size < 512) shimmerSgrCache.set(key, value);
-	return value;
 }
 
 /**
@@ -147,34 +92,6 @@ export function perCharGradient(
 	}
 	return out;
 }
-
-/**
- * 文本扫光：每个字符按到高亮带中心的距离从 base 混向白色，带中心左右往返。
- *
- * SGR 是零宽转义，因此 visibleWidth 与原文本一致，后面的 truncateToWidth 不受影响；
- * `startedAt` 缺失（历史块 / 已结束）时退化成单色，不闪烁。
- */
-export function shimmerText(
-	text: string,
-	base: Rgb,
-	startedAt: number | undefined,
-	now = Date.now(),
-): string {
-	if (!FEATURES.shimmerTitle || startedAt === undefined || text.length === 0) {
-		return `${sgr(base)}${text}${RESET_FG}`;
-	}
-
-	const chars = Array.from(text);
-	const center = shimmerPosition(startedAt, now) * Math.max(0, chars.length - 1);
-	const out = perCharGradient(chars, (index) => {
-		const distance = Math.abs(index - center);
-		// 平滑衰减的高亮带：带中心最亮，带外回到原色。
-		const weight = distance >= SHIMMER_BAND ? 0 : (1 - distance / SHIMMER_BAND) ** 2;
-		return shimmerSgr(base, weight * SHIMMER_MIX);
-	});
-	return `${out}${RESET_FG}`;
-}
-
 
 // ---- 对齐系统（全文件唯一出处） -------------------------------------------
 //

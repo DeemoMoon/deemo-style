@@ -31,11 +31,13 @@ import {
 	MUTED,
 	RESET_FG,
 	sgr,
-	shimmerText,
 	UI_INDENT,
 	UI_INDENT_WIDTH,
 	WARN_YELLOW,
 } from "./theme.ts";
+import {
+	shimmerText,
+} from "./motion.ts";
 import {
 	execClockText,
 	liveClockText,

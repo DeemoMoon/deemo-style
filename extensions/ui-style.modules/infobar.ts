@@ -27,13 +27,15 @@ import {
 import type { Rgb } from "./theme.ts";
 import {
 	contextUsageCached,
-	ANIMATION_TICK_MS,
 	formatDuration,
 	formatPanelDuration,
 	formatTokens,
 	promptTokens,
-	subscribeAnimationTick,
 } from "./text.ts";
+import {
+	ANIMATION_TICK_MS,
+	subscribeAnimationTick,
+} from "./motion.ts";
 import type {
 	InfoMessageLike,
 	ThinkingContentLike,
@@ -45,7 +47,7 @@ const WIDGET_KEY = "input-info-bar";
 
 /**
  * 信息条的刷新节拍：不自己开定时器，跟工作文案呼吸、沙漏轮转共用
- * 统一节拍（ANIMATION_TICK_MS，见 text.ts）。
+ * 统一节拍（ANIMATION_TICK_MS，见 motion.ts）。
  *
  * 以前这里是 120ms 的独立 interval，加上呼吸 60ms、spinner 180ms，
  * 任务期间会有好几条 timer 各自 requestRender（虽然 pi 会在 16ms 窗口内合并，

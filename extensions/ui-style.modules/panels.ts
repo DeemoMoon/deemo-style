@@ -33,12 +33,14 @@ import {
 	ICON_WRITE,
 	PREVIEW_CONNECTOR_FIRST,
 	RESET_FG,
-	shimmerFrame,
 	sgr,
 	UI_INDENT,
 	UI_INDENT_WIDTH,
 	contentWidthOf,
 } from "./theme.ts";
+import {
+	shimmerFrame,
+} from "./motion.ts";
 import type {
 	Rgb,
 	ThemeLike,

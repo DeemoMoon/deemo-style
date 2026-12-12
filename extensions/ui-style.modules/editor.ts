@@ -31,10 +31,8 @@ import {
 	SKY_BLUE,
 } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
-import {
-	cosWave,
-	subscribeAnimationTick,
-} from "./text.ts";
+import { cosWave } from "./text.ts";
+import { subscribeAnimationTick } from "./motion.ts";
 import {
 	compactionLabel,
 	getActiveCompactionReason,
@@ -83,7 +81,7 @@ const WORKING_TEXT = "工作中";
  * 所以整行是一条会横移的渐变带；同一个周期里每个字符都会亮黄→暗紫→亮黄
  * 走一遍，这就是“呼吸”的观感。纯前景色，无背景色，宽度不变。
  *
- * 采样节拍不在这个文件：跟信息条/沙漏共用 `text.ts` 的 `ANIMATION_TICK_MS`。
+ * 采样节拍不在这个文件：跟信息条/沙漏共用 `motion.ts` 的 `ANIMATION_TICK_MS`。
  */
 const BREATH_PERIOD_MS = 3400;
 /** 亮黄（呼吸的一极）。 */
@@ -389,7 +387,7 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 	// 工厂期就打上，session_start 重打、session_shutdown 恢复：和 extension.ts 的原型补丁
 	// 共用同一套生命周期（/tree 的摘要指示器随时可能出现）。
 	withPrototypePatch(pi, patchSummaryStatusIndicators, unpatchSummaryStatusIndicators);
-	/** 统一动画节拍的退订函数（见 text.ts 的 subscribeAnimationTick）。 */
+	/** 统一动画节拍的退订函数（见 motion.ts 的 subscribeAnimationTick）。 */
 	let unsubscribeBreath: (() => void) | undefined;
 	let breathingStartedAt = 0;
 
@@ -401,7 +399,7 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 	const startBreathing = (ctx: ExtensionContext): void => {
 		stopBreathing();
 		breathingStartedAt = Date.now();
-		// 不自己开定时器：跟信息条、沙漏共用 text.ts 的统一节拍（ANIMATION_TICK_MS），
+		// 不自己开定时器：跟信息条、沙漏共用 motion.ts 的统一节拍（ANIMATION_TICK_MS），
 		// 这样任务期间的整屏重渲染次数不再叠加。
 		const paint = (now: number): void => {
 			ctx.ui.setWorkingMessage(workingMessage(now - breathingStartedAt));

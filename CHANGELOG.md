@@ -2,6 +2,15 @@
 
 ## [未发布]
 
+### 架构深化 07：扫光与节拍拆成 motion.ts
+
+- 主题模块里的「标题扫光」（相位/帧号/逐字符 SGR + 自己的量化缓存）与文本模块里的「统一动画节拍」（80→100ms 单例定时器 + 订阅表）合到新的 `motion.ts`——两者都只回答「这一帧该是什么样」，与静态色板、文本格式化的关系是零。
+- `theme.ts` 只剩：`FEATURES`、对齐与配色常量、图标、`⎿` 连接符、颜色基元（`sgr` / `fg24` / `mixRgb` / `perCharGradient`）、`contentWidthOf` 与平台探测。文件头那句「配色 / 图标 / 对齐常量、标题扫光」也一并改掉。
+- `text.ts` 去掉节拍一节（连带那句 100ms 的旋钮说明），头注释同步；它现在只管格式化、折叠预览、上下文缓存与文本归一。
+- 依赖方向：`motion → theme`（取 `Rgb` / `sgr` / `mixRgb` / `perCharGradient` / `FEATURES`），无环；`text → motion` 仅为 `blockTitle` 的扫光标题。
+- 行为零变化：模块数 33 → 34，204 用例全绿，static-check 与 `tsc`（默认 / `--strict`）通过。
+- 工单：`.scratch/architecture-deepening/issues/07`（已勾完，解锁 08）。
+
 ### 架构深化 06：压缩原因离开文本模块
 
 - `CompactionReason`（`manual` / `threshold` / `overflow`）这个会话级可变状态与它的文案整块搬到新的 `compaction-state.ts`：压缩摘要块在事件里写、输入框 Loader 指示器读，两边直连同一处。

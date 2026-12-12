@@ -24,11 +24,13 @@ import {
 	PREVIEW_CONNECTOR_WIDTH,
 	RESET_FG,
 	SKY_BLUE,
-	shimmerFrame,
 	THINKING_YELLOW_RGB,
 	UI_INDENT,
 	UI_INDENT_WIDTH,
 } from "./theme.ts";
+import {
+	shimmerFrame,
+} from "./motion.ts";
 import {
 	clockText,
 	takeTail,

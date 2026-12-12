@@ -15,15 +15,17 @@ initTheme("dark");
 import {
 	chromeLine,
 	mixRgb,
-	shimmerFrame,
-	shimmerPosition,
-	SHIMMER_PERIOD_MS,
-	shimmerText,
 	contentWidthOf,
 	BOLD_OFF,
 	BOLD_ON,
 	CHROME_PAD,
 } from "../extensions/ui-style.modules/theme.ts";
+import {
+	shimmerFrame,
+	shimmerPosition,
+	SHIMMER_PERIOD_MS,
+	shimmerText,
+} from "../extensions/ui-style.modules/motion.ts";
 import {
 	countTextLines,
 	clockElapsedMs,
