@@ -14,7 +14,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 
 | 文件 | 内容 |
 |---|---|
-| `ansi.ts` | **ANSI / 控制字符层**：`stripAnsi`（只剥 ESC 序列）/ `cleanText`（剥完再归一换行、展开制表符、删 C0 控制字符）/ `hasVisibleText`（剥后是否还有非空白）/ `stripBom`，以及 `OSC_CSI_SOURCE` 一族正则源码（全仓只此一份）。纯字符串、零依赖 |
+| `ansi.ts` | **ANSI / 控制字符层**：`stripAnsi`（只剥 ESC 序列）/ `cleanText`（剥完再归一换行、展开制表符、删 C0 控制字符）/ `hasVisibleText`（剥后是否还有非空白）/ `stripBom`。正则源码片段（`OSC_CSI_SOURCE` 一族）是**模块私有**的——全仓只此一份，想复用它就得走这一族的函数。纯字符串、零依赖 |
 | `theme.ts` | `FEATURES` 开关、对齐系统、配色/图标常量、`⎿` 连接符、颜色基元（`sgr` / `fg24` / `mixRgb` / `perCharGradient`）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（`prototype-patch.ts`）与扫光/节拍（`motion.ts`） |
 | `text.ts` | 耗时/用量格式化、折叠预览算法（`headLinesOfTexts` / `conclusionHead` 取头、`collapsePreviewLines`）、上下文占用缓存、文本归一；`blockTitle()`（块标题统一）/ `takeTail()`（安全取尾）/ `countTextLines()` / `lruGet()`/`lruSet()`（有界 LRU，替代“满则全清”） |
 | `content-version.ts` | 内容版本号（缓存键用）：`textVersion()` 用 (长度 + 64 位内容哈希) 做键的**有界 LRU**，任意位置等长改写都换号、不依赖字符串对象身份、不存全文；`newContentVersion()` 与子代理 activity 版本共用自增源 |

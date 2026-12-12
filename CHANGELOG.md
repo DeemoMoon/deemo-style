@@ -2,6 +2,14 @@
 
 ## [未发布]
 
+### 架构深化 01：收窄共享层导出面（C2 遗留）
+
+- 16 个「没有任何 import 方」的导出逐个定性：15 个降级为模块私有（`OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `CONTROL_CHARS` / `ASCII_ONLY` / `outputCache` / `getTextComponent` / `BlockTitleSpec` / `PreviewSource` / `ConnectorLineOptions` / `MESSAGE_ICON_WIDTH` / `BLOCK_INDENT_WIDTH` / `SKY_BLUE_RGB` / `PREVIEW_CONNECTOR_LEAD` / `LiveTailSource` / `LiveTailOptions`），1 个真死（`THINKING_YELLOW`）删掉。
+- 共享层导出数 159 → 143，**零 import 方 = 0**；对齐系统的两个「原点」与正则片段从此都是模块私有，想复用就走函数。
+- 唯一保留的测试口子 `stripHomePrefix` 就地注明理由（参数已显式化，降级只能靠替身 `process.platform`）。
+- **新发现**：另有 51 个导出只被测试引用（公开面只有测试在消费）。数量远超本单预期，另起工单 10 审计，不在本单夹带。
+- 206 用例全绿，static-check 与 `tsc`（默认 / `--strict`）通过。
+
 ### 架构深化 09：统一节拍口径（C4b）
 
 Grilling 定的模型：**两层，不是一层**。

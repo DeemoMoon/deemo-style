@@ -15,10 +15,10 @@
  * ANSI 转义序列的**正则源码片段**（不含标志位，可拼进更大的表达式）。
  * 全仓只此一份定义：`stripAnsi` 的全局匹配、行首前缀识别都从这里拼。
  */
-export const OSC_CSI_SOURCE =
+const OSC_CSI_SOURCE =
 	"\\x1b\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\)|\\x1b\\[[0-9;?]*[ -/]*[@-~]";
 /** 再加上单字符转义（ESC + 单字节），只用于 `stripAnsi`。 */
-export const ANSI_SEQUENCE = new RegExp(`${OSC_CSI_SOURCE}|\\x1b[@-_]`, "g");
+const ANSI_SEQUENCE = new RegExp(`${OSC_CSI_SOURCE}|\\x1b[@-_]`, "g");
 /** 行首连续的一串 OSC/CSI 序列（保留控制序列，只处理其后的空格）。 */
 export const LEADING_ANSI_SOURCE = `(?:(?:${OSC_CSI_SOURCE})*)`;
 /** 行首的 OSC/CSI 控制序列（模块级常量：map 回调里每行都会用到）。 */
@@ -26,7 +26,7 @@ export const LEADING_CONTROL = new RegExp(`^${LEADING_ANSI_SOURCE}`);
 /** 行首连续空格的匹配。 */
 export const LEADING_SPACES = /^ +/;
 /** 除换行/制表符外的 C0 控制字符。 */
-export const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 
 export function stripAnsi(text: string): string {
 	return text.replace(ANSI_SEQUENCE, "");

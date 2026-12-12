@@ -106,9 +106,9 @@ export function perCharGradient(
 // UI_INDENT / CHROME_PAD / USER_PAD_SHIFT / PROMPT_WIDTH 都是派生值，不要单独改。
 
 /** 消息族：图标 + 其后 1 个空格的宽度（用户 \uE370 与助手 \uE22C 共用）。 */
-export const MESSAGE_ICON_WIDTH = 2;
+const MESSAGE_ICON_WIDTH = 2;
 /** 块族：统一左缩进列数（= 消息族图标右侧一列）。 */
-export const BLOCK_INDENT_WIDTH = 1;
+const BLOCK_INDENT_WIDTH = 1;
 
 /** pi 的 Markdown / Text 默认左内边距（outputPad）：用户消息靠减掉它左移。 */
 export const PI_OUTPUT_PAD = 1;
@@ -156,11 +156,10 @@ export const MUTED = "\x1b[38;2;128;128;128m";
 export const DIM_GRAY_RGB: Rgb = [110, 110, 110];
 export const DIM_GRAY = sgr(DIM_GRAY_RGB);
 /** 天青（速度图标低档色 / 编辑器命令符号）；Rgb 原值单独导出，动画需要它。 */
-export const SKY_BLUE_RGB: Rgb = [125, 211, 252];
+const SKY_BLUE_RGB: Rgb = [125, 211, 252];
 export const SKY_BLUE = sgr(SKY_BLUE_RGB);
 /** 思考块的淡黄色（扫光要 Rgb 原值，SGR 交给 sgr() 生成，别写成两份常量）。 */
 export const THINKING_YELLOW_RGB: Rgb = [240, 216, 130];
-export const THINKING_YELLOW = sgr(THINKING_YELLOW_RGB);
 /** pi logo 的珊瑚色（输入符号 ❯）。 */
 export const CORAL = "\x1b[38;2;228;138;122m";
 
@@ -191,7 +190,7 @@ export const SKILL_PREVIEW_LINES = 4;
  * 块缩进之后空 2 列接 ⎿，⎿ 之后再空 2 列接正文，因此正文可用宽度 =
  * 区域宽度 - PREVIEW_CONNECTOR_WIDTH。
  */
-export const PREVIEW_CONNECTOR_LEAD = "  ";
+const PREVIEW_CONNECTOR_LEAD = "  ";
 export const PREVIEW_CONNECTOR_GAP = "  ";
 /** 连接符占用的总列数（前导空格 + ⎿ + 后置空格）。 */
 export const PREVIEW_CONNECTOR_WIDTH = PREVIEW_CONNECTOR_LEAD.length + 1 + PREVIEW_CONNECTOR_GAP.length;

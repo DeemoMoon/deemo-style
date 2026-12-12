@@ -32,6 +32,9 @@ const CASE_INSENSITIVE_HOME = CASE_INSENSITIVE_FS;
  *      不同就是不同目录。
  *
  * `caseInsensitive` 显式传入（而不是直接用常量）是为了两个分支都能单测。
+ *
+ * **保留导出**：这是唯一一处「只为单测开的口子」——降成私有就只能替身
+ * `process.platform` 才能覆盖另一条分支（代价更大）。参数已显式化，不算泄漏内部实现。
  */
 export function stripHomePrefix(
 	path: string,

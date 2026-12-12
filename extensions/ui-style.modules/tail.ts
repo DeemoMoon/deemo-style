@@ -207,7 +207,7 @@ export function tailWindow(
 
 /** 实时尾窗的数据源（各块自己实现）。 */
 
-export interface LiveTailSource {
+interface LiveTailSource {
 	/** 当前完整文本（会随流式增长）。 */
 	text(): string;
 	/** 块是否已结束（结束时立刻全显示）。 */
@@ -215,7 +215,7 @@ export interface LiveTailSource {
 }
 
 /** 实时尾窗的渲染选项。 */
-export interface LiveTailOptions {
+interface LiveTailOptions {
 	/** 窗口最多显示多少行。 */
 	maxLines: number;
 	/** 运行中在最后一行追一个静态光标（不闪）。 */

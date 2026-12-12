@@ -283,7 +283,7 @@ export function liveTitle(
  * 视觉一致性靠人工同步。这里统一成一份：running 时整行扫光（需 startedAt），否则 accent 平色。
  * 状态标记等特殊尾部由调用方拼在返回值后面（见 subagent-data 的 titleWithMark）。
  */
-export interface BlockTitleSpec {
+interface BlockTitleSpec {
 	/** 前缀图标；"" 或 undefined 表示不带。 */
 	icon?: string;
 	label: string;
@@ -369,7 +369,7 @@ export function moreLinesNoun(remaining: number): string {
  * 长文本（思考链、技能说明）只需要前几行就能填满预览，全量 split/join 会把
  * 每帧成本拉成 O(文本长度)；这类调用方用 headLinesOfTexts() 先裁出头部。
  */
-export interface PreviewSource {
+interface PreviewSource {
 	head: string[];
 	/** 源行总数（含尾部空行；数组形式由 collapsePreviewLines 自己裁掉）。 */
 	total: number;
@@ -526,7 +526,7 @@ export function shortenTail(text: string, maxWidth: number): string {
 }
 
 /** 纯可打印 ASCII（每个码位 1 列）。 */
-export const ASCII_ONLY = /^[\x20-\x7e]*$/;
+const ASCII_ONLY = /^[\x20-\x7e]*$/;
 
 /**
  * 安全取尾部（统一的底层原语，C2）：从 text 末尾截取，切点绝不落在代理对中间。
@@ -606,7 +606,7 @@ function tailStartByBytes(text: string, maxBytes: number): number {
 
 /** resultOutput 的按对象缓存：key 用 content 数组。除了引用，还校验**文本总长度**
  * ——partial 流式时 pi 可能在同一个数组上原地追加文本，只按引用命中会永久停在第 1 帧。 */
-export const outputCache = new WeakMap<object, { len: number; text: string }>();
+const outputCache = new WeakMap<object, { len: number; text: string }>();
 
 /** content 里所有 text 部分的字符数之和（O(part)，不复制正文）。 */
 function contentTextLength(content: Array<{ type: string; text?: string }>): number {
@@ -641,7 +641,7 @@ export function countTextLines(text: string): number {
 	return lines;
 }
 
-export function getTextComponent(context: { lastComponent: unknown }): Text {
+function getTextComponent(context: { lastComponent: unknown }): Text {
 	return context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
 }
 
@@ -695,7 +695,7 @@ export function truncateBold(text: string, width: number): string {
 }
 
 /** `⎿` 连接符行拼装的选项。 */
-export interface ConnectorLineOptions {
+interface ConnectorLineOptions {
 	/** 终端可用宽度（外层组件的 width）。 */
 	width: number;
 	/** 块缩进，默认 UI_INDENT。 */
