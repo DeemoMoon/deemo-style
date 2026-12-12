@@ -237,7 +237,6 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 	groupLine("启用", model.enabled, (text) => text);
 	groupLine("未启用", model.disabled, (text) => `${MUTED}${text}${RESET_FG}`);
 
-	lines.push("");
 	const extItems = model.extensions.map((row) =>
 		row.toolCount && row.toolCount > 0
 			? `${row.name} · ${row.toolCount} 工具 · ${formatTokens(row.sizeTokens ?? 0)} tok`
@@ -256,5 +255,10 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 	const mcpPad = " ".repeat(Math.max(0, 7 - `MCP ${model.mcp.length}`.length));
 	lines.push(...wrapItems(mcpItems, `MCP ${model.mcp.length}${mcpPad}`, " ".repeat(11), width));
 
-	return lines;
+	// 每一项之间空一行，且第一行前、最后一行后各空一行（用户要求）。
+	const spaced: string[] = [""];
+	for (const line of lines) {
+		spaced.push(line, "");
+	}
+	return spaced;
 }
