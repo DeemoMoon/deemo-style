@@ -247,30 +247,40 @@ function columnWidthOf(width: number): number {
 function detailLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
 	const lines: string[] = ["明细（类合计降序，类内按大小降序）"];
 	const columnWidth = columnWidthOf(width);
-	for (const category of model.categories) {
-		lines.push(`${category.label} ${formatTokens(category.tokens)} · ${pct(category.percent)}`);
-		const fields = category.items.map((item) => ({
+	// 先在**全部分类**上取统一列宽：名字 / 大小 / 百分比三列在所有类别里同宽，
+	// 间隔一律 2 空格；名字列封顶在「一行三项」的预算内，超长截断。
+	const grouped = model.categories.map((category) => ({
+		category,
+		fields: category.items.map((item) => ({
 			name: item.label,
 			size: formatTokens(item.tokens),
 			pct: pct(item.percent),
-		}));
-		// 名字 / 大小 / 百分比各自成列：名字左对齐，大小与百分比右对齐；三列宽度
-		// 取本类最宽项，整体封顶在均分宽度内，保证一行仍放得下三项。
-		const sizeWidth = fields.reduce((max, field) => Math.max(max, visibleWidth(field.size)), 0);
-		const pctWidth = fields.reduce((max, field) => Math.max(max, visibleWidth(field.pct)), 0);
-		const nameBudget = Math.max(8, columnWidth - sizeWidth - pctWidth - 4);
-		const nameWidth = fields.reduce((max, field) => Math.max(max, visibleWidth(field.name)), 0);
-		const shownName = Math.min(nameWidth, nameBudget);
-		const itemWidth = shownName + 2 + sizeWidth + 2 + pctWidth;
-		const itemText = (field: { name: string; size: string; pct: string }): string => {
-			const name = visibleWidth(field.name) > shownName
-				? truncateToWidth(field.name, shownName, "…")
-				: field.name;
-			return `${padRight(name, shownName)}  ${field.size.padStart(sizeWidth)}  ${field.pct.padStart(pctWidth)}`;
-		};
-		const perRow = Math.max(1, Math.min(3, Math.floor((width - 2 + 2) / (itemWidth + 2))));
-		for (let i = 0; i < fields.length; i += perRow) {
-			const row = fields.slice(i, i + perRow).map((field) => padRight(itemText(field), itemWidth));
+		})),
+	}));
+	const sizeWidth = Math.max(
+		0,
+		...grouped.flatMap(({ fields }) => fields.map((field) => visibleWidth(field.size))),
+	);
+	const pctWidth = Math.max(
+		0,
+		...grouped.flatMap(({ fields }) => fields.map((field) => visibleWidth(field.pct))),
+	);
+	const nameBudget = Math.max(8, columnWidth - sizeWidth - pctWidth - 4);
+	const nameWidth = Math.min(
+		nameBudget,
+		Math.max(0, ...grouped.flatMap(({ fields }) => fields.map((field) => visibleWidth(field.name)))),
+	);
+	const itemWidth = nameWidth + 2 + sizeWidth + 2 + pctWidth;
+	const itemText = (field: { name: string; size: string; pct: string }): string => {
+		const name = visibleWidth(field.name) > nameWidth
+			? truncateToWidth(field.name, nameWidth, "…")
+			: field.name;
+		return `${padRight(name, nameWidth)}  ${field.size.padStart(sizeWidth)}  ${field.pct.padStart(pctWidth)}`;
+	};
+	for (const { category, fields } of grouped) {
+		lines.push(`${category.label} ${formatTokens(category.tokens)} · ${pct(category.percent)}`);
+		for (let i = 0; i < fields.length; i += 3) {
+			const row = fields.slice(i, i + 3).map((field) => padRight(itemText(field), itemWidth));
 			lines.push(`  ${row.join("  ")}`.trimEnd());
 		}
 	}
