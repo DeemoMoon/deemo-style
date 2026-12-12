@@ -146,13 +146,68 @@ function dfsCycle(file) {
 }
 for (const f of files) if ((color.get(f) ?? 0) === 0) dfsCycle(f);
 
-if (problems.length > 0 || unusedImports.length > 0 || cycles.length > 0) {
+// ---- 文档一致性（retro 2026-12-12）-----------------------------------------
+// 本轮出现 4 次「文档里的数字/清单与代码脱节」，全部靠人工评审抓到。把机械可判的
+// 三类钉住：用例数、目录结构清单、颜色字面量唯一出处。
+const docsProblems = [];
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const readDoc = (rel) => {
+	try {
+		return readFileSync(join(repoRoot, rel), "utf8");
+	} catch {
+		return "";
+	}
+};
+
+// 1) README 写的用例数 = tests/*.test.ts 里 test( 的条数
+const testDir = fileURLToPath(new URL("./", import.meta.url));
+let testCount = 0;
+for (const name of readdirSync(testDir).filter((n) => n.endsWith(".test.ts"))) {
+	testCount += [...readFileSync(join(testDir, name), "utf8").matchAll(/^test\(/gmu)].length;
+}
+const rootReadme = readDoc("README.md");
+for (const m of rootReadme.matchAll(/(\d+)\s*个用例/gu)) {
+	if (Number(m[1]) !== testCount) {
+		docsProblems.push(`README.md: 写「${m[1]} 个用例」，实际 ${testCount}`);
+	}
+}
+
+// 2) 根 README 的目录结构清单 = 实际模块文件（漏列/多列都报）
+const listed = new Set();
+const structure = rootReadme.match(/```\nextensions\/ui-style\.ts[\s\S]*?```/u)?.[0] ?? "";
+for (const m of structure.matchAll(/^ {2}([a-z0-9-]+\.ts)\s/gmu)) listed.add(m[1]);
+for (const file of files) {
+	if (!listed.has(file)) docsProblems.push(`README.md: 目录结构里漏了 ${file}`);
+}
+for (const file of listed) {
+	if (!files.includes(file)) docsProblems.push(`README.md: 目录结构里列了不存在的 ${file}`);
+}
+
+// 3) 同一个颜色字面量不许出现在两个以上模块文件里（唯一出处是 theme.ts）
+const colorOwners = new Map();
+for (const file of files) {
+	for (const m of sources.get(file).matchAll(/\\x1b\[(?:38|48);2;\d+;\d+;\d+m/gu)) {
+		if (!colorOwners.has(m[0])) colorOwners.set(m[0], new Set());
+		colorOwners.get(m[0]).add(file);
+	}
+}
+for (const [literal, owners] of colorOwners) {
+	if (owners.size > 1) {
+		docsProblems.push(
+			`颜色字面量 ${literal} 出现在多个文件：${[...owners].join(", ")}（唯一出处应在 theme.ts）`,
+		);
+	}
+}
+
+if (problems.length > 0 || unusedImports.length > 0 || cycles.length > 0 || docsProblems.length > 0) {
 	console.error("静态检查失败：");
 	for (const problem of problems) console.error("  " + problem);
 	for (const problem of unusedImports) console.error("  " + problem);
 	for (const cycle of cycles) console.error("  循环依赖: " + cycle);
+	for (const problem of docsProblems) console.error("  " + problem);
 	process.exit(1);
 }
 console.log(
-	`静态检查通过：${files.length} 个模块，没有「用了别的模块的导出却没 import」、未使用的 import 或循环依赖`,
+	`静态检查通过：${files.length} 个模块，没有「用了别的模块的导出却没 import」、未使用的 import 或循环依赖；` +
+		`文档一致性通过（${testCount} 个用例、目录结构清单、颜色字面量唯一出处）`,
 );

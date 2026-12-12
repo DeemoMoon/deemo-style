@@ -11,3 +11,7 @@ Issues 与 spec 存放在 `.scratch/<feature>/` 下的 markdown 文件里。见 
 ### Domain docs
 
 单上下文布局：根目录 `GLOSSARY.md` + `docs/adr/`。见 `docs/agents/domain.md`。
+
+## 检查
+
+`bash tests/run.sh`（静态检查 + tsc + 全量用例）。若报「找不到 pi 包」，按脚本头部注释设 `PI_PACKAGE_DIR` / `PI_DEPS_DIR`。
