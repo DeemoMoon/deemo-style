@@ -247,26 +247,38 @@ function columnWidthOf(width: number): number {
 function detailLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
 	const lines: string[] = ["明细（类合计降序，类内按大小降序）"];
 	const columnWidth = columnWidthOf(width);
-	// 每个类别按固定的三列排（每行三项）；「列」指**位置列**，每列宽度 = 该列里
-	// 最长的那条子项（子项是 name␣␣size␣␣pct 一个整体，不拆成字段列）。
-	// 因此「其余 N 个合计」只会影响它所在那一列的宽度，不会撑宽别的列。
+	// 每个类别按位置三列排（每行三项）。**列** = 位置列；每列内部再按
+	// 名字/大小/百分比三个字段对齐：字段宽度 = 该位置列内该字段的最长值。
+	// 列内左对齐；列与列之间固定 3 空格；字段之间固定 2 空格。
+	const split = (field: { name: string; size: string; pct: string }) => field;
 	for (const category of model.categories) {
 		lines.push(`${category.label} ${formatTokens(category.tokens)} · ${pct(category.percent)}`);
-		const cells = category.items.map((item) => {
-			const text = `${item.label}  ${formatTokens(item.tokens)}  ${pct(item.percent)}`;
-			return visibleWidth(text) > columnWidth ? truncateToWidth(text, columnWidth, "…") : text;
+		const fields = category.items.map((item) => ({
+			name: item.label,
+			size: formatTokens(item.tokens),
+			pct: pct(item.percent),
+		}));
+		const rows: Array<Array<{ name: string; size: string; pct: string }>> = [];
+		for (let i = 0; i < fields.length; i += 3) rows.push(fields.slice(i, i + 3));
+		const widths = [0, 1, 2].map((column) => {
+			const columnFields = rows.flatMap((row) => (row[column] ? [split(row[column]!)] : []));
+			return {
+				name: Math.max(0, ...columnFields.map((field) => visibleWidth(field.name))),
+				size: Math.max(0, ...columnFields.map((field) => visibleWidth(field.size))),
+				pct: Math.max(0, ...columnFields.map((field) => visibleWidth(field.pct))),
+			};
 		});
-		const rows: string[][] = [];
-		for (let i = 0; i < cells.length; i += 3) rows.push(cells.slice(i, i + 3));
-		const colWidths: number[] = [];
+		const itemText = (column: number, field: { name: string; size: string; pct: string }): string => {
+			const width = widths[column]!;
+			const name = visibleWidth(field.name) > columnWidth
+				? truncateToWidth(field.name, columnWidth, "…")
+				: field.name;
+			return `${padRight(name, Math.max(width.name, visibleWidth(name)))}  ${padRight(field.size, width.size)}  ${padRight(field.pct, width.pct)}`;
+		};
+		const columnTexts = widths.map((width) => width.name + width.size + width.pct + 4);
 		for (const row of rows) {
-			row.forEach((cell, index) => {
-				colWidths[index] = Math.max(colWidths[index] ?? 0, visibleWidth(cell));
-			});
-		}
-		for (const row of rows) {
-			const text = row.map((cell, index) => padRight(cell, colWidths[index] ?? 0)).join("   ");
-			lines.push(`  ${text}`.trimEnd());
+			const texts = row.map((field, column) => padRight(itemText(column, field), columnTexts[column]!));
+			lines.push(`  ${texts.join("   ")}`.trimEnd());
 		}
 	}
 	return lines;
