@@ -1,0 +1,256 @@
+/**
+ * 上下文占用面板（`alt+c`）的纯逻辑与渲染。
+ *
+ * 输入：7 类（及其明细项）的字符量、窗口 token、上报已用 token（可能未知）、
+ * 压缩预留 token。输出：一个可直接渲染的模型——网格格子、7 类汇总、明细行。
+ * 这里只做纯函数，不碰 pi 运行时，方便单测。
+ */
+
+import type { Theme } from "@earendil-works/pi-coding-agent";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { CONTEXT_PART_COLORS } from "./context-breakdown.ts";
+import { fg24 } from "./theme.ts";
+import { formatTokens } from "./text.ts";
+
+export type ContextCategoryKey = "system" | "project" | "tools" | "mcp" | "skills" | "messages" | "other";
+
+export interface ContextItemInput {
+	label: string;
+	chars: number;
+}
+
+export interface ContextCategoryInput {
+	key: ContextCategoryKey;
+	label: string;
+	/** 该类的字符总量（可大于明细项之和：多出来的算“包装/规则”）。 */
+	chars: number;
+	items: readonly ContextItemInput[];
+}
+
+export interface ContextPanelInput {
+	categories: readonly ContextCategoryInput[];
+	windowTokens: number;
+	/** 上报的已用 token；未知（刚压缩完等）传 null，按字符估算。 */
+	usedTokens: number | null;
+	/** 压缩预留 token；拿不到设置传 null。 */
+	reserveTokens: number | null;
+	compactionEnabled?: boolean;
+}
+
+export interface ContextCategoryModel {
+	key: ContextCategoryKey;
+	label: string;
+	chars: number;
+	tokens: number;
+	percent: number;
+	items: { label: string; tokens: number; percent: number; chars: number }[];
+	cells: number;
+}
+
+export interface ContextPanelModel {
+	windowTokens: number;
+	baseTokens: number;
+	estimated: boolean;
+	percent: number;
+	categories: ContextCategoryModel[];
+	reserveTokens: number | null;
+	reservePercent: number;
+	reserveCells: number;
+	freeTokens: number;
+	freePercent: number;
+	freeCells: number;
+	/** 100 个格子：类别下标 / -1 预留 / -2 空。 */
+	grid: number[];
+	compactionEnabled?: boolean;
+}
+
+const CATEGORY_COLORS: Record<ContextCategoryKey, readonly [number, number, number]> = {
+	system: CONTEXT_PART_COLORS.system,
+	project: CONTEXT_PART_COLORS.project,
+	tools: CONTEXT_PART_COLORS.tools,
+	mcp: CONTEXT_PART_COLORS.extensions,
+	skills: CONTEXT_PART_COLORS.skills,
+	messages: CONTEXT_PART_COLORS.user,
+	other: CONTEXT_PART_COLORS.other,
+};
+
+const GRID_CELLS = 100;
+const TOP_ITEMS = 8;
+
+/** 最大余数法：把 `total` 个格子按权重分给各项，返回每项格数（和恰为 total）。 */
+export function largestRemainder(weights: readonly number[], total: number): number[] {
+	const sum = weights.reduce((acc, w) => acc + Math.max(0, w), 0);
+	if (sum <= 0 || total <= 0) return weights.map(() => 0);
+	const quotas = weights.map((w) => (Math.max(0, w) / sum) * total);
+	const floors = quotas.map((q) => Math.floor(q));
+	let remain = total - floors.reduce((acc, v) => acc + v, 0);
+	const order = quotas
+		.map((q, i) => ({ i, frac: q - floors[i]! }))
+		.sort((a, b) => b.frac - a.frac || a.i - b.i);
+	const result = [...floors];
+	for (let k = 0; k < order.length && remain > 0; k += 1) {
+		result[order[k]!.i] += 1;
+		remain -= 1;
+	}
+	return result;
+}
+
+export function buildContextPanelModel(input: ContextPanelInput): ContextPanelModel {
+	const windowTokens = Math.max(0, input.windowTokens);
+	const categories = input.categories.filter((category) => category.chars > 0);
+	const totalChars = categories.reduce((acc, category) => acc + category.chars, 0);
+	const estimated = input.usedTokens === null || input.usedTokens <= 0;
+	const baseTokens = estimated ? Math.ceil(totalChars / 4) : (input.usedTokens as number);
+
+	const models: ContextCategoryModel[] = categories.map((category) => {
+		const tokens = totalChars > 0 ? Math.round((baseTokens * category.chars) / totalChars) : 0;
+		return {
+			key: category.key,
+			label: category.label,
+			chars: category.chars,
+			tokens,
+			percent: windowTokens > 0 ? (tokens / windowTokens) * 100 : 0,
+			items: [],
+			cells: 0,
+		};
+	});
+	models.sort((a, b) => b.tokens - a.tokens || a.key.localeCompare(b.key));
+
+	const usedPercent = windowTokens > 0 ? (baseTokens / windowTokens) * 100 : 0;
+	const usedCells = Math.max(0, Math.min(GRID_CELLS, Math.round(usedPercent)));
+	const cellCounts = largestRemainder(models.map((model) => model.chars), usedCells);
+	models.forEach((model, index) => {
+		model.cells = cellCounts[index] ?? 0;
+	});
+
+	const reserveTokens = input.reserveTokens !== null && input.reserveTokens > 0 ? input.reserveTokens : null;
+	const reservePercent = reserveTokens !== null && windowTokens > 0 ? (reserveTokens / windowTokens) * 100 : 0;
+	const reserveCells = Math.min(Math.max(0, GRID_CELLS - usedCells), Math.round(reservePercent));
+	const freeCells = Math.max(0, GRID_CELLS - usedCells - reserveCells);
+
+	const grid: number[] = [];
+	models.forEach((model, index) => {
+		for (let i = 0; i < model.cells; i += 1) grid.push(index);
+	});
+	for (let i = 0; i < reserveCells; i += 1) grid.push(-1);
+	while (grid.length < GRID_CELLS) grid.push(-2);
+
+	const freeTokens = Math.max(0, windowTokens - baseTokens - (reserveTokens ?? 0));
+	models.forEach((model) => {
+		const category = categories.find((entry) => entry.key === model.key)!;
+		const items = [...category.items]
+			.filter((item) => item.chars > 0)
+			.sort((a, b) => b.chars - a.chars);
+		const head = items.slice(0, TOP_ITEMS);
+		const rest = items.slice(TOP_ITEMS);
+		const converted = head.map((item) => {
+			const tokens = model.chars > 0 ? Math.round((model.tokens * item.chars) / model.chars) : 0;
+			return {
+				label: item.label,
+				chars: item.chars,
+				tokens,
+				percent: windowTokens > 0 ? (tokens / windowTokens) * 100 : 0,
+			};
+		});
+		if (rest.length > 0) {
+			const restChars = rest.reduce((acc, item) => acc + item.chars, 0);
+			const tokens = model.chars > 0 ? Math.round((model.tokens * restChars) / model.chars) : 0;
+			converted.push({
+				label: `其余 ${rest.length} 个`,
+				chars: restChars,
+				tokens,
+				percent: windowTokens > 0 ? (tokens / windowTokens) * 100 : 0,
+			});
+		}
+		model.items = converted;
+	});
+
+	return {
+		windowTokens,
+		baseTokens,
+		estimated,
+		percent: windowTokens > 0 ? (baseTokens / windowTokens) * 100 : 0,
+		categories: models,
+		reserveTokens,
+		reservePercent,
+		reserveCells,
+		freeTokens,
+		freePercent: windowTokens > 0 ? (freeTokens / windowTokens) * 100 : 0,
+		freeCells,
+		grid,
+		compactionEnabled: input.compactionEnabled,
+	};
+}
+
+const pct = (value: number): string => `${value.toFixed(1)}%`;
+
+/** 按显示宽度右侧补空格。 */
+function padRight(text: string, width: number): string {
+	const widthNow = visibleWidth(text);
+	return widthNow >= width ? text : text + " ".repeat(width - widthNow);
+}
+
+function gridLines(model: ContextPanelModel, theme: Theme): string[] {
+	const cell = (index: number): string => {
+		if (index === -1) return fg24([110, 110, 110], "⛀");
+		if (index === -2) return theme.fg("dim", "⛶");
+		const key = model.categories[index]?.key;
+		if (!key) return theme.fg("dim", "⛶");
+		return fg24(CATEGORY_COLORS[key], "⛁");
+	};
+	const lines: string[] = [];
+	for (let row = 0; row < 10; row += 1) {
+		const cells: string[] = [];
+		for (let col = 0; col < 10; col += 1) cells.push(cell(model.grid[row * 10 + col] ?? -2));
+		lines.push(cells.join(" "));
+	}
+	return lines;
+}
+
+function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
+	const lines = model.categories.map((category) => {
+		const swatch = fg24(CATEGORY_COLORS[category.key], "⛁");
+		return `${swatch} ${padRight(category.label, 12)}${formatTokens(category.tokens).padStart(7)}${pct(category.percent).padStart(7)}`;
+	});
+	const reserveSwatch = fg24([110, 110, 110], "⛀");
+	lines.push(
+		`${reserveSwatch} ${padRight("压缩预留", 12)}${formatTokens(model.reserveTokens ?? 0).padStart(7)}${pct(model.reservePercent).padStart(7)}`,
+	);
+	lines.push(`${theme.fg("dim", "⛶")} ${padRight("剩余", 12)}${formatTokens(model.freeTokens).padStart(7)}${pct(model.freePercent).padStart(7)}`);
+	return lines;
+}
+
+function detailLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
+	const lines: string[] = ["明细（类合计降序，类内按大小降序）"];
+	const columnWidth = Math.max(12, Math.floor((width - 2) / 2));
+	for (const category of model.categories) {
+		lines.push(`${category.label} ${formatTokens(category.tokens)} · ${pct(category.percent)}`);
+		const cells = category.items.map((item) => {
+			const text = `${item.label} ${formatTokens(item.tokens)} ${pct(item.percent)}`;
+			return visibleWidth(text) > columnWidth ? truncateToWidth(text, columnWidth, "…") : text;
+		});
+		for (let i = 0; i < cells.length; i += 2) {
+			const left = padRight(cells[i] ?? "", columnWidth);
+			const right = cells[i + 1] ?? "";
+			lines.push(`  ${left}  ${right}`.trimEnd());
+		}
+	}
+	return lines;
+}
+
+/** 渲染整个面板（不含浮层边框）。 */
+export function renderContextPanelLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
+	const grid = gridLines(model, theme);
+	const summary = summaryLines(model, theme);
+	const leftWidth = grid.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
+	const header = `${model.estimated ? "估算 · " : ""}上下文窗口 ${formatTokens(model.windowTokens)} · 已用 ${formatTokens(model.baseTokens)} (${pct(model.percent)})`;
+	const lines: string[] = [header, ""];
+	const rowCount = Math.max(grid.length, summary.length);
+	for (let i = 0; i < rowCount; i += 1) {
+		const left = padRight(grid[i] ?? "", leftWidth);
+		lines.push(`${left}   ${summary[i] ?? ""}`.trimEnd());
+	}
+	lines.push("");
+	lines.push(...detailLines(model, width, theme));
+	return lines.map((line) => (visibleWidth(line) > width ? truncateToWidth(line, width, "…") : line));
+}

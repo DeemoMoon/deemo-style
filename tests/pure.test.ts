@@ -2569,3 +2569,79 @@ test("resources panel：渲染不超宽、已载取绿、未启用取灰", async
 	assert.ok(raw.includes("\x1b[38;2;95;191;127m"), "已载应为绿色");
 	assert.ok(raw.includes("\x1b[38;2;128;128;128m"), "未启用应为灰色");
 });
+
+test("context panel：7 类汇总占窗口、格子按最大余数分配、预留与剩余闭合", async () => {
+	const { buildContextPanelModel, largestRemainder } = await import(
+		"../extensions/ui-style.modules/context-panel-view.ts"
+	);
+	assert.deepEqual(largestRemainder([1, 1, 1], 10), [4, 3, 3]);
+
+	const categories = [
+		{ key: "messages" as const, label: "对话消息", chars: 4000, items: [{ label: "助手回复", chars: 2500 }, { label: "用户消息", chars: 1500 }] },
+		{ key: "tools" as const, label: "工具定义", chars: 2000, items: [{ label: "bash", chars: 2000 }] },
+		{ key: "system" as const, label: "系统提示词", chars: 1000, items: [{ label: "规则", chars: 1000 }] },
+		{ key: "project" as const, label: "项目上下文", chars: 800, items: [{ label: "AGENTS.md", chars: 800 }] },
+		{ key: "skills" as const, label: "技能提示词", chars: 200, items: [{ label: "tdd", chars: 200 }] },
+	];
+	const model = buildContextPanelModel({ categories, windowTokens: 100_000, usedTokens: 5000, reserveTokens: 16_000 });
+	// 字符占比：4000/8000 → 2500 token，依次类推。
+	assert.equal(model.baseTokens, 5000);
+	assert.equal(model.categories[0]?.tokens, 2500);
+	assert.equal(Math.round(model.percent * 10) / 10, 5, "已用占窗口 5%");
+	assert.equal(model.reserveCells, 16);
+	assert.equal(model.freeCells, 79);
+	assert.equal(model.grid.filter((cell) => cell >= 0).length, 5, "已用格 5");
+	assert.equal(model.grid.filter((cell) => cell === -1).length, 16, "预留格 16");
+	assert.equal(model.categories.reduce((acc, c) => acc + c.cells, 0), 5);
+	// 三类（已用/预留/剩余）百分比闭合到 100。
+	const sum = model.categories.reduce((acc, c) => acc + c.percent, 0) + model.reservePercent + model.freePercent;
+	assert.ok(Math.abs(sum - 100) < 0.001, `合计 ${sum}`);
+});
+
+test("context panel：明细 Top 8 + 其余合计，渲染含三种字形且不超宽", async () => {
+	const { buildContextPanelModel, renderContextPanelLines } = await import(
+		"../extensions/ui-style.modules/context-panel-view.ts"
+	);
+	const items = Array.from({ length: 10 }, (_, i) => ({ label: `file-${i}`, chars: 100 * (10 - i) }));
+	const model = buildContextPanelModel({
+		categories: [
+			{ key: "project" as const, label: "项目上下文", chars: items.reduce((a, b) => a + b.chars, 0), items },
+		],
+		windowTokens: 100_000,
+		usedTokens: 10_000,
+		reserveTokens: null,
+	});
+	const labels = model.categories[0]!.items.map((item) => item.label);
+	assert.equal(labels.length, 9, "Top 8 + 其余 1 行");
+	assert.equal(labels[8], "其余 2 个");
+	const text = renderContextPanelLines(model, 74, plainTheme);
+	assert.ok(text.some((line) => line.includes("⛁")));
+	assert.ok(text.some((line) => line.includes("⛶")));
+	assert.ok(text.some((line) => line.includes("压缩预留")));
+	assert.ok(text.some((line) => line.includes("剩余")));
+	for (const width of [40, 74]) {
+		for (const line of renderContextPanelLines(model, width, plainTheme)) {
+			assert.ok(visibleWidth(line) <= width, `超宽 ${visibleWidth(line)} > ${width}: ${line}`);
+		}
+	}
+});
+
+test("context panel：未知总量按估算标注；明细按类降序、类内降序", async () => {
+	const { buildContextPanelModel, renderContextPanelLines } = await import(
+		"../extensions/ui-style.modules/context-panel-view.ts"
+	);
+	const model = buildContextPanelModel({
+		categories: [
+			{ key: "system" as const, label: "系统提示词", chars: 400, items: [{ label: "规则", chars: 100 }, { label: "基础说明", chars: 300 }] },
+			{ key: "messages" as const, label: "对话消息", chars: 800, items: [] },
+		],
+		windowTokens: 100_000,
+		usedTokens: null,
+		reserveTokens: null,
+	});
+	assert.equal(model.estimated, true);
+	const header = renderContextPanelLines(model, 74, plainTheme)[0] ?? "";
+	assert.match(header, /估算/);
+	assert.deepEqual(model.categories.map((c) => c.key), ["messages", "system"], "类按大小降序");
+	assert.deepEqual(model.categories[1]!.items.map((i) => i.label), ["基础说明", "规则"], "类内按大小降序");
+});

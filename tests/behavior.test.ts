@@ -2292,10 +2292,56 @@ test("#7 原型补丁：unpatch 有所有权校验（别人改过就不动），
 	patchAssistantMessageStyle();
 });
 
-test("对外只注册 alt+i / alt+r 快捷键，不注册任何 /命令", () => {
+test("对外只注册 alt+i / alt+c / alt+r 快捷键，不注册任何 /命令", () => {
 	assert.ok(shortcuts.get("alt+i"), "应注册 alt+i");
+	assert.ok(shortcuts.get("alt+c"), "应注册 alt+c");
 	assert.ok(shortcuts.get("alt+r"), "应注册 alt+r");
 	assert.equal(commands.size, 0, `不应注册命令：${[...commands.keys()].join(",")}`);
+});
+
+test("上下文面板：alt+c 打开后渲染网格与 7 类汇总，降级路径不崩", async () => {
+	const { showContextPanel } = await import("../extensions/ui-style.modules/context-panel.ts");
+	let component;
+	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const sessionManager = {
+		getCwd: () => "/tmp",
+		getSessionId: () => "s",
+		getLeafId: () => "leaf",
+		getBranch: () => [],
+		buildSessionProjection: () => ({
+			messages: [
+				{ role: "system", content: "", sections: { preamble: "x".repeat(400) } },
+				{ role: "user", content: "y".repeat(200) },
+				{ role: "assistant", content: [{ type: "text", text: "z".repeat(300) }] },
+			],
+		}),
+	};
+	const ctx = {
+		mode: "tui",
+		cwd: "/tmp",
+		model: { id: "demo", provider: "p", contextWindow: 200_000 },
+		sessionManager,
+		getContextUsage: () => ({ tokens: 1200, contextWindow: 200_000, percent: 0.6 }),
+		ui: {
+			theme,
+			custom: (factory) => {
+				component = factory(tui, theme, {}, () => {});
+				return Promise.resolve();
+			},
+		},
+	};
+	// 不给 getSystemPromptOptions / getAllTools / getSettings：走降级路径。
+	const pi = {};
+	await showContextPanel(pi, ctx);
+	assert.ok(component, "面板没挂上");
+	const text = strip(component.render(74).join("\n"));
+	assert.ok(text.includes("系统提示词"), text);
+	assert.ok(text.includes("剩余"), text);
+	for (const width of [40, 80, 120]) {
+		for (const line of component.render(width)) {
+			assert.ok(visibleWidth(line) <= width, `width=${width} 超宽：${visibleWidth(line)}`);
+		}
+	}
 });
 
 test("资源面板：alt+r 打开后各宽度渲染合法，计数与技能名出现", async () => {
