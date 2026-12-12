@@ -206,9 +206,9 @@ export class PanelHeaderView extends CachedView {
 	 * 参数流式的 token 帧）会重新调用 render，因此数字跳动与标题扫光都靠已有帧带动，
 	 * 块本身不需要定时器。
 	 */
-	protected override cacheKey(): string {
+	protected override cacheKey(now: number): string {
 		this.currentDuration = this.spec.showClock ? this.getDuration() : undefined;
-		this.currentFrame = this.animating ? shimmerFrame(this.state.startedAt) : 0;
+		this.currentFrame = this.animating ? shimmerFrame(this.state.startedAt, now) : 0;
 		return [
 			this.running ? 1 : 0,
 			this.running && this.state.liveOutput !== true ? 1 : 0,

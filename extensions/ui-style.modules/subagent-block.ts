@@ -261,9 +261,10 @@ export class AgentBlockView extends CachedView {
 		);
 	}
 
-	protected override cacheKey(): string {
+	protected override cacheKey(now: number): string {
 		// 与 renderCachedBlocks 共用同一份签名，避免以后只改一处造成缓存冻屏。
 		return childCacheSignature(this.child, {
+			now,
 			running: this.running,
 			expanded: this.expanded,
 			showTitle: this.showTitle,

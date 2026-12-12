@@ -1835,13 +1835,47 @@ test("childCacheSignature：中间段等长改写必须让签名失效（N3 回�
 		stderr: "",
 		usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, cost: 0 },
 	};
-	const options = { running: false, expanded: false, showTitle: true, showTask: false, nest: "", tailLines: 4 };
+	const options = { running: false, expanded: false, showTitle: true, showTask: false, nest: "", tailLines: 4, now: 1_000_000 };
 	const before = childCacheSignature(child, options);
 	// 只改中间 16 个字符（长度不变）：采样指纹会撞车，版本号不会。
 	child.messages[0].content[0].text =
 		"HEAD1234" + "x".repeat(100) + "MIDDLE_NEW_16CH" + "y".repeat(100) + "TAIL".repeat(16);
 	const after = childCacheSignature(child, options);
 	assert.notEqual(before, after, "中间等长改写必须让块缓存签名失效");
+});
+
+test("childCacheSignature：签名只认传入的 now，不偷读墙钟；跨节拍必换号", async () => {
+	const { childCacheSignature, CHILD_SIGNATURE_TICK_MS } = await import(
+		"../extensions/ui-style.modules/subagent-data.ts"
+	);
+	const child = {
+		agent: "scout",
+		task: "t",
+		status: "running",
+		messages: [{ role: "assistant", content: [{ type: "text", text: "跑着呢" }] }],
+		stderr: "",
+		usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, cost: 0 },
+	};
+	const base = { running: true, expanded: false, showTitle: true, showTask: false, nest: "", tailLines: 4 };
+	const realNow = Date.now;
+	/** 签名内部若读了墙钟，这里会直接炸——比"值看起来一样"更硬。 */
+	Date.now = () => {
+		throw new Error("缓存签名不该读墙钟：now 必须由调用方传入");
+	};
+	try {
+		const a = childCacheSignature(child, { ...base, now: 10_000 });
+		const b = childCacheSignature(child, { ...base, now: 10_000 + CHILD_SIGNATURE_TICK_MS - 1 });
+		assert.equal(a, b, "同一节拍内签名必须不变（否则每帧都重渲染）");
+	} finally {
+		Date.now = realNow;
+	}
+	const c = childCacheSignature(child, { ...base, now: 10_000 });
+	const d = childCacheSignature(child, { ...base, now: 10_000 + CHILD_SIGNATURE_TICK_MS });
+	assert.notEqual(c, d, "跨节拍必须换号（否则扫光/耗时冻在缓存里）");
+	// 不在运行中的块与节拍无关：now 变了签名也不变。
+	const e = childCacheSignature(child, { ...base, running: false, now: 1 });
+	const f = childCacheSignature(child, { ...base, running: false, now: 9_999_999 });
+	assert.equal(e, f, "完成的块不该因为时间流逝而重渲染");
 });
 
 test("takeTail：字符/字节两种口径 + line/sgr 对齐，切点不落代理对中间", () => {

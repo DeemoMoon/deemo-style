@@ -2,6 +2,15 @@
 
 ## [未发布]
 
+### 架构深化 03：缓存签名变成真纯函数（C4a）
+
+- 块缓存签名不再自己读墙钟：`now` 成为 `ChildCacheSignatureOptions` 的**必传**字段（类型层面绕不过去），节拍常量命名为 `CHILD_SIGNATURE_TICK_MS`。
+- `CachedView.render()` 一帧只取一次钟：`renderNow` 同时供 `cacheKey(now)` 与 `renderLines()` 使用，新增 `tick(now, tickMs)` 让子类按节拍变号，不再各自写 `Math.floor(Date.now() / N)`。
+- 5 个子类改收 `now`（助手思考块 / 工具面板 / 子代理块 / 子代理结果 / 压缩摘要块）；两处手写节拍改为 `this.tick(...)`。
+- 新增用例：把 `Date.now` 换成抛异常的桩后调用签名——它若偷读墙钟就直接炸；另钉住「同节拍内不变、跨节拍必换、完成的块与时间无关」。
+- 行为零变化：205 用例全绿（原 204 + 新增 1），static-check 与 `tsc`（默认 / `--strict`）通过。
+- 工单：`.scratch/architecture-deepening/issues/03`（已勾完，**解锁 09**）。
+
 ### 架构深化 08：pi 契约镜像拆成 pi-shapes.ts
 
 - 外部契约的形状与解引用助手从 `text.ts` 搬到新的 `pi-shapes.ts`：上下文占用快照、单条消息 usage、thinking 块、消息最小形状、工具渲染上下文/结果/选项、`KeyHintFn`，以及 `resolveKeyHint`。

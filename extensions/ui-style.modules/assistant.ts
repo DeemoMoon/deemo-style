@@ -631,7 +631,7 @@ class ThinkingPreviewView extends CachedView {
 	 * 流式中标题的耗时/扫光和内容都在变，每帧都要重画；结束后标题定型、
 	 * 只留一行，缓存重新生效。
 	 */
-	protected override cacheKey(): string {
+	protected override cacheKey(now: number): string {
 		const last = this.texts[this.texts.length - 1] ?? "";
 		const finished = this.finished;
 		// cacheKey() 必须是纯的：绝不能调用 snapshot()。
@@ -641,7 +641,7 @@ class ThinkingPreviewView extends CachedView {
 		// renderLines 在同一 slot 内就无法再用 joined 覆盖，运行中会只显示最后一段。
 		// 内容变化由 update() 的 invalidate() 负责；运行中的扫光由 shimmerFrame 驱动。
 		if (finished) return `${last.length}:done`;
-		return `${last.length}:${shimmerFrame(this.record.startedAt)}`;
+		return `${last.length}:${shimmerFrame(this.record.startedAt, now)}`;
 	}
 
 	/**

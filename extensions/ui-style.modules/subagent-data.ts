@@ -274,7 +274,17 @@ export function childActivityVersion(messages: SubagentMessageLike[]): number {
 }
 
 /** 子代理块/块缓存的统一签名参数。 */
+/**
+ * 块缓存签名按多少毫秒换一帧。
+ *
+ * 这是**签名自己的节拍**，不是全局动画节拍：签名要跟着扫光/耗时变，粒度就得比
+ * 统一节拍细。09（统一节拍口径）会把这几处口径一并定下来，在那之前别改这个数。
+ */
+export const CHILD_SIGNATURE_TICK_MS = 50;
+
 export interface ChildCacheSignatureOptions {
+	/** 本次 render 的时间戳（必传：签名不自己读墙钟，测试可注入假时刻）。 */
+	now: number;
 	/** 块缓存要区分宽度；CachedView 自己按宽度缓存时可以省略。 */
 	width?: number;
 	/** 调用方的额外状态（展开态、模式等）。 */
@@ -335,7 +345,7 @@ export function childCacheSignature(
 		options.running ? 1 : 0,
 		options.expanded === undefined ? "" : options.expanded ? 1 : 0,
 		childStateSignature(child),
-		options.running ? Math.floor(Date.now() / 50) : 0,
+		options.running ? Math.floor(options.now / CHILD_SIGNATURE_TICK_MS) : 0,
 		childActivityVersion(child.messages),
 		options.resultText === undefined
 			? ""

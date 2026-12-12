@@ -5,10 +5,15 @@
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
+**Done:** 2026-12-12 · 见本次提交（`now` 入参 + `CachedView.renderNow` / `tick()`；205 用例全绿）
 
-- [ ] 签名函数不再自己读时钟：`now` 作为入参传入（缺省由调用方给，测试可传假时间）
-- [ ] 按宽度缓存的基类提供统一的、带节拍的缓存键，各子类复用，不再各自算 `Date.now() / N`
-- [ ] 新增纯测试：同一 `now` 下同输入同签名；`now` 跨过一个节拍后签名必变；不传 `now` 时不隐式读时钟（用注入的假时钟断言零调用）
-- [ ] 既有 203 条用例全绿（行为不变），static-check 与 `tsc`（默认 + `--strict`）通过
-- [ ] `modules/README.md` 里该模块的描述同步（"纯函数"要么是真的，要么写清哪部分是注入的）
-- [ ] CHANGELOG 记一条
+## Comments
+
+块缓存签名改成必传 `now`（类型层面就绕不过去），节拍常量 `CHILD_SIGNATURE_TICK_MS` 命名；`CachedView.render()` 一帧只取一次钟，`renderNow` 同时供 `cacheKey(now)` 与 `renderLines()` 用，新增 `tick(now, tickMs)` 给各子类复用。5 个子类改为接收 `now`（assistant / panels / subagent-block / subagent-panel / summary-blocks），两处手写的 `Math.floor(Date.now()/50|100)` 改为 `this.tick(...)`。新增用例用「把 `Date.now` 换成抛异常」来证明签名不偷读墙钟。
+
+- [x] 签名函数不再自己读时钟：`now` 作为入参传入（缺省由调用方给，测试可传假时间）
+- [x] 按宽度缓存的基类提供统一的、带节拍的缓存键，各子类复用，不再各自算 `Date.now() / N`
+- [x] 新增纯测试：同一 `now` 下同输入同签名；`now` 跨过一个节拍后签名必变；不传 `now` 时不隐式读时钟（用注入的假时钟断言零调用）
+- [x] 既有 203 条用例全绿（行为不变），static-check 与 `tsc`（默认 + `--strict`）通过
+- [x] `modules/README.md` 里该模块的描述同步（"纯函数"要么是真的，要么写清哪部分是注入的）
+- [x] CHANGELOG 记一条

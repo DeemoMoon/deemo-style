@@ -15,6 +15,7 @@ import {
 } from "./theme.ts";
 import type { ThemeLike } from "./theme.ts";
 import { formatIndentedPreview } from "./text.ts";
+import { ANIMATION_TICK_MS } from "./motion.ts";
 import type {
 	KeyHintFn,
 } from "./pi-shapes.ts";
@@ -38,12 +39,27 @@ export abstract class CachedView implements Component {
 	private cachedLines?: string[];
 
 	/**
+	 * 本次 render 取的时间戳。**一帧只取一次钟**：`cacheKey()` 与 `renderLines()`
+	 * 看到的是同一个 `now`，要按节拍变号的子类用它（别在 cacheKey 里再读一次钟，
+	 * 否则同一帧里两处会差几毫秒，缓存键和画面不同源）。
+	 */
+	protected renderNow = 0;
+
+	/**
 	 * 除宽度之外会影响输出的状态；默认无。
 	 * 注意：每次 render 都会调用它（包括命中缓存的那次），子类要保证它便宜；
 	 * 需要“算一次给 renderLines 用”的值可以在这里记到字段上。
 	 */
-	protected cacheKey(): string {
+	protected cacheKey(_now: number): string {
 		return "";
+	}
+
+	/**
+	 * 时间戳 → 节拍序号。内容不变、节拍跨过一格时缓存键必须变号，否则扫光/耗时会
+	 * 停在缓存里。默认用全局统一节拍（`ANIMATION_TICK_MS`，见 motion.ts）。
+	 */
+	protected tick(now: number, tickMs: number = ANIMATION_TICK_MS): number {
+		return Math.floor(now / tickMs);
 	}
 
 	invalidate(): void {
@@ -53,7 +69,9 @@ export abstract class CachedView implements Component {
 	}
 
 	render(width: number): string[] {
-		const key = this.cacheKey();
+		const now = Date.now();
+		this.renderNow = now;
+		const key = this.cacheKey(now);
 		if (this.cachedLines !== undefined && this.cachedWidth === width && this.cachedKey === key) {
 			return this.cachedLines;
 		}

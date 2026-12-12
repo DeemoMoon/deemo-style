@@ -80,6 +80,7 @@ import { captureOverlayUi, showChildResultOverlay } from "./subagent-result-over
 import {
 	cacheHitRate,
 	childCacheSignature,
+	CHILD_SIGNATURE_TICK_MS,
 	childKey,
 	childStateSignature,
 	isChildActive,
@@ -206,8 +207,10 @@ function renderCachedBlocks(options: {
 	/** 缓存签名里要带上的额外状态（展开态等）。 */
 	extra: string;
 	width: number;
+	/** 本次 render 的时间戳（与 CachedView 同源，一帧只取一次钟）。 */
+	now: number;
 }): string[] {
-	const { state, children, indices, build, extra, width, runningOf } = options;
+	const { state, children, indices, build, extra, width, runningOf, now } = options;
 	state.blockCache ??= new Map<string, { signature: string; lines: string[] }>();
 
 	const renderOne = (index: number): string[] => {
@@ -219,6 +222,7 @@ function renderCachedBlocks(options: {
 			width,
 			extra,
 			running,
+			now,
 		});
 		const cached = state.blockCache!.get(childKey(index));
 		if (cached !== undefined && cached.signature === signature) return cached.lines;
@@ -389,7 +393,7 @@ class MultiAgentView extends CachedView {
 		this.expanded = expanded;
 	}
 
-	protected override cacheKey(): string {
+	protected override cacheKey(now: number): string {
 		// 状态行与每个块都从 results 里取数：用与块缓存同一个「状态签名」，
 		// 别在这里再手拼 status/in/out（以前漏了 cacheRead/cacheWrite，
 		// 命中率变了外层缓存不失效，块内签名根本没机会跑）。
@@ -400,7 +404,7 @@ class MultiAgentView extends CachedView {
 			String(this.expectedTotal ?? ""),
 			this.expanded ? 1 : 0,
 			sig,
-			this.running ? Math.floor(Date.now() / 50) : 0,
+			this.running ? this.tick(now, CHILD_SIGNATURE_TICK_MS) : 0,
 		].join("\u0000");
 	}
 
@@ -416,6 +420,7 @@ class MultiAgentView extends CachedView {
 		const { hidden, indices } = selection;
 		lines.push(
 			...renderCachedBlocks({
+				now: this.renderNow,
 				state: this.state,
 				children: this.details.results,
 				indices,
@@ -589,6 +594,7 @@ class SubagentResultView extends CachedView {
 		let cursor = lines.length;
 		for (const index of indices) {
 			const blockLines = renderCachedBlocks({
+				now: this.renderNow,
 				state: this.state,
 				children: results,
 				indices: [index],
