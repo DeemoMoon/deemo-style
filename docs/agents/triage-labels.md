@@ -11,7 +11,12 @@ The skills speak in terms of canonical triage roles. This file maps those roles 
 | `ready-for-agent`   | `ready-for-agent`     | Fully specified, ready for an AFK agent  |
 | `ready-for-human`   | `ready-for-human`     | Requires human implementation            |
 | `wontfix`           | `wontfix`             | Will not be actioned                     |
-| `done`              | `done`                | 工单已完成（终态；勾掉验收项 + `**Done:**` 行） |
+
+### 终态（不属于 triage 角色）
+
+| 状态 | 写法 | 含义 |
+| ---- | ---- | ---- |
+| 完成 | `Status: done` | 工单已完成：勾掉验收项 + 加一行 `**Done:** <日期> · <commit>`。它不在上面五个 triage 角色里，所以不会和 `ready-for-*` 冲突。 |
 
 ## Category roles (`Category:` line)
 
