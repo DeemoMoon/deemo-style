@@ -199,6 +199,7 @@ extensions/ui-style.modules/
   path-text.ts      路径显示（home 缩写、从左侧截断）
   prototype-patch.ts 补丁槽位接缝（原型/共享对象字段 + 主题 token）
   compaction-state.ts 压缩原因（manual/threshold/overflow）与文案
+  pi-shapes.ts      pi 外部契约的形状镜像（usage / 工具渲染上下文 / keyHint）
   （无 barrel：共享层 6 个模块由消费者直接 import）
   levels.ts         思考档位（顺序 / 模型能力过滤）
   context-bar.ts    上下文色条 + 档位阈值

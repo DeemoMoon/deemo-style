@@ -26,7 +26,9 @@
  */
 
 import type { Rgb } from "./theme.ts";
-import type { ContextUsageLike } from "./text.ts";
+import type {
+	ContextUsageLike,
+} from "./pi-shapes.ts";
 
 /** 一张图片折算的字符数（与 pi 的 `ESTIMATED_IMAGE_CHARS` 保持一致）。 */
 export const IMAGE_CHARS = 4800;

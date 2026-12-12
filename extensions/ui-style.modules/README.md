@@ -6,9 +6,9 @@
 
 ## 结构
 
-共享层是 9 个**平级模块**：`ansi.ts`（控制序列）、`motion.ts`（扫光 + 节拍）、`theme.ts`（视觉原料 + 开关）、
+共享层是 10 个**平级模块**：`ansi.ts`（控制序列）、`motion.ts`（扫光 + 节拍）、`theme.ts`（视觉原料 + 开关）、
 `text.ts`（格式化 / 预览 / 文本归一）、`content-version.ts`（缓存键）、`tail.ts`（按宽度缓存与尾窗）、
-`path-text.ts`（路径显示）、`prototype-patch.ts`（补丁槽位接缝）、`compaction-state.ts`（压缩原因与文案）。**本目录没有 barrel**（原 `core.ts` 已删）：消费者直接
+`path-text.ts`（路径显示）、`prototype-patch.ts`（补丁槽位接缝）、`compaction-state.ts`（压缩原因与文案）、`pi-shapes.ts`（外部契约镜像）。**本目录没有 barrel**（原 `core.ts` 已删）：消费者直接
 import 需要的那一个，import 语句本身就是「我要哪一层」的说明书，`export *` 的同名静默遮蔽
 也就不存在了。
 
@@ -22,6 +22,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `path-text.ts` | 路径显示（`shortenPathLine` 等）：目录太长时从左侧砍、保住末尾项目名；原本就单独成模块 |
 | `prototype-patch.ts` | **补丁槽位接缝**：`patchPrototypeSlots`/`unpatchPrototypeSlots`/`prototypeOriginal`（原型方法或共享对象上的字段，如 `theme.selectList.selectedText`）与 `patchMapSlots`/`unpatchMapSlots`（Map 条目，如主题 `fgAnsi`/`bgAnsi` 的 token）。幂等、只恢复仍归我们所有的、任何路径都清账；原值对 Map 记在模块级 WeakMap（不污染 token 表）。时序仍由 `lifecycle.ts` 管 |
 | `compaction-state.ts` | **压缩原因**（`manual` / `threshold` / `overflow`）这个会话级可变状态 + 按原因区分的文案：压缩摘要块在事件里写、输入框 Loader 指示器补丁读（Loader 拿不到结构化 reason）。以前住在 `text.ts` 的「统一动画节拍」一节下面，与节拍无关 |
+| `pi-shapes.ts` | **pi 的形状镜像（适配器层）**：`ContextUsageLike` / `UsageLike` / `ThinkingContentLike` / `InfoMessageLike` / `ToolRenderContextLike` / `ToolResultLike` / `RenderResultOptionsLike` / `KeyHintFn`，以及 `resolveKeyHint`（优先用渲染上下文给的 keyHint，没有才退回包里的实现）。只描述外部契约，**不 import 任何业务模块** |
 | `motion.ts` | **动画层**：标题扫光（`shimmerPosition` / `shimmerFrame` / `shimmerText` + 自己的 SGR 量化缓存）与统一动画节拍（`ANIMATION_TICK_MS` + `subscribeAnimationTick` 的单例定时器）。相位是「时间戳 + 位置」的纯函数，不新开定时器；只有 `FEATURES.shimmerTitle` 打开时才真的逐字符上色 |
 | `panels.ts` | 工具面板（bash / codemode / read / write / edit / grep / find / ls / powershell）；收起态统一 3 行尾窗，展开态 ls 用圆角框 |
 | `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 过程摘要），可单测（结论取头 `conclusionHead` 已移回 `text.ts`） |

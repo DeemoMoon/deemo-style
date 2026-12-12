@@ -2,6 +2,14 @@
 
 ## [未发布]
 
+### 架构深化 08：pi 契约镜像拆成 pi-shapes.ts
+
+- 外部契约的形状与解引用助手从 `text.ts` 搬到新的 `pi-shapes.ts`：上下文占用快照、单条消息 usage、thinking 块、消息最小形状、工具渲染上下文/结果/选项、`KeyHintFn`，以及 `resolveKeyHint`。
+- 判据：这些名字随 **pi 升级**而变，而文本格式化不随；分开后「pi 改字段了要动哪里」一眼可见，`tsc` 也会在调用点报错而不是运行时崩。
+- `pi-shapes.ts` 只 import pi 包本身，不依赖任何业务模块；消费这些类型的函数仍留在各自模块（`promptTokens` / `cacheHitRateFromTotals` / `contextUsageCached` / `formatIndentedPreview`）。
+- 行为零变化：模块数 34 → 35，204 用例全绿，static-check（含循环依赖）与 `tsc`（默认 / `--strict`）通过。
+- 工单：`.scratch/architecture-deepening/issues/08`（已勾完；`text.ts` 这条链收工）。
+
 ### 架构深化 07：扫光与节拍拆成 motion.ts
 
 - 主题模块里的「标题扫光」（相位/帧号/逐字符 SGR + 自己的量化缓存）与文本模块里的「统一动画节拍」（80→100ms 单例定时器 + 订阅表）合到新的 `motion.ts`——两者都只回答「这一帧该是什么样」，与静态色板、文本格式化的关系是零。

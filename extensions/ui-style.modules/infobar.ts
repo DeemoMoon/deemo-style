@@ -40,7 +40,7 @@ import type {
 	InfoMessageLike,
 	ThinkingContentLike,
 	UsageLike,
-} from "./text.ts";
+} from "./pi-shapes.ts";
 
 /** 信息条在 pi 内部的键，session_shutdown / reload 时用来清掉。 */
 const WIDGET_KEY = "input-info-bar";

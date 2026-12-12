@@ -31,7 +31,9 @@ import {
 	formatTokens,
 	ExtensionStatusText,
 } from "./text.ts";
-import type { ContextUsageLike } from "./text.ts";
+import type {
+	ContextUsageLike,
+} from "./pi-shapes.ts";
 import { WidthKeyCache } from "./tail.ts";
 import {
 	formatCwd,

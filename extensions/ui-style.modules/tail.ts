@@ -15,7 +15,9 @@ import {
 } from "./theme.ts";
 import type { ThemeLike } from "./theme.ts";
 import { formatIndentedPreview } from "./text.ts";
-import type { KeyHintFn } from "./text.ts";
+import type {
+	KeyHintFn,
+} from "./pi-shapes.ts";
 
 
 /**

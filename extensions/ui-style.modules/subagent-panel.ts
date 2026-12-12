@@ -72,7 +72,7 @@ import type {
 	RenderResultOptionsLike,
 	ToolRenderContextLike,
 	ToolResultLike,
-} from "./text.ts";
+} from "./pi-shapes.ts";
 import { textVersion } from "./content-version.ts";
 import { CachedView } from "./tail.ts";
 import { hitRateText } from "./context-bar.ts";

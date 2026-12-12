@@ -24,7 +24,7 @@ import {
 import type {
 	InfoMessageLike,
 	UsageLike,
-} from "./text.ts";
+} from "./pi-shapes.ts";
 
 /** pi 的 usage 里多带一个 cost（美元）。 */
 export interface StatUsageLike extends UsageLike {

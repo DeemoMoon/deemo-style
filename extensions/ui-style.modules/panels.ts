@@ -64,12 +64,14 @@ import {
 	cleanText,
 } from "./ansi.ts";
 import type {
+	TimerState,
+} from "./text.ts";
+import type {
 	KeyHintFn,
 	RenderResultOptionsLike,
-	TimerState,
 	ToolRenderContextLike,
 	ToolResultLike,
-} from "./text.ts";
+} from "./pi-shapes.ts";
 import {
 	CachedView,
 	IndentedPreviewView,

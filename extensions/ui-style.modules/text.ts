@@ -2,10 +2,16 @@
  * 文本层：耗时/用量格式化、折叠预览算法、上下文占用缓存、文本归一与缓
  * 存工具。
  *
- * 依赖 `ansi.ts`（清洗）、`theme.ts`（连接符、颜色）、`motion.ts`（扫光）与
- * pi-tui 的宽度/换行工具。
+ * 依赖 `ansi.ts`（清洗）、`theme.ts`（连接符、颜色）、`motion.ts`（扫光）、
+ * `pi-shapes.ts`（外部契约类型）与 pi-tui 的宽度/换行工具。
  */
 
+import { resolveKeyHint } from "./pi-shapes.ts";
+import type {
+	ContextUsageLike,
+	UsageLike,
+	KeyHintFn,
+} from "./pi-shapes.ts";
 import { cleanText } from "./ansi.ts";
 import {
 	Text,
@@ -57,8 +63,6 @@ export function getTimerState(context: { state: unknown }): TimerState {
 
 // ---- 上下文占用（信息条 + 状态栏共用一份） --------------------------------
 
-/** pi 的上下文占用快照。 */
-export type ContextUsageLike = ReturnType<ExtensionContext["getContextUsage"]>;
 
 /**
  * `ctx.getContextUsage()` 每次都会重建整个会话投影（O(会话规模)），而信息条和
@@ -119,13 +123,6 @@ export function resetContextUsageCache(): void {
 	contextUsageCache = undefined;
 }
 
-/** pi 的单条消息 usage（input 不含缓存部分，缓存单独计）。 */
-export interface UsageLike {
-	input?: number;
-	output?: number;
-	cacheRead?: number;
-	cacheWrite?: number;
-}
 
 /** 一条消息的 prompt 总量（含缓存读写）；信息条与状态栏共用同一口径。 */
 export function promptTokens(usage: UsageLike | undefined): number {
@@ -149,18 +146,7 @@ export function cacheHitRateFromTotals(
 	return (cacheRead / prompt) * 100;
 }
 
-/** 消息内容里的一个 thinking 块（pi-ai 的形状，只取这里用到的字段）。 */
-export interface ThinkingContentLike {
-	type?: string;
-	thinking?: string;
-}
 
-/** 信息条 / 状态栏读消息时的最小形状。 */
-export interface InfoMessageLike {
-	role?: string;
-	usage?: UsageLike;
-	content?: string | ThinkingContentLike[];
-}
 
 /**
  * 面板/信息条共用的耗时格式：1.5s、2 m 48 s、1 h 2 m 3 s。
@@ -788,47 +774,11 @@ export function runningLine(theme: ThemeLike): string {
 	return `${theme.fg("dim", PREVIEW_CONNECTOR_FIRST)}${theme.fg("text", "执行中...")}`;
 }
 
-/** 工具渲染器上下文（pi ToolRenderContext 的本地形状，含我们用到的字段）。 */
-export interface ToolRenderContextLike {
-	args?: unknown;
-	state: unknown;
-	lastComponent: unknown;
-	cwd: string;
-	executionStarted: boolean;
-	argsComplete: boolean;
-	isPartial: boolean;
-	isError: boolean;
-	expanded: boolean;
-	durationMs?: number;
-	/**
-	 * pi 的渲染上下文提供 keyHint()（会跟随用户的 keybindings.json）。
-	 * 直接 import 包里的 keyHint 只在"扩展和 pi 用同一份模块实例"时等价，
-	 * 所以这里优先用上下文给的。
-	 */
-	keyHint?(binding: string, description: string): string;
-	invalidate(): void;
-}
 
-/** 工具结果（pi 工具结果的本地形状）。 */
-export interface ToolResultLike {
-	content: Array<{ type: string; text?: string }>;
-	details?: unknown;
-}
 
-/** renderResult 的选项（pi 的本地形状）。 */
-export interface RenderResultOptionsLike {
-	expanded: boolean;
-	isPartial: boolean;
-}
 
 /** `⎿` 连接的折叠预览格式化（bash/read/write/edit/grep/find/powershell 共用）。 */
-/** keyHint 的形态（pi 渲染上下文提供，等于一个纯格式化函数）。 */
-export type KeyHintFn = (binding: string, description: string) => string;
 
-/** 优先用调用方给的 keyHint（来自渲染上下文），否则退回包里的实现。 */
-function resolveKeyHint(hint: KeyHintFn | undefined): KeyHintFn {
-	return hint ?? (keyHint as unknown as KeyHintFn);
-}
 
 export function formatIndentedPreview(
 	sourceLines: string[],

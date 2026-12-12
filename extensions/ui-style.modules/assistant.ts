@@ -45,8 +45,10 @@ import {
 } from "./ansi.ts";
 import type {
 	BlockClock,
-	ThinkingContentLike,
 } from "./text.ts";
+import type {
+	ThinkingContentLike,
+} from "./pi-shapes.ts";
 import {
 	CachedView,
 	tailWindow,
