@@ -2,6 +2,14 @@
 
 ## [未发布]
 
+### 架构深化 10：审计「只被测试引用」的导出
+
+- 51 个只被测试引用的导出逐个定性：**34** 个是算法/纯函数/组件（没有更高层入口能同样精确地观测）、**10** 个是契约常量、**2** 个是参照实现（`computeSessionStats` / `collectUsageByKind`，生产只用增量版）、**1** 个测试钩子（`setOverlayUiForTest`）、**2** 个 patch 生命周期函数。
+- 删掉 2 个真死：`formatDateTime`（零调用）、`COMPACTION_TEXT`（06 把压缩文案搬进 `compaction-state.ts` 后成了重复常量，测试改为断言 `compactionLabel(undefined, "running")`）。
+- 判据写进 `extensions/ui-style.modules/README.md` 的「测试面」一节：四种情况允许，**不成立**的是「有更高层入口却绕过它去测内部步骤」。
+- 没有做「全降私有」的大改：那 34 个降私有只能改成经渲染层间接断言，精确度会掉，而且不构成泄漏。
+- 207 用例全绿（删了两个已无意义的断言，其余不动），static-check 与 `tsc`（默认 / `--strict`）通过。
+
 ### 架构深化 04：startup 拆成 扫描 / 缓存 / 渲染（C5）
 
 - `startup.ts` 1,089 行 → **65 行**，只留生命周期接线（session_start 取缓存或触发扫描、喂数据给 header、reload 清缓存）。

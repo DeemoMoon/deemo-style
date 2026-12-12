@@ -165,16 +165,6 @@ export function formatDuration(ms: number): string {
 	return `${Math.floor(minutes / 60)} h ${minutes % 60} m ${remainder} s`;
 }
 
-/**
- * 绝对时间：`2026年11月19日 10时00分00秒`（本地时区）。
- *
- * 用于"会话创建时间"这类需要看**具体哪一刻**的场景（相对时长会用
- * `formatDuration`）。时间无效时返回 `--`，不显示 `Invalid Date`。
- */
-export function formatDateTime(ms: number | undefined): string {
-	return `${formatDateOnly(ms)} ${formatTimeOnly(ms)}`;
-}
-
 /** 只有日期：`2026年11月19日`（无效时间返回 `--`）。 */
 export function formatDateOnly(ms: number | undefined): string {
 	const date = validDate(ms);

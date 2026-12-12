@@ -60,6 +60,23 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 `theme.ts` 顶部的 `FEATURES`（编在共享层里，各模块直接 import）：把一个块改成 `false` 就整块停用（不用删代码）。
 原型补丁类的块关闭后由 `extension.ts` 负责 `unpatch`，`/reload` 后不会残留旧闭包。
 
+### 测试面：哪些导出允许「只被测试引用」
+
+本仓库的测试直接调纯函数，所以有一批导出**只被测试引用**（目前 49 个）。这是刻意的，
+但只在下面四种情况下成立：
+
+1. **算法 / 纯函数 / 组件**：没有更高层的入口能观测到它——`tailByBytes` 的 UTF-8 字节算术、
+   `windowedChildren` 的窗口选择、`ChildResultOverlay` 的鼠标/滚轮行为。绕到渲染层去断言
+   只会变成间接验证。
+2. **契约常量**：图标、配色、窗口行数、文案。测试断言的是「对外承诺的值」，改了本来就该红。
+3. **参照实现（oracle）**：`computeSessionStats` / `collectUsageByKind` 是增量器的简单版本，
+   生产不用，测试拿它当基准逐条比对。
+4. **测试钩子**：`setOverlayUiForTest` 这种显式命名、只给测试用的注入点。
+
+**不成立**的情况是：有更高层入口，却绕过它去断言内部步骤。新增导出时按这四条自检。
+反例（本轮清掉的）：`formatDateTime` 零调用、`COMPACTION_TEXT` 在压缩文案搬进
+`compaction-state.ts` 后成了重复常量——两者都已删除。
+
 ## 测试
 
 ```bash

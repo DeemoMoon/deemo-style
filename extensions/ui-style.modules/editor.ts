@@ -125,10 +125,8 @@ interface LoaderLike {
 	[key: `ui-style:${string}`]: unknown;
 }
 
-/** 分支摘要时的文案。 */
+/** 分支摘要时的文案（压缩文案按原因区分，见 compaction-state.ts 的 `compactionLabel`）。 */
 export const BRANCH_SUMMARY_TEXT = "摘要生成中";
-/** 上下文压缩时的文案。 */
-export const COMPACTION_TEXT = "压缩上下文中";
 
 /** 指示器标题色：与压缩/分支摘要块同一支紫色。 */
 const STATUS_ACCENT: Rgb = ACCENT_VIOLET;
