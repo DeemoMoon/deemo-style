@@ -25,10 +25,6 @@ _Avoid_: 摘要、截断
 块正文左侧的 `⎿` 对齐前缀；正文宽度由 `contentWidthOf()` 统一口径。
 _Avoid_: 缩进（`UI_INDENT` 指整块缩进，不是这一列）、gutter（`GUTTER` 是更外层的对齐列）
 
-**切宽（fit to width）**：
-按终端的**显示宽度**（不是字符数）截断，ANSI 序列与宽字符都算在内。
-_Avoid_: 截断字符串、truncate
-
 ## 动画与主题
 
 **节拍（tick）**：
@@ -43,9 +39,9 @@ _Avoid_: 闪烁、高亮
 思考强度的分档（`off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`），以及它到边框色/文字的映射——边框上色，档位文字不上色。
 _Avoid_: 等级；`thinkingLevel` 是外部字段名，不是本仓库概念
 
-**画面开关（`FEATURES`）**：
+**功能开关（`FEATURES`）**：
 整块功能的总闸：关掉即不注册、不渲染，而不是在渲染路径里逐帧判断。
-_Avoid_: 配置项、feature flag（指代**单个**开关时用「开关」）
+_Avoid_: 画面开关、配置项、feature flag（指代**单个**开关时用「开关」）
 
 ## 补丁
 

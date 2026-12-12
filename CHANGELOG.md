@@ -2,6 +2,18 @@
 
 ## [未发布]
 
+### 清理：删掉过时的待做清单，修正文档里的过时内容
+
+- 删除 `docs/TODO-overlays.md`：那是早期不成熟的 overlay 候选清单（25 个点子 + 旧版 pi 源码核对），
+  overlay 基建与 #24 自检落地后，剩下的条目改由 `.scratch/` 工单流程管理。
+- `docs/DESIGN-new-session-wizard.md`：去掉指向已删清单的引用，标注「设计稿、实施前对着当前 pi 重核」。
+- `README`：`-e` 的包来源限制去掉「1.5.2 里」这种版本绑定断言；功能表补上「兼容性自检」；
+  键位表补 `alt+d`；已知限制补全打补丁的对象并指向 `alt+d`；发布段改为 `v<版本>` 占位，
+  并注明「CHANGELOG 顶部版本号要与最新 tag 对齐」（当前 tag 停在 v1.2.0，落后于 1.3.x）。
+- `GLOSSARY.md`：删掉没人用的「切宽」，「画面开关」改为代码与文档都在用的「功能开关」。
+- 测试里的个人绝对路径（`/home/sunqiulei/...`）改成中性路径；其中一条依赖「路径在 home 下」的
+  用例改成用 `homedir()` 现算，避免换机器就失效。
+
 ### 新增：overlay 基建 + 兼容性自检（`alt+d`）
 
 - **`overlay.ts`（overlay 面板基建）**：把「居中浮层的外框 + 滚动窗口 + 导航键 + 鼠标滚轮 + 宽度变化重排」抽成一处。外框复用 `framePanel`、视口与夹取复用 `panelViewport`/`clampScroll`；导航键做成纯函数 `overlayNavAction`（`↑↓/jk`、`PgUp/PgDn`、`Home/End`、`g/G`、`Esc/q`）。调用方只给「标题 + 行 + 可选 `rebuild(innerWidth)` + 可选 `onKey`」——后续面板从"抄一遍外壳"变成"写内容"。

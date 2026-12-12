@@ -66,7 +66,6 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `startup.ts` | 启动页**生命周期**（65 行）：`session_start` 时取缓存或触发扫描、把结果喂给 header、`reload` 时清缓存。扫描/缓存/渲染分别在 `resource-scan` / `resource-cache` / `startup-view` |
 | `lifecycle.ts` | 原型补丁生命周期（加载 / session_start / session_shutdown） |
 | `extension.ts` | 默认导出：按 `FEATURES` 注册一切 |
-| `TODO-overlays.md` | **待做**：overlay（弹窗）面板候选清单与结论（#1 信息面板已完成） |
 | `DESIGN-new-session-wizard.md` | **设计稿**：新建会话向导（名称/模型/思考/首条消息，未实现） |
 
 ## 开关

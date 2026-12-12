@@ -1,7 +1,7 @@
 # 设计：新建会话向导（new session wizard）
 
 > 状态：**设计稿，未实现**。做之前需要拍板 §9 的几个问题。
-> 编号对应 `TODO-overlays.md` 的 #13。
+> 原始编号 #13（旧 overlay 候选清单已删除；实施时按 `.scratch/` 工单流程立项）。
 
 ---
 
@@ -45,7 +45,7 @@
 ### W1 · 单页 overlay 表单（好看，成本高）
 一个弹窗四行字段：`名称 / 模型 / 思考 / 首条消息`，`Tab`·`↑↓` 换字段，`←→` 改选项，`Enter` 提交，`Esc` 取消，`Ctrl+G` 恢复默认。
 
-- 依赖 `overlay.ts` 基建（见 `TODO-overlays.md` §3）+ `Input` 组件焦点管理；
+- 依赖 `overlay.ts` 基建（已落地）+ `Input` 组件焦点管理；
 - 成本 **~200 行（在 W2 之上叠加）**，且弹窗内多行 prompt 编辑体验要额外打磨。
 
 > 建议：**先做 W2**，对外接口保持 `runNewSessionWizard(ctx, ui)` 不变，以后想漂亮再换 W1。
@@ -63,7 +63,7 @@
 
 ---
 
-## 4. 执行时序（关键，已核对 1.5.2 源码）
+## 4. 执行时序（关键；下面是 1.5.2 源码的核对结果，**实施前请对着当前 pi 重核**）
 
 ```ts
 export async function runNewSessionWizard(ctx, ui) {

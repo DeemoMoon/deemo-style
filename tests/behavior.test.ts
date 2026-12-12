@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -1433,7 +1433,7 @@ test("会话信息面板：内容 / 边框宽度 / 关闭 / 刷新", async () =>
 	// 统计 buildSessionProjection 次数：按 r 只该重建一次（不是两次）
 	let projections = 0;
 	const sessionManager = {
-		getCwd: () => "/home/sunqiulei/proj/demo",
+		getCwd: () => join(homedir(), "proj/demo"),
 		getSessionId: () => "01JC-abcdef",
 		getSessionName: () => "重构 ui-style",
 		getLeafId: () => "e4",
@@ -1451,7 +1451,7 @@ test("会话信息面板：内容 / 边框宽度 / 关闭 / 刷新", async () =>
 	let panel = null;
 	const ctx = {
 		mode: "tui",
-		cwd: "/home/sunqiulei/proj/demo",
+		cwd: join(homedir(), "proj/demo"),
 		model: { id: "demo-model", provider: "demo", contextWindow: 200000, reasoning: true },
 		scopedModels: [],
 		modelRegistry: {
@@ -2840,7 +2840,7 @@ test("subagent 面板：任务描述换行显示完整（不截断）", async ()
 	const panel = resolver("subagent", () => undefined);
 
 	const task =
-		"在 /home/sunqiulei/Pi开发/deemo-style/extensions/ui-style.modules 里，统计两个文件各有多少行，" +
+		"在 /home/user/work/deemo-style/extensions/ui-style.modules 里，统计两个文件各有多少行，" +
 		"并说一句话说明这两个文件的分工。纯文本回答，不要表格。";
 	const ctx = panelContext({ isPartial: true, state: { startedAt: Date.now() - 3000 } });
 	const lines = panel.renderCall({ agent: "scout", task }, theme, ctx).render(70).map(strip);
@@ -2851,7 +2851,7 @@ test("subagent 面板：任务描述换行显示完整（不截断）", async ()
 	for (const line of body.slice(1)) assert.doesNotMatch(line, /⎿/);
 
 	const joined = body.join("").replace(/\s+/g, "");
-	assert.ok(joined.includes("在/home/sunqiulei"), "任务开头应完整");
+	assert.ok(joined.includes("在/home/user"), "任务开头应完整");
 	assert.ok(joined.includes("不要表格。"), "任务结尾应完整（不能截断）");
 });
 
@@ -2981,7 +2981,7 @@ test("subagent 面板：任意终端宽度下任务描述都不会被兜底截�
 	const panel = resolver("subagent", () => undefined);
 
 	const task =
-		"在 /home/sunqiulei/Pi开发/deemo-style/extensions/ui-style.modules 里，确认一个常量的值，" +
+		"在 /home/user/work/deemo-style/extensions/ui-style.modules 里，确认一个常量的值，" +
 		"并说明它控制什么。纯文本回答，不要表格，不要分析，也不要改代码。";
 	const ctx = panelContext({ isPartial: true, state: { startedAt: Date.now() - 3000 } });
 	const norm = (text) => text.replace(/\s+/g, "");

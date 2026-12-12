@@ -83,9 +83,9 @@ pi install C:\Users\<你>\Downloads\deemo-style
 #    <agent-dir>\extensions\ui-style.modules\
 ```
 
-几条实测过的注意点（pi **1.6.0**）：
+几条实测过的注意点：
 
-- **`-e` 只接受"文件 / 目录路径"**，`pi -e git:…`、`pi -e npm:…` 这种包来源在 1.5.2 里不生效（会被当成一个不存在的路径而**静默跳过**，不报错）。
+- **`-e` 只接受"文件 / 目录路径"**，`pi -e git:…`、`pi -e npm:…` 这种包来源不会被加载（会被当成不存在的路径而**静默跳过**，不报错）。
 - **支持** `git:github.com/DeemoMoon/deemo-style`、`https://github.com/DeemoMoon/deemo-style`；
   **不支持** scp 形式 `git@github.com:DeemoMoon/deemo-style.git`（`parseGitUrl` 解析不出来，会被当成本地路径）。
   也就是说：`git clone` 用 SSH 没问题，但 `pi install` 要写成 `git:github.com/DeemoMoon/deemo-style`。
@@ -116,12 +116,14 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | 启动页 | logo + 上下文文件 / 技能 / 扩展清单（异步扫描，不卡首帧） |
 | 会话信息面板 | `alt+i` 打开：会话名、模型、思考强度可直接改；**上下文按来源拆分**（系统提示词/工具定义/项目上下文/技能/扩展/对话/图片…，估算值按 pi 上报的总量归一化）；会话总时长、分支、目录、**费用与总 token**、已加载的技能/扩展/MCP 一屏看完 |
 | 阅读辅助 | 长回复生成结束后，视口自动回到这条回复的开头（不再停在末尾） |
+| 兼容性自检 | `alt+d` 打开：逐条列出扩展依赖的 pi 内部零件（包导出 / `pi` 实例 API / `ctx.*` / 7 个原型补丁的 12 个槽位）还在不在，升级 pi 后一眼看出哪块补丁的前提没了 |
 
 ## 键位
 
 | 键 | 作用 |
 |---|---|
 | `alt+i` | 打开/关闭会话信息面板 |
+| `alt+d` | 打开/关闭兼容性自检面板（滚动：`↑↓` `PgUp`/`PgDn` `g`/`G`，`Esc` 关闭） |
 | 面板内 `Tab` / `↑↓` | 切换焦点行（会话名 / 模型 / 思考强度） |
 | 面板内 `Enter` | 会话名 → 改名；模型/思考 → 打开下拉列表 |
 | 面板内 `←→` | 快速切换模型 / 思考档位 |
@@ -160,8 +162,8 @@ export const FEATURES = {
 ## 已知限制
 
 - 扩展会给 pi 的 `AssistantMessageComponent` / `UserMessageComponent` / `SkillInvocationMessageComponent` /
-  `BashExecutionComponent` 打原型补丁。pi 大版本升级后如果内部结构变了，样式会**静默退回原生渲染**（不会炸 TUI），
-  此时更新本扩展即可。
+  `BashExecutionComponent` / 两个摘要块 / `Loader` / `CustomEditor` 打原型补丁。pi 大版本升级后如果内部结构变了，
+  样式会**静默退回原生渲染**（不会炸 TUI）。升级后先按 `alt+d` 看「兼容性自检」，哪项变红就是哪块补丁的前提没了。
 - 信息面板的模型/思考改动**不会持久化**（pi 的扩展 API 没有 `persist`）。
 - 鼠标在 tmux / zellij 下不上报"纯移动"，但点击和滚轮正常。
 - 本扩展默认折叠思考块；pi 设置里的 `hideThinkingBlock: false` 在扩展启用期间会被默认折叠覆盖，
@@ -172,10 +174,11 @@ export const FEATURES = {
 ```bash
 cd deemo-style
 git push                                     # remote: git@github.com:DeemoMoon/deemo-style.git（默认分支 master）
-git tag v1.2.0 && git push origin v1.2.0     # 之后可用 git:…@v1.2.0 固定版本
+git tag v<版本> && git push origin v<版本>    # 之后可用 git:…@v<版本> 固定版本
 ```
 
 没有 `package.json` 就没有 `version` 字段，所以版本靠 **git tag** 表达，更新说明写在本文件与 `CHANGELOG.md`。
+**CHANGELOG 顶部的版本号要和最新 tag 对齐**（当前 tag 落后于 CHANGELOG 的 1.3.x 好几个版本，发布时补上）。
 
 改完代码后：
 
@@ -183,7 +186,7 @@ git tag v1.2.0 && git push origin v1.2.0     # 之后可用 git:…@v1.2.0 固�
 bash scripts/smoke.sh          # 测试 + 静态检查 + 干净环境安装 + 真实加载
 # 更新 CHANGELOG.md，然后提交；版本用 git tag 表达（本仓库没有 package.json）
 git commit -am "feat: ..." && git push
-git tag v1.2.0 && git push origin v1.2.0
+git tag v<版本> && git push origin v<版本>
 ```
 
 ## 目录结构
