@@ -6,8 +6,10 @@
  * 压缩设置（预留 token）。任何一项拿不到都按降级规则处理，不编造。
  */
 
+import { readFileSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { contextBreakdown, type ContextMessageLike, type ContextPartKey } from "./context-breakdown.ts";
+import { getStartupData } from "./resource-cache.ts";
 import { contextUsageCached } from "./text.ts";
 import { openOverlay } from "./overlay.ts";
 import { buildContextPanelModel, renderContextPanelLines, type ContextCategoryInput } from "./context-panel-view.ts";
@@ -89,14 +91,23 @@ function compactionSettings(pi: ExtensionAPI): { reserveTokens: number | null; e
 
 const partChars = (parts: Map<string, number>, key: ContextPartKey): number => parts.get(key) ?? 0;
 
+/** 拿不到系统提示选项时的降级明细来源（投影 sections / 扫描到的技能与上下文文件）。 */
+export interface ContextFallback {
+	sections?: Record<string, string>;
+	skills?: readonly { name: string; descriptionChars?: number }[];
+	contextFiles?: readonly { path: string; chars: number }[];
+}
+
 /** 组装 7 类输入。 */
 function collectContextCategories(input: {
 	breakdownParts: readonly { key: ContextPartKey; chars: number }[];
 	options: ReturnType<typeof systemPromptOptions>;
 	tools: readonly ToolLike[];
+	fallback?: ContextFallback;
 }): ContextCategoryInput[] {
 	const parts = new Map(input.breakdownParts.map((part) => [part.key as string, part.chars]));
 	const options = input.options;
+	const fallback = input.fallback ?? {};
 	const mcpTools = input.tools.filter(isMcpTool);
 	const otherTools = input.tools.filter((tool) => !isMcpTool(tool));
 	const mcpChars = mcpTools.reduce((acc, tool) => acc + declChars(tool), 0);
@@ -120,6 +131,15 @@ function collectContextCategories(input: {
 		if (options.appendSystemPrompt) systemItems.push({ label: "追加提示", chars: options.appendSystemPrompt.length });
 		const covered = systemItems.reduce((acc, item) => acc + item.chars, 0);
 		if (covered < systemChars) systemItems.push({ label: "其它系统提示", chars: systemChars - covered });
+	} else if (fallback.sections) {
+		for (const [name, text] of Object.entries(fallback.sections)) {
+			if (typeof text !== "string" || text.length === 0) continue;
+			if (name in SECTION_LABELS) systemItems.push({ label: SECTION_LABELS[name]!, chars: text.length });
+			else if (name === "tools" || name === "project_context" || name === "skills") continue;
+			else extensionSectionItems.push({ label: name, chars: text.length });
+		}
+		const covered = systemItems.reduce((acc, item) => acc + item.chars, 0);
+		if (covered < systemChars) systemItems.push({ label: "其它系统提示", chars: systemChars - covered });
 	} else if (systemChars > 0) {
 		systemItems.push({ label: "整段（无法细分）", chars: systemChars });
 	}
@@ -132,6 +152,13 @@ function collectContextCategories(input: {
 		for (const file of options.contextFiles) {
 			if (typeof file.content !== "string") continue;
 			projectItems.push({ label: file.path.split(/[\\/]/).pop() ?? file.path, chars: file.content.length });
+		}
+		const covered = projectItems.reduce((acc, item) => acc + item.chars, 0);
+		if (covered < projectChars) projectItems.push({ label: "其它上下文文件", chars: projectChars - covered });
+	} else if (fallback.contextFiles && fallback.contextFiles.length > 0) {
+		for (const file of fallback.contextFiles) {
+			if (file.chars <= 0) continue;
+			projectItems.push({ label: file.path.split(/[\\/]/).pop() ?? file.path, chars: file.chars });
 		}
 		const covered = projectItems.reduce((acc, item) => acc + item.chars, 0);
 		if (covered < projectChars) projectItems.push({ label: "其它上下文文件", chars: projectChars - covered });
@@ -160,6 +187,13 @@ function collectContextCategories(input: {
 	if (options) {
 		for (const skill of options.skills) {
 			const chars = (skill.description ?? "").length;
+			if (chars > 0) skillItems.push({ label: skill.name, chars });
+		}
+		const covered = skillItems.reduce((acc, item) => acc + item.chars, 0);
+		if (covered < skillsChars) skillItems.push({ label: "技能包装/其它", chars: skillsChars - covered });
+	} else if (fallback.skills && fallback.skills.length > 0) {
+		for (const skill of fallback.skills) {
+			const chars = skill.descriptionChars ?? 0;
 			if (chars > 0) skillItems.push({ label: skill.name, chars });
 		}
 		const covered = skillItems.reduce((acc, item) => acc + item.chars, 0);
@@ -212,10 +246,32 @@ export async function showContextPanel(pi: ExtensionAPI, ctx: ExtensionContext):
 	const tools = allTools(pi);
 	const compaction = compactionSettings(pi);
 
+	const cwd = ctx.sessionManager.getCwd() || ctx.cwd;
+	const startup = await getStartupData(cwd).catch(() => undefined);
+	let projectionSections: Record<string, string> | undefined;
+	for (const message of messages) {
+		const sections = (message as { role?: string; sections?: Record<string, string> }).sections;
+		if ((message as { role?: string }).role === "system" && sections) {
+			projectionSections = sections;
+			break;
+		}
+	}
+	const fileChars = (path: string): number => {
+		try {
+			return readFileSync(path, "utf8").length;
+		} catch {
+			return 0;
+		}
+	};
 	const categories = collectContextCategories({
 		breakdownParts: breakdown.parts.map((part) => ({ key: part.key, chars: part.chars })),
 		options,
 		tools,
+		fallback: {
+			sections: projectionSections,
+			skills: startup?.skills.map((skill) => ({ name: skill.name, descriptionChars: skill.descriptionChars })),
+			contextFiles: startup?.context.map((path) => ({ path, chars: fileChars(path) })),
+		},
 	});
 	const model = buildContextPanelModel({
 		categories,

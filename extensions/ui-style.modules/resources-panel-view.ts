@@ -224,12 +224,14 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 
 	const groupLine = (label: string, rows: readonly ResourceSkillRow[], colorize: (text: string) => string) => {
 		if (rows.length === 0) return;
-		const pad = " ".repeat(Math.max(0, 8 - label.length));
+		// 标签按显示宽度补齐（中文 2 列），三组的前缀才能落在同一列。
+		const pad = " ".repeat(Math.max(0, 6 - visibleWidth(label)));
+		const first = `  ${label}${pad}  `;
 		const items = rows.map((row) => {
-			const text = row.sizeTokens === undefined ? row.name : `${row.name} ${formatTokens(row.sizeTokens)}`;
+			const text = row.sizeTokens === undefined ? row.name : `${row.name} ${formatTokens(row.sizeTokens)} tok`;
 			return colorize(text);
 		});
-		lines.push(...wrapItems(items, `  ${label}${pad}`, " ".repeat(10), width));
+		lines.push(...wrapItems(items, first, " ".repeat(visibleWidth(first)), width));
 	};
 	groupLine("已载", model.loaded, (text) => fg24(ACCENT_GREEN, text));
 	groupLine("启用", model.enabled, (text) => text);
@@ -238,7 +240,7 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 	lines.push("");
 	const extItems = model.extensions.map((row) =>
 		row.toolCount && row.toolCount > 0
-			? `${row.name} · ${row.toolCount} 工具 · ${formatTokens(row.sizeTokens ?? 0)}`
+			? `${row.name} · ${row.toolCount} 工具 · ${formatTokens(row.sizeTokens ?? 0)} tok`
 			: row.name,
 	);
 	const extPad = " ".repeat(Math.max(0, 7 - `扩展 ${model.extensions.length}`.length));
@@ -249,7 +251,7 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 			: model.mcp.map((row) =>
 					row.toolCount === undefined
 						? row.name
-						: `${row.name} · ${row.toolCount} 工具 · ${formatTokens(row.sizeTokens ?? 0)}`,
+						: `${row.name} · ${row.toolCount} 工具 · ${formatTokens(row.sizeTokens ?? 0)} tok`,
 				);
 	const mcpPad = " ".repeat(Math.max(0, 7 - `MCP ${model.mcp.length}`.length));
 	lines.push(...wrapItems(mcpItems, `MCP ${model.mcp.length}${mcpPad}`, " ".repeat(11), width));

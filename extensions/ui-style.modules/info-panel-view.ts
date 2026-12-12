@@ -260,26 +260,6 @@ function cellsLine(cells: Cell[], width: number, theme: Theme): string {
 	return truncateToWidth(IND + parts.join(" ".repeat(CELL_GAP)), width, "");
 }
 
-/** 数值行：标签左对齐、值右对齐到各自单元格的右缘（read-only 数值用）。 */
-function numericCellsLine(cells: Cell[], width: number, theme: Theme): string {
-	if (cells.length === 0) return "";
-	const usable = Math.max(0, width - visibleWidth(IND));
-	const share = Math.floor((usable - CELL_GAP * (cells.length - 1)) / cells.length);
-	const parts: string[] = [];
-	let used = 0;
-	for (let i = 0; i < cells.length; i++) {
-		const remainingGaps = CELL_GAP * (cells.length - 1 - i);
-		const budget = i === cells.length - 1 ? Math.max(0, usable - used - remainingGaps) : Math.max(0, share);
-		const cell = cells[i]!;
-		const label = cell.label === "" ? "" : theme.fg("muted", cell.label);
-		const pad = Math.max(2, budget - visibleWidth(cell.label) - visibleWidth(cell.value));
-		parts.push(truncateToWidth(`${label}${" ".repeat(pad)}${cell.value}`, budget, "…"));
-		if (i < cells.length - 1) used += budget + CELL_GAP;
-		else used += budget;
-	}
-	return truncateToWidth(IND + parts.join(" ".repeat(CELL_GAP)), width, "");
-}
-
 /** 可编辑行：焦点行前面加 ▸，标签与值都用强调色。 */
 /** `fieldRow` 的参数（以前是 10 个位置参数，调用点里混排的 `false`/`""`/`0` 极易错位）。 */
 export interface FieldRowOptions {
@@ -495,7 +475,7 @@ export function buildSessionInfoRows(
 	}
 	// 累计用时（activeMs：用户提问 → 该轮最后一条）与轮次/条目（数值行右对齐）。
 	rows.push({
-		text: numericCellsLine(
+		text: cellsLine(
 			[
 				{ label: "用时", value: plain(formatDuration(stats.activeMs)) },
 				{ label: "轮次", value: plain(`${stats.turnCount} 轮 · ${view.entryCount} 条目`) },
@@ -522,7 +502,7 @@ export function buildSessionInfoRows(
 	});
 	// Token：输入不含缓存读写，Total 含缓存读写（与 SessionStats 口径一致）。
 	rows.push({
-		text: numericCellsLine(
+		text: cellsLine(
 			[
 				{ label: "输入", value: plain(formatTokens(stats.inputTokens)) },
 				{ label: "输出", value: plain(formatTokens(stats.outputTokens)) },
@@ -535,7 +515,7 @@ export function buildSessionInfoRows(
 	// 缓存：没出现过读写时整行 `--`，不误报 0%。
 	const hitRate = stats.hasCache ? `${(stats.cacheHitRate ?? 0).toFixed(1)}%` : "--";
 	rows.push({
-		text: numericCellsLine(
+		text: cellsLine(
 			[
 				{ label: "命中", value: plain(stats.hasCache ? formatTokens(stats.cacheReadTokens) : "--") },
 				{ label: "写入", value: plain(stats.hasCache ? formatTokens(stats.cacheWriteTokens) : "--") },
@@ -546,7 +526,7 @@ export function buildSessionInfoRows(
 		),
 	});
 	rows.push({
-		text: numericCellsLine(
+		text: cellsLine(
 			[{ label: "费用", value: plain(`￥${(stats.cost * USD_TO_CNY).toFixed(2)}`) }],
 			inner,
 			theme,

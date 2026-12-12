@@ -1125,7 +1125,8 @@ test("状态栏第二行：技能只显示 Skill(已载/启用/总)，不再铺�
 		const afterMatch = /Skill\((\d+)\/(\d+)\/(\d+)\)/.exec(after);
 		assert.ok(afterMatch, after);
 		assert.equal(Number(afterMatch[1]), 1, after);
-		assert.equal(Number(afterMatch[2]), Number(enabled0) + 1, after);
+		// 启用不含已载：加载一个技能时启用数不变，只已载/总数 +1。
+		assert.equal(Number(afterMatch[2]), Number(enabled0), after);
 		assert.equal(Number(afterMatch[3]), Number(total0) + 1, after);
 		// loaded 数取绿。
 		const rawAfter = footer.render(120)[1] ?? "";
@@ -2341,8 +2342,8 @@ test("上下文面板：alt+c 打开后渲染网格与 7 类汇总，降级路�
 	const text = strip(component.render(74).join("\n"));
 	assert.ok(text.includes("系统提示词"), text);
 	assert.ok(text.includes("剩余"), text);
-	// 降级：没有系统提示选项 → 整段；没有压缩设置 → 预留 --
-	assert.ok(text.includes("整段（无法细分）"), text);
+	// 降级：系统提示选项拿不到时，用投影 sections 细分（不再整段）；压缩设置缺失 → 预留 --
+	assert.ok(text.includes("基础说明"), text);
 	assert.ok(text.includes("--"), text);
 	for (const width of [40, 80, 120]) {
 		for (const line of component.render(width)) {

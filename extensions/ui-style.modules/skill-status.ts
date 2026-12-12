@@ -68,25 +68,22 @@ export function buildSkillStatuses(
 	return statuses;
 }
 
-/**
- * 已知清单：三个数齐全，且恒有 `loaded ≤ enabledWithLoaded ≤ total`
- * （`countSkillStates` 构造）。
- */
+/** 已知清单：已载（loaded）、启用（enabled，**不含已载**）、总数（total，含未启用）。 */
 export interface KnownSkillCounts {
 	loaded: number;
-	enabledWithLoaded: number;
+	enabled: number;
 	total: number;
 }
 
 /**
  * 清单未扫到（扫描飞行中或失败）：只知道已载，另两位未知（显示成 `-`）。
  *
- * `enabledWithLoaded` 特意不叫 `enabled`：`SkillStatus.state === "enabled"` 是**不含**
+ * ：`SkillStatus.state === "enabled"` 是**不含**
  * loaded 的三态之一，同一个词两种含义最容易读错（见 GLOSSARY「技能计数」条）。
  */
 export interface UnknownSkillCounts {
 	loaded: number;
-	enabledWithLoaded?: undefined;
+	enabled?: undefined;
 	total?: undefined;
 }
 
@@ -95,18 +92,16 @@ export type SkillCounts = KnownSkillCounts | UnknownSkillCounts;
 /**
  * 从三态清单算出 `Skill(已载/启用/总)` 的三个数。
  *
- * `enabledWithLoaded` 把「非 disabled」都计入（含 loaded）、`total` 就是条数（含 disabled），
- * 所以恒有 `loaded ≤ enabledWithLoaded ≤ total`——不会再出现「已加载 5 个但只有 3 个启用」这种自相矛盾的显示。
+ * `enabled` 只数「启用但未载」的条目（用户要求：已载不算进启用），`total` 是全部条数。
  */
 export function countSkillStates(statuses: readonly SkillStatus[]): KnownSkillCounts {
 	let loaded = 0;
-	let enabledWithLoaded = 0;
+	let enabled = 0;
 	for (const status of statuses) {
 		if (status.state === "loaded") loaded += 1;
-		// enabled 含 loaded：除 disabled 外都算「名称+描述已进系统提示」。
-		if (status.state !== "disabled") enabledWithLoaded += 1;
+		else if (status.state === "enabled") enabled += 1;
 	}
-	return { loaded, enabledWithLoaded, total: statuses.length };
+	return { loaded, enabled, total: statuses.length };
 }
 
 /**
@@ -120,7 +115,7 @@ export function countSkillStates(statuses: readonly SkillStatus[]): KnownSkillCo
 export function formatSkillCounts(counts: SkillCounts): string {
 	const loadedText = counts.loaded > 0 ? fg24(ACCENT_GREEN, String(counts.loaded)) : String(counts.loaded);
 	if (counts.total === undefined) return `Skill(${loadedText}/-/-)`;
-	const enabled = Math.max(counts.loaded, counts.enabledWithLoaded);
+	const enabled = Math.max(counts.loaded, counts.enabled);
 	const total = Math.max(enabled, counts.total);
 	if (total === 0) return "";
 	return `Skill(${loadedText}/${enabled}/${total})`;

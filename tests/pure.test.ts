@@ -2109,26 +2109,26 @@ test("A1 回归：第二个模块实例 patch 同一槽位时，original 必须�
 	assert.deepEqual(calls, ["pi"], "unpatch 后必须回到 pi 的原方法");
 });
 
-test("countSkillStates：已启用含完全加载、总数含未启用，三数恒单调", () => {
+test("countSkillStates：已载/启用（不含已载）/总数（含未启用）分别计数", () => {
 	const statuses = [
 		{ name: "a", state: "loaded" },
 		{ name: "b", state: "enabled" },
 		{ name: "c", state: "disabled" },
 		{ name: "d", state: "enabled" },
 	];
-	// loaded=1；enabledWithLoaded = loaded + enabled = 1 + 2 = 3；total 含 disabled = 4。
-	assert.deepEqual(countSkillStates(statuses), { loaded: 1, enabledWithLoaded: 3, total: 4 });
+	// loaded=1；enabled 只数「启用未载」= 2；total 含 disabled = 4（已载不算进启用）。
+	assert.deepEqual(countSkillStates(statuses), { loaded: 1, enabled: 2, total: 4 });
 
 	// 空清单：三个都是 0（真零要不要隐藏由 formatSkillCounts 决定，不在这层）。
-	assert.deepEqual(countSkillStates([]), { loaded: 0, enabledWithLoaded: 0, total: 0 });
+	assert.deepEqual(countSkillStates([]), { loaded: 0, enabled: 0, total: 0 });
 
-	// 全是 loaded：enabledWithLoaded 与 total 必须跟上（loaded ≤ enabledWithLoaded ≤ total）。
+	// 全是 loaded：enabled 为 0，total 跟上。
 	assert.deepEqual(
 		countSkillStates([
 			{ name: "x", state: "loaded" },
 			{ name: "y", state: "loaded" },
 		]),
-		{ loaded: 2, enabledWithLoaded: 2, total: 2 },
+		{ loaded: 2, enabled: 0, total: 2 },
 	);
 });
 
@@ -2136,11 +2136,11 @@ test("formatSkillCounts：Skill(已载/启用/总)，只给 loaded 上绿；未�
 	const GREEN = "\x1b[38;2;95;191;127m";
 
 	// 三个数都知道：只有 loaded 那一位带绿，其余不包 SGR。
-	const known = formatSkillCounts({ loaded: 1, enabledWithLoaded: 2, total: 3 });
+	const known = formatSkillCounts({ loaded: 1, enabled: 2, total: 3 });
 	assert.equal(known, `Skill(${GREEN}1\x1b[39m/2/3)`);
 
 	// loaded=0：不上绿（0 不是“有东西进了上下文”）。
-	assert.equal(formatSkillCounts({ loaded: 0, enabledWithLoaded: 3, total: 3 }), "Skill(0/3/3)");
+	assert.equal(formatSkillCounts({ loaded: 0, enabled: 3, total: 3 }), "Skill(0/3/3)");
 
 	// 扫描未回：enabledWithLoaded/total 写成 -；loaded 仍带绿。
 	assert.equal(formatSkillCounts({ loaded: 2 }), `Skill(${GREEN}2\x1b[39m/-/-)`);
@@ -2149,12 +2149,12 @@ test("formatSkillCounts：Skill(已载/启用/总)，只给 loaded 上绿；未�
 
 	// 损坏的计数（启用/总数小于已载）也守住单调：内部 clamp，不输出 2/1/0。
 	assert.equal(
-		formatSkillCounts({ loaded: 2, enabledWithLoaded: 1, total: 0 }),
+		formatSkillCounts({ loaded: 2, enabled: 1, total: 0 }),
 		`Skill(${GREEN}2\x1b[39m/2/2)`,
 	);
 
 	// 真零：整段空串，由调用方决定连分隔符一起不拼。
-	assert.equal(formatSkillCounts({ loaded: 0, enabledWithLoaded: 0, total: 0 }), "");
+	assert.equal(formatSkillCounts({ loaded: 0, enabled: 0, total: 0 }), "");
 });
 
 test("buildSkillStatuses：清单未到 / 三态合并 / 清单外仍加载，三条规则都住在纯函数里", () => {
@@ -2381,6 +2381,18 @@ test("context panel：7 类汇总占窗口、格子按最大余数分配、预�
 		"../extensions/ui-style.modules/context-panel-view.ts"
 	);
 	assert.deepEqual(largestRemainder([1, 1, 1], 10), [4, 3, 3]);
+	// 非零类至少占 1 格：预算不够也各给一格（允许略超真实占比）。
+	const tiny = buildContextPanelModel({
+		categories: [
+			{ key: "system" as const, label: "系统提示词", chars: 400, items: [] },
+			{ key: "project" as const, label: "项目上下文", chars: 300, items: [] },
+			{ key: "skills" as const, label: "技能提示词", chars: 200, items: [] },
+		],
+		windowTokens: 1_000_000,
+		usedTokens: 10,
+		reserveTokens: null,
+	});
+	assert.deepEqual(tiny.categories.map((c) => c.cells), [1, 1, 1], "每类至少 1 格");
 
 	const categories = [
 		{ key: "messages" as const, label: "对话消息", chars: 4000, items: [{ label: "助手回复", chars: 2500 }, { label: "用户消息", chars: 1500 }] },

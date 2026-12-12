@@ -119,9 +119,17 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 
 	const usedPercent = windowTokens > 0 ? (baseTokens / windowTokens) * 100 : 0;
 	const usedCells = Math.max(0, Math.min(GRID_CELLS, Math.round(usedPercent)));
-	const cellCounts = largestRemainder(models.map((model) => model.chars), usedCells);
+	// 每个非零类**至少占 1 格**（用户要求：占比再小也要显示）；不够分时允许略超真实占比。
+	const nonZero = models.filter((model) => model.chars > 0);
+	const targetCells = Math.max(usedCells, Math.min(GRID_CELLS, nonZero.length));
+	const cellCounts = models.map((model) => (model.chars > 0 ? 1 : 0));
+	const remaining = Math.max(0, targetCells - cellCounts.reduce((acc, value) => acc + value, 0));
+	const extras = largestRemainder(
+		models.map((model) => (model.chars > 0 ? model.chars : 0)),
+		remaining,
+	);
 	models.forEach((model, index) => {
-		model.cells = cellCounts[index] ?? 0;
+		model.cells = (cellCounts[index] ?? 0) + (extras[index] ?? 0);
 	});
 
 	const reserveTokens = input.reserveTokens !== null && input.reserveTokens > 0 ? input.reserveTokens : null;
