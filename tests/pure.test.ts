@@ -2406,10 +2406,11 @@ test("context panel：7 类汇总占窗口、格子按最大余数分配、预�
 	assert.equal(model.baseTokens, 5000);
 	assert.equal(model.categories[0]?.tokens, 2500);
 	assert.equal(Math.round(model.percent * 10) / 10, 5, "已用占窗口 5%");
-	assert.equal(model.reserveCells, 16);
-	assert.equal(model.freeCells, 79);
+	// 网格 12×9 = 108 格：16% → 17 格预留；5% → 5 格已用；其余 86 空格。
+	assert.equal(model.reserveCells, 17);
+	assert.equal(model.freeCells, 86);
 	assert.equal(model.grid.filter((cell) => cell >= 0).length, 5, "已用格 5");
-	assert.equal(model.grid.filter((cell) => cell === -1).length, 16, "预留格 16");
+	assert.equal(model.grid.filter((cell) => cell === -1).length, 17, "预留格 17");
 	assert.equal(model.categories.reduce((acc, c) => acc + c.cells, 0), 5);
 	// 三类（已用/预留/剩余）百分比闭合到 100。
 	const sum = model.categories.reduce((acc, c) => acc + c.percent, 0) + model.reservePercent + model.freePercent;

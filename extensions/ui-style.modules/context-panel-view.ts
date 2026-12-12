@@ -74,7 +74,11 @@ const CATEGORY_COLORS: Record<ContextCategoryKey, readonly [number, number, numb
 	other: CONTEXT_PART_COLORS.other,
 };
 
-const GRID_CELLS = 100;
+// 网格 12 列 × 9 行：宽 23 列，恰好等于下方三列明细的单列宽；行数与右侧汇总
+// （7 类 + 预留 + 剩余）齐平，上下两块天然对齐。
+const GRID_COLS = 12;
+const GRID_ROWS = 9;
+const GRID_CELLS = GRID_COLS * GRID_ROWS;
 const TOP_ITEMS = 8;
 
 /** 最大余数法：把 `total` 个格子按权重分给各项，返回每项格数（和恰为 total）。 */
@@ -118,7 +122,7 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 	models.sort((a, b) => b.tokens - a.tokens || a.key.localeCompare(b.key));
 
 	const usedPercent = windowTokens > 0 ? (baseTokens / windowTokens) * 100 : 0;
-	const usedCells = Math.max(0, Math.min(GRID_CELLS, Math.round(usedPercent)));
+	const usedCells = Math.max(0, Math.min(GRID_CELLS, Math.round((usedPercent / 100) * GRID_CELLS)));
 	// 每个非零类**至少占 1 格**（用户要求：占比再小也要显示）；不够分时允许略超真实占比。
 	const nonZero = models.filter((model) => model.chars > 0);
 	const targetCells = Math.max(usedCells, Math.min(GRID_CELLS, nonZero.length));
@@ -134,7 +138,10 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 
 	const reserveTokens = input.reserveTokens !== null && input.reserveTokens > 0 ? input.reserveTokens : null;
 	const reservePercent = reserveTokens !== null && windowTokens > 0 ? (reserveTokens / windowTokens) * 100 : 0;
-	const reserveCells = Math.min(Math.max(0, GRID_CELLS - usedCells), Math.round(reservePercent));
+	const reserveCells = Math.min(
+		Math.max(0, GRID_CELLS - usedCells),
+		Math.round((reservePercent / 100) * GRID_CELLS),
+	);
 	const freeCells = Math.max(0, GRID_CELLS - usedCells - reserveCells);
 
 	const grid: number[] = [];
@@ -209,9 +216,9 @@ function gridLines(model: ContextPanelModel, theme: Theme): string[] {
 		return fg24(CATEGORY_COLORS[key], "⛁");
 	};
 	const lines: string[] = [];
-	for (let row = 0; row < 10; row += 1) {
+	for (let row = 0; row < GRID_ROWS; row += 1) {
 		const cells: string[] = [];
-		for (let col = 0; col < 10; col += 1) cells.push(cell(model.grid[row * 10 + col] ?? -2));
+		for (let col = 0; col < GRID_COLS; col += 1) cells.push(cell(model.grid[row * GRID_COLS + col] ?? -2));
 		lines.push(cells.join(" "));
 	}
 	return lines;
@@ -233,19 +240,25 @@ function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
 	return lines;
 }
 
+/** 三列明细的单列宽（与顶部网格块同宽，保证上下列对齐）。 */
+function columnWidthOf(width: number): number {
+	return Math.max(12, Math.floor((width - 4) / 3));
+}
+
 function detailLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
 	const lines: string[] = ["明细（类合计降序，类内按大小降序）"];
-	const columnWidth = Math.max(12, Math.floor((width - 4) / 2));
+	const columnWidth = columnWidthOf(width);
 	for (const category of model.categories) {
 		lines.push(`${category.label} ${formatTokens(category.tokens)} · ${pct(category.percent)}`);
 		const cells = category.items.map((item) => {
 			const text = `${item.label} ${formatTokens(item.tokens)} ${pct(item.percent)}`;
 			return visibleWidth(text) > columnWidth ? truncateToWidth(text, columnWidth, "…") : text;
 		});
-		for (let i = 0; i < cells.length; i += 2) {
-			const left = padRight(cells[i] ?? "", columnWidth);
-			const right = cells[i + 1] ?? "";
-			lines.push(`  ${left}  ${right}`.trimEnd());
+		for (let i = 0; i < cells.length; i += 3) {
+			const row = [cells[i] ?? "", cells[i + 1] ?? "", cells[i + 2] ?? ""]
+				.map((text) => padRight(text, columnWidth))
+				.join("  ");
+			lines.push(row.trimEnd());
 		}
 	}
 	return lines;
@@ -255,13 +268,14 @@ function detailLines(model: ContextPanelModel, width: number, theme: Theme): str
 export function renderContextPanelLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
 	const grid = gridLines(model, theme);
 	const summary = summaryLines(model, theme);
-	const leftWidth = grid.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
+	const columnWidth = columnWidthOf(width);
 	const header = `${model.estimated ? "估算 · " : ""}上下文窗口 ${formatTokens(model.windowTokens)} · 已用 ${formatTokens(model.baseTokens)} (${pct(model.percent)})`;
 	const lines: string[] = [header, ""];
+	// 顶部：网格占第一列宽，汇总占其余两列宽；与下方三列明细同一套列宽。
 	const rowCount = Math.max(grid.length, summary.length);
 	for (let i = 0; i < rowCount; i += 1) {
-		const left = padRight(grid[i] ?? "", leftWidth);
-		lines.push(`${left}   ${summary[i] ?? ""}`.trimEnd());
+		const left = padRight(grid[i] ?? "", columnWidth);
+		lines.push(`${left}  ${summary[i] ?? ""}`.trimEnd());
 	}
 	lines.push("");
 	lines.push(...detailLines(model, width, theme));
