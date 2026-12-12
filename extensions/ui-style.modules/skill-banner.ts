@@ -23,11 +23,13 @@ import {
 	UI_INDENT_WIDTH,
 } from "./theme.ts";
 import {
-	collapsePreviewLines,
 	connectorLines,
+} from "./text.ts";
+import {
+	collapsePreviewLines,
 	headLinesOfTexts,
 	moreLinesNoun,
-} from "./text.ts";
+} from "./text-preview.ts";
 import { CachedView } from "./tail.ts";
 import {
 	patchPrototypeSlots,

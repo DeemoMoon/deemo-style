@@ -2402,7 +2402,7 @@ test("subagent 面板：状态/用量/结论等纯函数", async () => {
 		processSummary,
 	} = await import("../extensions/ui-style.modules/subagent-data.ts");
 	// conclusionHead 是「预览取头」这一族的工具，已从子代理域搬到 text.ts。
-	const { conclusionHead } = await import("../extensions/ui-style.modules/text.ts");
+	const { conclusionHead } = await import("../extensions/ui-style.modules/text-preview.ts");
 
 	// 状态标记：running / ok / fail 三种 kind
 	assert.equal(statusMark([subagentChild({ status: "running" })], true).kind, "running");

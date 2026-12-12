@@ -41,9 +41,11 @@ import {
 import {
 	execClockText,
 	liveClockText,
-	takeTail,
 	touchClock,
 } from "./text.ts";
+import {
+	takeTail,
+} from "./text-preview.ts";
 import type { BlockClock } from "./text.ts";
 import { WidthKeyCache } from "./tail.ts";
 import {

@@ -9,7 +9,9 @@ import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works
 import { BOLD_OFF, BOLD_ON, CORAL, RESET_FG } from "./theme.ts";
 import type { ThemeLike } from "./theme.ts";
 import { shortenHome } from "./path-text.ts";
-import { shortenTail } from "./text.ts";
+import {
+	shortenTail,
+} from "./text-preview.ts";
 import { CachedView } from "./tail.ts";
 import type { StartupData } from "./resource-scan.ts";
 

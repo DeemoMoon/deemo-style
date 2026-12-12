@@ -52,13 +52,15 @@ import {
 	connectorLines,
 	formatPanelDuration,
 	liveTitle,
-	conclusionHead,
 	lruGet,
 	lruSet,
 	formatTokens,
-	normalizeNewlines,
 	blockTitle,
 } from "./text.ts";
+import {
+	conclusionHead,
+	normalizeNewlines,
+} from "./text-preview.ts";
 import {
 	compactionLabel,
 	setActiveCompactionReason,

@@ -21,10 +21,12 @@ import {
 import type { ThemeLike } from "./theme.ts";
 import {
 	connectorLines,
-	normalizeNewlines,
 	touchClock,
-	conclusionHead,
 } from "./text.ts";
+import {
+	normalizeNewlines,
+	conclusionHead,
+} from "./text-preview.ts";
 import type { BlockClock } from "./text.ts";
 import { textVersion } from "./content-version.ts";
 import { expandKey } from "./pi-shapes.ts";

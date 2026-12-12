@@ -27,19 +27,13 @@ import {
 	shimmerText,
 } from "../extensions/ui-style.modules/motion.ts";
 import {
-	countTextLines,
 	clockElapsedMs,
-	collapsePreviewLines,
 	execClockText,
 	formatDuration,
 	formatIndentedPreview,
 	formatPanelDuration,
 	formatTokens,
-	headLinesOfTexts,
-	moreLinesNoun,
 	promptTokens,
-	shortenTail,
-	takeTail,
 	resultOutput,
 	lruGet,
 	lruSet,
@@ -47,6 +41,14 @@ import {
 	trimZero,
 	ExtensionStatusText,
 } from "../extensions/ui-style.modules/text.ts";
+import {
+	countTextLines,
+	collapsePreviewLines,
+	headLinesOfTexts,
+	moreLinesNoun,
+	shortenTail,
+	takeTail,
+} from "../extensions/ui-style.modules/text-preview.ts";
 import {
 	cleanText,
 	hasVisibleText,

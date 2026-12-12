@@ -23,7 +23,7 @@ import {
 } from "./theme.ts";
 import {
 	normalizeNewlines,
-} from "./text.ts";
+} from "./text-preview.ts";
 import {
 	stripBom,
 } from "./ansi.ts";

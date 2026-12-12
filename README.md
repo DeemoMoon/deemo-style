@@ -193,7 +193,8 @@ extensions/ui-style.modules/
   ansi.ts           ANSI / 控制字符清洗（stripAnsi / cleanText / hasVisibleText / stripBom）
   theme.ts          FEATURES 开关 / 对齐 / 配色 / 图标 / 连接符 / 颜色基元
   motion.ts         动画层：节拍 / 缓存粒度 / 观感参数 + 标题扫光
-  text.ts           格式化 / 折叠预览 / 上下文缓存 / 文本归一 / 行拼装
+  text.ts           数字/时长格式化、上下文缓存、工具输出、宽度与 LRU 工具
+  text-preview.ts   折叠预览 / 取尾（字符·字节·行·SGR 对齐） / 换行归一 / 行数
   content-version.ts 内容版本号（缓存键用，有界 LRU + 内容哈希）
   tail.ts           CachedView / LiveTailView / IndentedPreviewView
   path-text.ts      路径显示（home 缩写、从左侧截断）

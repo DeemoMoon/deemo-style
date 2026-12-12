@@ -45,10 +45,12 @@ import {
 } from "./theme.ts";
 import {
 	getTimerState,
-	normalizeNewlines,
 	resultOutput,
 	setText,
 } from "./text.ts";
+import {
+	normalizeNewlines,
+} from "./text-preview.ts";
 import {
 	cleanText,
 } from "./ansi.ts";
