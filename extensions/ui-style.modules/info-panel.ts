@@ -17,7 +17,7 @@
  *     相对时长）；分支 → `createSessionStatsComputer(getBranch())`（与状态栏同一套增量实现）；
  *   - 模型/思考 → `ctx.model` / `pi.getThinkingLevel()`；Git 分支 → 打开时
  *     `git rev-parse` 一次（非仓库/detached 分别降级）；
- *   - 打开时取一次快照，按 `r` 重新取（不做常驻刷新，避免与 pi 的帧循环打架）。
+ *   - 打开时取一次快照，按 `r` 重新取会话统计/名称（Git 分支只在打开时取一次）。
  *
  * 重绘纪律（避免闪烁）：
  *   - 面板宽高在打开时就定下来，内容变化只重排、不改盒子尺寸；

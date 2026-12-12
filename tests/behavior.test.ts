@@ -1622,7 +1622,6 @@ test("会话信息面板：内容 / 边框宽度 / 关闭 / 刷新", async () =>
 		"创建",
 		"用时",
 		"轮次",
-		"分支",
 		"输入",
 		"输出",
 		"Total",
@@ -1633,7 +1632,8 @@ test("会话信息面板：内容 / 边框宽度 / 关闭 / 刷新", async () =>
 	}
 	// 概览：累计用时（10:00:00 → 10:03:30 = 3 m 30 s）+ 分支条目数
 	assert.ok(out.includes("3 m 30 s"), `应显示累计用时：\n${out}`);
-	assert.ok(out.includes("4 条目"), `应显示分支条目数：\n${out}`);
+	// 分支行需要真实 Git 仓库：这里 cwd 是假路径，断言「不显示该行」
+	assert.ok(!out.includes("分支"), `非仓库不应显示分支行：\n${out}`);
 	// 上下文段已拆到 alt+c，本面板不再出现
 	assert.ok(!out.includes("上下文构成"), out);
 	// 会话 id 仍然不渲染
@@ -1654,7 +1654,7 @@ test("会话信息面板：内容 / 边框宽度 / 关闭 / 刷新", async () =>
 	const after = render().join("\n");
 	assert.ok(after.includes("5 m 30 s"), `刷新后总时长应为 10:00:00 → 10:05:30：\n${after}`);
 
-	// 按 r 只重建一次投影：refresh() 一次即可（资源清单已拆到别的面板）
+	// 本面板不再读投影（上下文已拆到 alt+c），r 只重算统计快照
 	await new Promise((resolve) => setTimeout(resolve, 80));
 	assert.equal(
 		projections,

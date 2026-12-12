@@ -484,17 +484,19 @@ export function buildSessionInfoRows(
 			theme,
 		),
 	});
-	// Git 分支名（取不到时显示 --，但该行保留；非仓库的判断在组件层）。
-	rows.push({
-		text: cellsLine(
-			[
-				{ label: "分支", value: plain(view.gitBranch ?? "--") },
-				{ label: "条目", value: plain(`${view.entryCount} 条目`) },
-			],
-			inner,
-			theme,
-		),
-	});
+	// Git 分支名 + 条目数：非仓库/取数失败时不显示这一行（工单 06 的口径）。
+	if (view.gitBranch !== undefined) {
+		rows.push({
+			text: cellsLine(
+				[
+					{ label: "分支", value: plain(view.gitBranch) },
+					{ label: "条目", value: plain(`${view.entryCount} 条目`) },
+				],
+				inner,
+				theme,
+			),
+		});
+	}
 	rows.push({
 		text: cellsLine(
 			[

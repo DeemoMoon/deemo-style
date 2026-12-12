@@ -878,7 +878,7 @@ test("buildSessionInfoRows：窄宽度下不超宽，长会话名被截断", () 
 			{ kind: "cache_warm", cost: 0.0012, totalTokens: 300, count: 5 },
 		],
 	};
-	for (const width of [24, 40, 72, 120]) {
+	for (const width of [24, 40, 72, 80, 120]) {
 		const lines = buildSessionInfoRows(view, plainTheme, width).map((row) => row.text);
 		for (const line of lines) {
 			assert.ok(visibleWidth(line) <= width, `width=${width} 超宽：${visibleWidth(line)}\n${stripAnsi(line)}`);

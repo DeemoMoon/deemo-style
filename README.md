@@ -158,6 +158,8 @@ export const FEATURES = {
   summaryBlocks: true,
   jumpToReplyStart: true,
   shimmerTitle: true,
+  contextPanel: true,
+  resourcesPanel: true,
   sessionInfoPanel: true,
   compatCheck: true,
 } as const;
@@ -250,7 +252,7 @@ extensions/ui-style.modules/
   overlay.ts        overlay 基建（浮层外框 / 滚动 / 导航键）
   compat-check.ts   兼容性自检（alt+d）：探测 pi 内部零件
   info-panel.ts     会话信息面板（alt+i，组件与交互）
-  info-panel-view.ts 信息面板的数据与纯渲染层（采集 / 纯函数 / 增量统计器）
+  info-panel-view.ts 信息面板的数据与纯渲染层（纯函数 / 增量统计器）
   info-panel-dropdown.ts 下拉的纯逻辑（选项生成 / 过滤 / 可见行数）
   info-panel-mouse.ts    鼠标命中分类（坐标换算 → 动作，纯函数）
   reading.ts        长回复结束后跳回开头
