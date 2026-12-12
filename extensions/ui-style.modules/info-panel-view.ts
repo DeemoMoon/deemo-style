@@ -550,11 +550,17 @@ export function buildSessionInfoRows(
 		}
 	}
 
-	// 每一行之间空一行（用户要求）；但字段行与其下拉、以及下拉行之间不留空行，
-	// 否则下拉的连续区间会被空行打断。
+	// 每一行之间空一行（用户要求）；字段行与其下拉、以及下拉行之间不留空行，
+	// 否则下拉的连续区间会被空行打断。概览上方、费用下方各补一行空白。
 	const spaced: ContentRow[] = [];
+	spaced.push({ text: "" });
+	const feeIndex = rows.findIndex((row) => row.text.includes("费用"));
 	rows.forEach((row, index) => {
 		spaced.push({ ...row, text: truncateToWidth(row.text, inner, "…") });
+		if (index === feeIndex) {
+			spaced.push({ text: "" });
+			return;
+		}
 		const next = rows[index + 1];
 		if (!next) return;
 		if (next.dropdown === true || row.dropdown === true) return;
