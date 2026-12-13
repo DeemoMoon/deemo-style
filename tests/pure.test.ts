@@ -2813,3 +2813,20 @@ test("overlay 视口：上下留白可配（默认 4 行预留 = 2 边框 + 2 �
 	assert.equal(panelViewport(50, 1000, 6, 42), 40, "50 行 / 85% = 42 盒高 → 可视 40");
 	assert.equal(panelViewport(24, 1000, 6, 20), 18, "24 行时终端约束先到");
 });
+
+test("history view：弹窗定位区域 = 终端顶部 ~ 输入框上边框（扫不到时按 8 行估算）", async () => {
+	const { historyOverlayRegion } = await import("../extensions/ui-style.modules/history-panel.ts");
+	const screen = Array.from({ length: 24 }, (_, i) => `line ${i}`);
+	screen[17] = "\x1b[38;2;1;2;3m╭────────╮\x1b[39m"; // 输入框上边框带 ANSI
+	assert.deepEqual(historyOverlayRegion(screen, 24), { top: 1, bottom: 17 }, "区域到输入框上边框为止");
+
+	// 圆角编辑器关掉 / 拿不到屏幕：底部按 dock 估算 8 行
+	assert.deepEqual(historyOverlayRegion([], 24), { top: 1, bottom: 16 });
+
+	// 极矮终端：至少给 3 行高度
+	assert.deepEqual(historyOverlayRegion([], 10), { top: 1, bottom: 4 });
+	assert.deepEqual(historyOverlayRegion([], 4), { top: 1, bottom: 4 });
+
+	// 输入框在最上面时也不会反过来（区域至少 3 行）
+	assert.deepEqual(historyOverlayRegion(["╭─╮"], 24), { top: 1, bottom: 4 });
+});

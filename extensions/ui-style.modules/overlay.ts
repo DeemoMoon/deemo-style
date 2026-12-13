@@ -55,6 +55,14 @@ export interface OverlaySpec {
 	verticalMargin?: number;
 	/** 浮层最大高度（透传给 pi 的 `overlayOptions.maxHeight`，默认 `"95%"`）。 */
 	maxHeight?: number | `${number}%`;
+	/**
+	 * 在一个子区域里居中（而不是整个终端居中）。
+	 *
+	 * 打开时调用一次，返回 `{ top, bottom }`（终端行号，`bottom` 不含）。pi 的
+	 * `overlayOptions` 只解析一次，所以区域也在那一刻定死；返回 undefined 时退回
+	 * 原来的「整屏居中 + verticalMargin」。
+	 */
+	region?(tui: TUI): { top: number; bottom: number } | undefined;
 }
 
 /** 导航键的语义（纯函数，方便单测）。 */
@@ -78,6 +86,8 @@ export class OverlayPanelView implements Component {
 	private readonly done: () => void;
 	/** 当前内容行（rebuild 之后是重排过的）。 */
 	private lines: readonly string[];
+	/** 子区域模式下的盒高上限（含 2 行边框）；undefined = 按终端/maxHeight 算。 */
+	private boxCap: number | undefined;
 	/** 上一次渲染的宽度（含边框）；0 = 需要重排。 */
 	private width = 0;
 	private top = 0;
@@ -113,6 +123,16 @@ export class OverlayPanelView implements Component {
 	}
 
 	/** 浮层最大盒子高度（含 2 行边框）：`min(终端 − 上下留白, maxHeight 百分比)`。 */
+	/** 子区域模式：盒高上限由 `openOverlay` 定，viewport 直接按它算。 */
+	setBoxCap(boxCap: number | undefined): void {
+		this.boxCap = boxCap;
+	}
+
+	/** 当前内容总行数（`openOverlay` 算盒子高度用）。 */
+	get contentLineCount(): number {
+		return this.lines.length;
+	}
+
 	private maxBoxHeight(): number {
 		const rows = this.terminalRows();
 		const margin = this.spec.verticalMargin ?? 1;
@@ -122,6 +142,9 @@ export class OverlayPanelView implements Component {
 	}
 
 	private viewport(): number {
+		if (this.boxCap !== undefined) {
+			return Math.max(1, Math.min(this.lines.length, Math.max(1, this.boxCap - 2)));
+		}
 		// 2 行边框 + 上下留白；留白按面板配置（默认 1，与 `panelViewport` 的 4 一致）。
 		const margin = this.spec.verticalMargin ?? 1;
 		return panelViewport(this.terminalRows(), this.lines.length, 2 + margin * 2, this.maxBoxHeight());
@@ -247,11 +270,44 @@ export function overlayWidthFor(spec: OverlaySpec): number {
 export async function openOverlay(ctx: ExtensionContext, spec: OverlaySpec): Promise<void> {
 	if (ctx.mode !== "tui") return;
 	const width = overlayWidthFor(spec);
+	// pi 在 factory 返回之后才解析 `overlayOptions`，所以这里可以先拿到 tui、
+	// 量好区域，再把定位结果留给下面的闭包读。
+	let positioned: {
+		width: number;
+		maxHeight: number | `${number}%`;
+		row?: number;
+		anchor: "center" | "top-center";
+		margin: { top: number; bottom: number; left: number; right: number };
+	} | undefined;
+
 	await ctx.ui.custom(
-		(tui, theme, _keybindings, done) => new OverlayPanelView(tui, theme, spec, () => done(undefined)),
+		(tui, theme, _keybindings, done) => {
+			const view = new OverlayPanelView(tui, theme, spec, () => done(undefined));
+			const region = spec.region?.(tui);
+			if (region !== undefined) {
+				const rows = terminalRowsOf(tui);
+				const top = Math.max(0, Math.min(rows - 3, Math.floor(region.top)));
+				const bottom = Math.max(top + 3, Math.min(rows, Math.floor(region.bottom)));
+				const regionHeight = bottom - top;
+				// 区域里上下各留 1 行呼吸；盒高 = min(内容 + 边框, 区域 − 2)。
+				const boxCap = Math.max(3, regionHeight - 2);
+				view.setBoxCap(boxCap);
+				const boxHeight = Math.min(view.contentLineCount, boxCap - 2) + 2;
+				const row = top + Math.max(0, Math.floor((regionHeight - boxHeight) / 2));
+				positioned = {
+					width,
+					maxHeight: boxCap,
+					row,
+					anchor: "top-center",
+					margin: { top: 0, bottom: 0, left: 1, right: 1 },
+				};
+			}
+			return view;
+		},
 		{
 			overlay: true,
 			overlayOptions: () => {
+				if (positioned !== undefined) return positioned;
 				const margin = spec.verticalMargin ?? 1;
 				return {
 					width,
@@ -262,4 +318,10 @@ export async function openOverlay(ctx: ExtensionContext, spec: OverlaySpec): Pro
 			},
 		},
 	);
+}
+
+/** 终端行数（拿不到就给 24 的安全默认值）。 */
+function terminalRowsOf(tui: TUI): number {
+	const rows = (tui as unknown as { terminal?: { rows?: number } }).terminal?.rows;
+	return typeof rows === "number" && rows > 0 ? rows : 24;
 }

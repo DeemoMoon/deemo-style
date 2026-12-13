@@ -5173,10 +5173,6 @@ test("历史问答视图：alt+h / /history 都注册；打开停在最近一轮
 
 	await openHistoryPanel(ctxLike as never);
 	assert.ok(opened, "必须通过 ctx.ui.custom 打开浮层");
-	const overlayOptions = opened!.options?.overlayOptions as (() => Record<string, unknown>) | undefined;
-	const resolved = overlayOptions?.();
-	assert.equal(resolved?.maxHeight, "85%", "浮窗最高占终端 85%");
-	assert.deepEqual(resolved?.margin, { top: 2, bottom: 2, left: 1, right: 1 }, "上下各留 2 行、左右各 1 行");
 	const factory = opened!.factory as (
 		tui: unknown,
 		theme: unknown,
@@ -5188,8 +5184,16 @@ test("历史问答视图：alt+h / /history 都注册；打开停在最近一轮
 		closed += 1;
 	});
 
+	// pi 的真实顺序是「先跑 factory，再解析 overlayOptions」——桩这里也按这个顺序。
+	const overlayOptions = opened!.options?.overlayOptions as (() => Record<string, unknown>) | undefined;
+	const resolved = overlayOptions?.();
+	// 24 行终端、拿不到屏幕 → 底部按 24-8=16 估：区域 [1,16)，高 15，盒高上限 13，垂直居中 row=2
+	assert.equal(resolved?.maxHeight, 13, "盒高上限 = 区域高度 − 2");
+	assert.equal(resolved?.row, 2, "在「终端顶部 ~ 输入框上边框」之间居中");
+	assert.deepEqual(resolved?.margin, { top: 0, bottom: 0, left: 1, right: 1 }, "上下不再额外留白（由区域决定）");
+
 	const frame = view.render(80);
-	assert.ok(frame.length <= 20, `24 行终端：弹窗（含边框）不能超过 20 行，实际 ${frame.length}`);
+	assert.ok(frame.length <= 13, `弹窗（含边框）不超过区域上限 13 行，实际 ${frame.length}`);
 	assert.ok(strip(frame[frame.length - 1]!).includes("Esc 关闭"), "底边框提示行不能被截掉");
 	const initial = strip(frame.join("\n"));
 	assert.ok(initial.includes("回答 6 的第二段"), `打开应停在最近一轮的末尾：\n${initial.slice(-400)}`);
@@ -5263,4 +5267,32 @@ test("历史问答视图：轮数超上限时只渲染最近 60 轮，标题如�
 	view.handleInput("a");
 	const back = strip(view.render(80).join("\n"));
 	assert.ok(back.includes("最近 60/62 轮"), `再按 a 应切回最近 60 轮：\n${back.slice(0, 200)}`);
+});
+
+test("历史问答视图：定位区域按输入框上边框算（扫到 ╭ 就停在那里）", async () => {
+	const { openHistoryPanel } = await import("../extensions/ui-style.modules/history-panel.ts");
+	let opened: { factory: unknown; options?: Record<string, unknown> } | undefined;
+	const ctxLike = {
+		mode: "tui",
+		cwd: "/tmp",
+		ui: {
+			theme,
+			custom: (factory: unknown, options?: Record<string, unknown>) => {
+				opened = { factory, options };
+				return Promise.resolve();
+			},
+		},
+		sessionManager: { getCwd: () => "/tmp", getBranch: () => historyBranchEntries(3) },
+	};
+	await openHistoryPanel(ctxLike as never);
+	const factory = opened!.factory as (tui: unknown, theme: unknown, kb: unknown, done: () => void) => { render(width: number): string[] };
+	const screen = Array.from({ length: 24 }, () => "x");
+	screen[17] = "╭────╮";
+	const tuiStub = { terminal: { rows: 24, columns: 100 }, getScreenLines: () => screen, requestRender() {} };
+	const view = factory(tuiStub, theme, {}, () => {});
+	const resolved = (opened!.options?.overlayOptions as () => Record<string, unknown>)();
+	assert.equal(resolved.maxHeight, 14, "区域 [1,17) 高 16 → 盒高上限 14");
+	assert.equal(resolved.row, 2, "垂直居中");
+	assert.ok(view.render(80).length <= 14, "弹窗不超过区域上限");
+	assert.ok(strip(view.render(80).slice(-1)[0]!).includes("Esc 关闭"), "底边框提示仍在");
 });
