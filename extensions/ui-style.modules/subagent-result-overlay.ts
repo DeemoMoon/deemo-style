@@ -37,9 +37,8 @@ import {
 	ICON_CLOCK,
 	MUTED,
 	RESET_FG,
-	fgToken,
-	markdownThemeFor,
 } from "./theme.ts";
+import { fgToken, markdownThemeFor } from "./markdown-theme.ts";
 import {
 	fitToWidth,
 } from "./text.ts";

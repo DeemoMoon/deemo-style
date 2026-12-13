@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 231 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 233 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -128,7 +128,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | `alt+i` | 打开/关闭会话信息面板 |
 | `/context` | 打开/关闭上下文占用面板（命令） |
 | `alt+r` | 打开/关闭技能 / 扩展 / MCP 面板 |
-| `alt+h` / `/history` | 打开/关闭历史问答视图（`n`/`p` 跳上/下一轮，`a` 切全部/最近 60，`g`/`G` 首尾） |
+| `alt+h` / `/history` | 打开/关闭历史问答视图（`n`/`p` 跳上/下一轮，`a` 切全部/最近 60 轮，`g`/`G` 首尾） |
 | `alt+d` | 打开/关闭兼容性自检面板（滚动：`↑↓` `PgUp`/`PgDn` `g`/`G`，`Esc` 关闭） |
 | 面板内 `Tab` / `↑↓` | 切换焦点行（会话名 / 模型 / 思考强度） |
 | 面板内 `Enter` | 会话名 → 改名；模型/思考 → 打开下拉列表 |
@@ -267,6 +267,7 @@ extensions/ui-style.modules/
   info-panel-dropdown.ts 下拉的纯逻辑（选项生成 / 过滤 / 可见行数）
   info-panel-mouse.ts    鼠标命中分类（坐标换算 → 动作，纯函数）
   reading.ts        长回复结束后跳回开头
+  markdown-theme.ts 主题取色 + Markdown 主题拼装（弹窗正文共用的渲染适配）
   history-view.ts   历史问答视图：条目 → 轮（纯逻辑，可单测）
   history-panel.ts  历史问答视图面板（alt+h / /history）
   lifecycle.ts      原型补丁的 session 生命周期
@@ -276,7 +277,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         231 个用例（pure 114 + behavior 117）+ static-check.mjs + run.sh
+tests/                         233 个用例（pure 116 + behavior 117）+ static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载

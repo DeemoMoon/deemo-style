@@ -16,7 +16,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | 文件 | 内容 |
 |---|---|
 | `ansi.ts` | **ANSI / 控制字符层**：`stripAnsi`（只剥 ESC 序列）/ `cleanText`（剥完再归一换行、展开制表符、删 C0 控制字符）/ `hasVisibleText`（剥后是否还有非空白）/ `stripBom`。拼这些正则的**源码片段**（`OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `CONTROL_CHARS`）是模块私有的，全仓只此一份；`LEADING_CONTROL` / `LEADING_SPACES` 仍导出，因为两个渲染模块要按同一个口径切「行首控制序列 + 缩进」。纯字符串、零依赖 |
-| `theme.ts` | `FEATURES` 开关、对齐系统、配色/图标常量、`⎿` 连接符、颜色基元（`sgr` / `fg24` / `mixRgb` / `perCharGradient`）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（`prototype-patch.ts`）与扫光/节拍（`motion.ts`） |
+| `theme.ts` | `FEATURES` 开关、对齐系统、配色/图标常量、`⎿` 连接符、颜色基元（`sgr` / `fg24` / `mixRgb` / `perCharGradient`）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（`prototype-patch.ts`）与扫光/节拍（`motion.ts`）；把 pi `Theme` 拼成 Markdown 主题的渲染适配在 `markdown-theme.ts` |
 | `block-clock.ts` | **块时钟**：`BlockClock` / `TimerState` / `getTimerState`（只存时间戳，耗时渲染时现算）、`touchClock`（幂等打点）、`clockElapsedMs` / `clockText` / `execClockText` / `liveClockText`（首帧阈值 + 定格）、`liveTitle` / `blockTitle`（统一块标题） |
 | `text-preview.ts` | **预览与取尾**（纯字符串）：`collapsePreviewLines`（折叠预览：取头 N 行 + 还有 N 行）、`headLinesOfTexts` / `conclusionHead`、`takeTail`（字符/字节、按行/按 SGR/代理对对齐）、`normalizeNewlines` / `shortenTail` / `countTextLines` |
 | `connector-text.ts` | **⎿ 连接符拼行**：`connectorLines`（按宽度换行/截断 + 缩进 + 连接符 + 可选 hang 前缀）、`runningLine`（执行中）、`formatIndentedPreview`（整段折叠预览，keyHint 跟用户键位） |
@@ -63,6 +63,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `info-panel-mouse.ts` | **鼠标命中分类**：`classifyPanelMouse(event, layout)` 把一次鼠标事件翻译成动作（滚动 / 转发给下拉 / 收下拉 / 快切 / 展开下拉 / 聚焦 / 改名 / 交还 pi）。坐标换算集中在这里：顶边框 +1、`framePanel` 的 "│ " 两列、下拉内边距 + 边框、箭头区按可见宽度、负坐标钳 0 |
 | `info-panel-dropdown.ts` | **下拉的纯逻辑**：`dropdownItemsFor`（模型项 = `provider · 上下文窗口 · ⚡`；思考项 = 当前模型**支持**的档位 + 中文说明）、`filterDropdownItems`（走 pi-tui 的 `fuzzyFilter`，无匹配返回**空**而不是全量）、`preservedIndex`（过滤后落回同名项）、`dropdownCapacity`（可见行数随终端缩，最低 3）。不碰 `SelectList`、不碰组件状态 |
 | `info-panel-view.ts` | 信息面板的**数据与纯渲染层**（从 info-panel.ts 拆出）：`collectSessionInfoView` / `buildSessionInfoRows` / `framePanel` / `cellsLine` / `fieldRow`（参数已摃成 `FieldRowOptions`）/ `reconcileModel`（刚切模型的本地权威值收敛）/ 相关类型与常量、模块级增量统计器；组件与交互仍在 `info-panel.ts` |
+| `markdown-theme.ts` | **Theme → MarkdownTheme 的渲染适配**（弹窗正文共用）：`fgToken`（`theme.fg` 的可选调用版，测试桩缺方法时不炸）、`markdownThemeFor`（token 与助手消息同一套；`highlightCode` 未初始化时退回无色原文）。不 import 任何业务模块 |
 | `history-view.ts` | **历史问答视图的数据层与排版层**（纯逻辑，可单测）：`buildHistoryItems()`（分支条目 → 轮：一条 user 消息开一轮，助手正文按序并入，思考/工具只计数，压缩摘要单独成条）、`historyTraceLine()`（痕迹行，0 段省略）、`capHistoryItems()`（最近 N 轮 + 丢掉的轮数）、`historyInnerWidth()`（跟终端走、上限 110）、`renderHistoryItems()`（Markdown 一次渲染 → 行 + 每轮轮次头锚点） |
 | `history-panel.ts` | **历史问答视图面板**（`alt+h` / `/history`）：取一次 `getBranch()` 快照 → 组模型 → 只读浮层；打开停末尾、`n/p` 跳轮、`a` 取消 60 轮限制；关掉即释放，无常驻部件 |
 | `reading.ts` | 阅读辅助：整轮结束后把视口带回回复开头（读 `render-stats.ts` 的行数统计） |

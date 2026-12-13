@@ -16,16 +16,14 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, truncateToWidth } from "@earendil-works/pi-tui";
 import { cleanText } from "./ansi.ts";
-import { FRAME_EXTRA } from "./info-panel-view.ts";
+import { markdownThemeFor } from "./markdown-theme.ts";
+import { overlayInnerWidthForTerminal } from "./overlay.ts";
 import { formatTokens } from "./text.ts";
-import { markdownThemeFor } from "./theme.ts";
 
 /** 默认只渲染最近多少轮（超过时按 `a` 才渲染全部）。 */
 export const HISTORY_TURN_CAP = 60;
 /** 阅读视图内宽上限：比其它面板（74/90）宽，读代码才够用。 */
 export const HISTORY_MAX_INNER = 110;
-/** 浮层边框（`FRAME_EXTRA` = 4）之外的终端余量。 */
-const WIDTH_MARGIN = 4;
 /** 压缩摘要的折叠行数（与摘要块块的 5 行窗口同口径）。 */
 const SUMMARY_PREVIEW_LINES = 5;
 
@@ -217,7 +215,7 @@ export function capHistoryItems(
 
 /** 阅读视图内宽：跟着终端走，上限 110（对契约「上限 90」的显式例外）。 */
 export function historyInnerWidth(terminalCols: number): number {
-	return Math.max(1, Math.min(HISTORY_MAX_INNER, terminalCols - FRAME_EXTRA - WIDTH_MARGIN));
+	return overlayInnerWidthForTerminal(terminalCols, HISTORY_MAX_INNER);
 }
 
 /**

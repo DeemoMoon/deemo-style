@@ -39,7 +39,7 @@ export const MAX_INNER = 74;
 /** 边框 + 左右各一列内边距。 */
 export const FRAME_EXTRA = 4;
 /** 终端太窄时留出的余量（避免贴边）。 */
-const TERMINAL_MARGIN = 4;
+export const TERMINAL_MARGIN = 4;
 
 /** 标签列宽：两个全角字（4 列）+ 2 列间隔。 */
 const LABEL_WIDTH = 6;

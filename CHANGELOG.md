@@ -15,12 +15,16 @@
   关掉浮层行字符串与模型一起释放，不注册常驻部件。
 - 新增 `history-view.ts`（纯逻辑：条目 → 轮 → 行，可单测）与 `history-panel.ts`（取数 + 开浮层）；
   `overlay.ts` 的 `onKey` 支持返回 `{ scrollTo }`（面板算锚点、基建只设位置）、`title`/`hint` 支持函数
-  （`a` 之后标题要改）、新增 `startAtEnd`（打开停末尾）。
+  （`a` 之后标题要改）、新增 `startAtEnd`（打开停末尾），另把「终端能给多宽」收成
+  `overlayInnerWidthForTerminal()`（不再各面板各写一遍 `列数 − 边框 − 边距`）。
+- 把 `fgToken` / `markdownThemeFor` 从 `subagent-result-overlay.ts` 抽成共享的 `markdown-theme.ts`：
+  弹窗 Markdown 不再依赖全局 `getMarkdownTheme()`（未 init 会抛），主题取色统一走可选调用。
 - 阅读视图内宽 = `min(终端列数 - 8, 110)`：对契约「上限 90」的显式例外，已写进
   `docs/ui-style-contract.md` 第四节；`GLOSSARY.md` 新增「历史问答视图」「轮」「痕迹行」。
-- 用例 222 → **231**：pure 107 → 114（切轮 / 块数组取文 / 压缩条目 / 渲染不泄露过程 /
-  痕迹行省略 / 轮数上限 / 内宽）；behavior 115 → 117（打开与 `n/p`、超上限与 `a`），
-  另有 1 条注册清单的预期更新为 `alt+h` + `/history`。
+- 用例 222 → **233**：pure 107 → 116（切轮 / 块数组取文 / 压缩条目 / 渲染不泄露过程 /
+  痕迹行省略 / 轮数上限 / 内宽 / 边界：空历史·`cap<=0`·非法时间戳·极窄宽度 / 孤立助手消息）；
+  behavior 115 → 117（打开与 `n/p`、超上限与 `a` 双向切换），另有 1 条注册清单更新为
+  `alt+h` + `/history`。
 
 ### 信息面板拆成三个弹窗：会话信息 / 上下文占用 / 技能·扩展·MCP
 

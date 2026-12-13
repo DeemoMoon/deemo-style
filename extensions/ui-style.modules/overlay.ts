@@ -14,7 +14,7 @@
 
 import { isKeyRelease, matchesKey, visibleWidth, type Component, type TUI } from "@earendil-works/pi-tui";
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { FRAME_EXTRA, framePanel, panelViewport, clampScroll } from "./info-panel-view.ts";
+import { FRAME_EXTRA, framePanel, panelViewport, clampScroll, TERMINAL_MARGIN } from "./info-panel-view.ts";
 
 /** 浮层内宽的下限 / 上限（不含边框）。 */
 const MIN_OVERLAY_INNER = 30;
@@ -45,7 +45,10 @@ export interface OverlaySpec {
 	 *   - `{ scrollTo }`：跳到内容第 `scrollTo` 行（面板自己算锚点，基建只管设位置）；
 	 *   - `"handled"` / `undefined`：不处理（交给 pi 或忽略）。
 	 */
-	onKey?(data: string, top: number): "close" | "rerender" | "handled" | undefined | { scrollTo: number };
+	onKey?(
+		data: string,
+		top: number,
+	): "close" | "rerender" | "handled" | undefined | { scrollTo: number; rerender?: boolean };
 	/** 打开时停在内容末尾（读历史默认看最近一轮）。省略时停在开头。 */
 	startAtEnd?: boolean;
 }
@@ -154,9 +157,12 @@ export class OverlayPanelView implements Component {
 			return;
 		}
 		if (extra !== undefined && typeof extra === "object") {
+			// 内容可能换了（`rerender`）：先把宽度作废，下一帧由 `rebuild` 重排；
+			// 目标行号交给那一帧的 `clampScroll` 收口。
+			if (extra.rerender) this.width = 0;
 			const before = this.top;
-			this.top = clampScroll(extra.scrollTo, this.lines.length, this.viewport());
-			if (this.top !== before) this.tui.requestRender();
+			this.top = extra.scrollTo;
+			if (extra.rerender || this.top !== before) this.tui.requestRender();
 		}
 	}
 
@@ -205,6 +211,11 @@ function overlayInnerWidth(spec: OverlaySpec): number {
 	const widest = spec.lines.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
 	const wanted = spec.innerWidth ?? widest;
 	return Math.min(MAX_OVERLAY_INNER, Math.max(MIN_OVERLAY_INNER, Math.round(wanted)));
+}
+
+/** 终端能给的内宽：`终端列数 - 边框 - 边距`，再夹到 `maxInner` 与浮层上限。 */
+export function overlayInnerWidthForTerminal(terminalCols: number, maxInner = MAX_OVERLAY_INNER): number {
+	return Math.max(1, Math.min(MAX_OVERLAY_INNER, maxInner, terminalCols - FRAME_EXTRA - TERMINAL_MARGIN));
 }
 
 /** 按内容（或调用方指定）算浮层宽度（含边框）。 */

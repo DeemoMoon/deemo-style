@@ -2642,3 +2642,44 @@ test("history view：内宽跟终端走，但不超过 110（读代码需要的�
 	assert.equal(historyInnerWidth(80), 72);
 	assert.equal(historyInnerWidth(40), 32);
 });
+
+test("history view：边界——空历史、cap<=0、无/非法时间戳、极窄内宽都不炸", async () => {
+	const { buildHistoryItems, capHistoryItems, historyInnerWidth, renderHistoryItems } = await import(
+		"../extensions/ui-style.modules/history-view.ts"
+	);
+	const empty = renderHistoryItems([], { width: 80, theme: plainTheme, turns: 0 });
+	assert.deepEqual(empty.lines, [], "空历史渲染为空内容（占位文案由面板负责）");
+	assert.deepEqual(empty.turnStarts, []);
+	assert.deepEqual(capHistoryItems([], 60), { items: [], droppedTurns: 0 });
+	assert.deepEqual(capHistoryItems([], 0), { items: [], droppedTurns: 0 }, "空列表 cap<=0 也不该报丢掉轮数");
+
+	const oneTurn = buildHistoryItems([
+		{ type: "message", id: "u", timestamp: "not-a-date", message: { role: "user", content: "没有合法时间戳" } },
+		{ type: "message", id: "a", message: { role: "assistant", content: [{ type: "text", text: "回复" }] } },
+	]);
+	assert.deepEqual(capHistoryItems(oneTurn.items, 0), { items: [], droppedTurns: 1 }, "cap<=0 时保留 0 轮、如实报丢掉 1 轮");
+	const noClock = renderHistoryItems(oneTurn.items, { width: 40, theme: plainTheme, turns: 1 }).lines.join("\n");
+	assert.doesNotMatch(noClock, /\d{2}:\d{2}/, "时间戳非法时不显示时钟");
+	assert.ok(noClock.includes("1/1"));
+
+	assert.equal(historyInnerWidth(4), 1, "极窄终端至少给 1 列（不返回 0/负数）");
+	const narrow = renderHistoryItems(oneTurn.items, { width: 1, theme: plainTheme, turns: 1 });
+	assert.ok(narrow.lines.length > 0, "内宽钳到下限后仍能出内容");
+});
+
+test("history view：助手消息早于任何用户消息时单独成轮、正文不丢", async () => {
+	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+	const history = buildHistoryItems([
+		{ type: "message", id: "a", timestamp: "2026-01-02T03:00:00.000Z", message: { role: "assistant", content: [{ type: "text", text: "开场的应答" }] } },
+		{ type: "message", id: "u", timestamp: "2026-01-02T03:01:00.000Z", message: { role: "user", content: "然后呢" } },
+	]);
+	assert.equal(history.turns, 2);
+	const first = history.items[0]!;
+	assert.equal(first.kind, "turn");
+	if (first.kind !== "turn") return;
+	assert.equal(first.question, "");
+	assert.deepEqual(first.segments, ["开场的应答"], "没有问题的轮次也不能把正文丢掉");
+	const text = renderHistoryItems(history.items, { width: 40, theme: plainTheme, turns: 2 }).lines.join("\n");
+	assert.ok(text.includes("开场的应答"));
+	assert.ok(text.includes("然后呢"));
+});
