@@ -5250,5 +5250,10 @@ test("历史问答视图：轮数超上限时只渲染最近 60 轮，标题如�
 	view.handleInput("a");
 	const all = strip(view.render(80).join("\n"));
 	assert.ok(all.includes("历史问答 · 62 轮"), `标题应更新为全部：\n${all.slice(0, 200)}`);
-	assert.ok(!all.includes("a 全部"), "渲染全部后不该再提示 a");
+	assert.ok(!all.includes("最近 60/62 轮"), "渲染全部后标题不该再写截断");
+	assert.ok(all.includes("a 最近 60 轮"), "渲染全部后 a 变成切回最近 60 轮");
+
+	view.handleInput("a");
+	const back = strip(view.render(80).join("\n"));
+	assert.ok(back.includes("最近 60/62 轮"), `再按 a 应切回最近 60 轮：\n${back.slice(0, 200)}`);
 });

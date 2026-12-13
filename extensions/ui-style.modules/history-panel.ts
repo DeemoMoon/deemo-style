@@ -45,8 +45,9 @@ export async function openHistoryPanel(ctx: ExtensionContext): Promise<void> {
 	const history = buildHistoryItems(branchEntries(ctx));
 	const inner = historyInnerWidth(terminalColumns());
 
-	// 轮数超上限时先只渲染最近 60 轮（打开要按一下就必须出画面），按 a 才渲染全部。
+	// 轮数超上限时先只渲染最近 60 轮（打开要按一下就必须出画面），按 a 在「全部 / 最近 60」间切换。
 	const capped = history.turns > HISTORY_TURN_CAP ? capHistoryItems(history.items, HISTORY_TURN_CAP) : undefined;
+	const canToggle = capped !== undefined && capped.droppedTurns > 0;
 	let items: readonly HistoryItem[] = capped ? capped.items : history.items;
 	let dropped = capped ? capped.droppedTurns : 0;
 
@@ -68,7 +69,7 @@ export async function openHistoryPanel(ctx: ExtensionContext): Promise<void> {
 				? `历史问答 · 最近 ${history.turns - dropped}/${history.turns} 轮`
 				: `历史问答 · ${history.turns} 轮`,
 		hint: () =>
-			`n/p 跳轮${dropped > 0 ? " · a 全部" : ""} · ↑↓ 滚动 · PgUp/PgDn 翻页 · g/G 首尾 · Esc 关闭`,
+			`n/p 跳轮${canToggle ? (dropped > 0 ? " · a 全部" : ` · a 最近 ${HISTORY_TURN_CAP} 轮`) : ""} · ↑↓ 滚动 · PgUp/PgDn 翻页 · g/G 首尾 · Esc 关闭`,
 		innerWidth: inner,
 		lines: build(inner),
 		rebuild: build,
@@ -83,9 +84,9 @@ export async function openHistoryPanel(ctx: ExtensionContext): Promise<void> {
 				const previous = [...anchors].reverse().find((line) => line < top);
 				return previous === undefined ? "handled" : { scrollTo: previous };
 			}
-			if (data === "a" && dropped > 0) {
-				items = history.items;
-				dropped = 0;
+			if (data === "a" && canToggle) {
+				items = dropped > 0 ? history.items : capped!.items;
+				dropped = dropped > 0 ? 0 : capped!.droppedTurns;
 				// `rebuild` 会按当前宽度重排并刷新 anchors。
 				return "rerender";
 			}

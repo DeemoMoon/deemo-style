@@ -13,10 +13,12 @@
  * 渲染是**一次性的**：Markdown 实例渲完即丢，只留行字符串，关掉浮层就全部释放。
  */
 
-import { getMarkdownTheme, type Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, truncateToWidth } from "@earendil-works/pi-tui";
 import { cleanText } from "./ansi.ts";
+import { FRAME_EXTRA } from "./info-panel-view.ts";
 import { formatTokens } from "./text.ts";
+import { markdownThemeFor } from "./theme.ts";
 
 /** 默认只渲染最近多少轮（超过时按 `a` 才渲染全部）。 */
 export const HISTORY_TURN_CAP = 60;
@@ -62,7 +64,7 @@ export interface HistoryDoc {
 export interface HistoryRenderOptions {
 	/** 内容宽度（不含浮层边框）。 */
 	width: number;
-	/** pi 的主题（正文的 Markdown 配色走 `getMarkdownTheme()`，与主视图一致）。 */
+	/** pi 的主题（正文的 Markdown 配色由它拼出，与主视图同一套 token）。 */
 	theme: Theme;
 	/** 总轮数，用于 `3/12` 这样的轮次头。 */
 	turns: number;
@@ -200,9 +202,8 @@ export function capHistoryItems(
 	cap: number,
 ): { items: HistoryItem[]; droppedTurns: number } {
 	const turns = items.reduce((count, item) => count + (item.kind === "turn" ? 1 : 0), 0);
-	if (turns <= cap || cap <= 0) {
-		return { items: [...items], droppedTurns: turns <= cap ? 0 : turns };
-	}
+	if (turns <= cap) return { items: [...items], droppedTurns: 0 };
+	if (cap <= 0) return { items: [], droppedTurns: turns };
 	let kept = 0;
 	let start = items.length;
 	for (let i = items.length - 1; i >= 0; i -= 1) {
@@ -216,7 +217,7 @@ export function capHistoryItems(
 
 /** 阅读视图内宽：跟着终端走，上限 110（对契约「上限 90」的显式例外）。 */
 export function historyInnerWidth(terminalCols: number): number {
-	return Math.max(1, Math.min(HISTORY_MAX_INNER, terminalCols - 4 - WIDTH_MARGIN));
+	return Math.max(1, Math.min(HISTORY_MAX_INNER, terminalCols - FRAME_EXTRA - WIDTH_MARGIN));
 }
 
 /**
@@ -231,7 +232,7 @@ export function renderHistoryItems(
 ): HistoryRenderResult {
 	const width = Math.max(20, Math.floor(options.width));
 	const theme = options.theme;
-	const markdownTheme = getMarkdownTheme();
+	const markdownTheme = markdownThemeFor(theme);
 	const muted = (text: string) => theme.fg("muted", text);
 	const accent = (text: string) => theme.fg("accent", text);
 	const markdown = (text: string): string[] => {

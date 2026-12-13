@@ -5,7 +5,8 @@
  * 这里，在 `prototype-patch.ts`；扫光与节拍在 `motion.ts`；也没有聚合层，消费者直接 import 本文件。
  */
 
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { highlightCode, type Theme } from "@earendil-works/pi-coding-agent";
+import { visibleWidth, type MarkdownTheme } from "@earendil-works/pi-tui";
 
 // ---- 一、功能开关 ------------------------------------------------------------
 
@@ -232,3 +233,54 @@ export interface ThemeLike {
  * 统一出处：path-text.ts 的 home 缩写与 resource-scan.ts 的路径归一都用它，避免两份 drift。
  */
 export const CASE_INSENSITIVE_FS = process.platform === "win32" || process.platform === "darwin";
+
+// ---- 主题取色（`theme.fg` 的可选调用）与 Markdown 主题拼装 -------------------
+
+/** `theme.fg` 的可选调用版（单测桩里可能没有这个方法）。 */
+export function fgToken(theme: Theme, token: string, text: string): string {
+	const fg = theme.fg as unknown as ((token: string, text: string) => string) | undefined;
+	return typeof fg === "function" ? (fg.call(theme, token, text) ?? text) : text;
+}
+
+/**
+ * 用调用方手里那份 pi Theme 拼出 MarkdownTheme（弹窗正文共用）。
+ *
+ * 不用全局的 `getMarkdownTheme()`：那个依赖模块级 `theme` 变量（未 init 时会抛），
+ * 而调用方已经拿到了 Theme 实例。token 名与 pi 的助手消息渲染完全一致
+ * （mdHeading/mdCode/mdListBullet…），所以弹窗里的 markdown 观感与正文一致。
+ * 单测桩 theme 只有 `fg`，其余方法可能缺失 —— 一律走可选调用。
+ */
+export function markdownThemeFor(theme: Theme): MarkdownTheme {
+	const color = (token: string, text: string): string => fgToken(theme, token, text);
+	const style = (name: "bold" | "italic" | "underline" | "strikethrough", text: string): string => {
+		const fn = theme[name] as unknown as ((text: string) => string) | undefined;
+		return typeof fn === "function" ? (fn.call(theme, text) ?? text) : text;
+	};
+	return {
+		heading: (text) => color("mdHeading", text),
+		link: (text) => color("mdLink", text),
+		linkUrl: (text) => color("mdLinkUrl", text),
+		code: (text) => color("mdCode", text),
+		codeBlock: (text) => color("mdCodeBlock", text),
+		codeBlockBorder: (text) => color("mdCodeBlockBorder", text),
+		quote: (text) => color("mdQuote", text),
+		quoteBorder: (text) => color("mdQuoteBorder", text),
+		hr: (text) => color("mdHr", text),
+		listBullet: (text) => color("mdListBullet", text),
+		bold: (text) => style("bold", text),
+		italic: (text) => style("italic", text),
+		underline: (text) => style("underline", text),
+		strikethrough: (text) => style("strikethrough", text),
+		// 代码块语法高亮沿用 pi 的实现；测试环境里全局主题可能没 init，
+		// 抛错就退回无色原文（宁可没高亮，也不要整个弹窗炸掉）。
+		highlightCode: (code, lang) => {
+			try {
+				const lines = highlightCode(code, lang);
+				if (Array.isArray(lines) && lines.length > 0) return lines;
+			} catch {
+				// 落到下面
+			}
+			return code.split("\n");
+		},
+	};
+}
