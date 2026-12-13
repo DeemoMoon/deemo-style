@@ -2588,6 +2588,11 @@ test("history view：渲染含轮次头、问题、痕迹行与正文，不泄�
 	assert.ok(!plain.includes("BRANCH-SUMMARY"), "分支摘要不进问答视图");
 	assert.equal(view.turnStarts.length, 2);
 	assert.equal(view.turnStarts[0], 0, "首轮头就在第一行");
+	const firstLine = plain.split("\n")[0]!;
+	assert.match(firstLine, /^─── 1\/2/, `轮次头是实线分隔（整宽）：${firstLine}`);
+	assert.ok(firstLine.trimEnd().endsWith("─"), "实线填满整宽");
+	assert.ok(plain.includes("┄"), "压缩摘要用虚线区分（不是一轮）");
+	assert.ok(!plain.split("\n").some((line) => /^[─]{3} 2\/2/.test(line) && line.includes("┄")), "轮次头不该用虚线");
 	assert.ok(plain.split("\n")[view.turnStarts[1]!]!.includes("2/2"), "turnStarts 指向下一轮的轮次头行");
 	for (const line of view.lines) {
 		assert.ok(visibleWidth(line) <= 80, `超宽 ${visibleWidth(line)} > 80`);

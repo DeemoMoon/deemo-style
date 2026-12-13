@@ -14,7 +14,7 @@
  */
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { Markdown, truncateToWidth } from "@earendil-works/pi-tui";
+import { Markdown, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { cleanText } from "./ansi.ts";
 import { fgToken, markdownThemeFor } from "./markdown-theme.ts";
 import { overlayInnerWidthForTerminal } from "./overlay.ts";
@@ -238,9 +238,21 @@ export function renderHistoryItems(
 	const theme = options.theme;
 	const markdownTheme = markdownThemeFor(theme);
 	const muted = (text: string) => fgToken(theme, "muted", text);
-	const accent = (text: string) => fgToken(theme, "accent", text);
+	const ruleColor = (text: string) => fgToken(theme, "borderMuted", text);
 	/** 消息正文的可用宽度：两边都留出图标/悬挂缩进那一列。 */
 	const bodyWidth = Math.max(1, width - GUTTER);
+
+	/**
+	 * 分区线：`─── 4/6 · 11:06 ─────────`（整宽，颜色走 `borderMuted`，比正文暗）。
+	 *
+	 * 轮次头和分隔线合并成一行——多一条空行治不了"段内空行与轮间空行长得一样"
+	 * 的问题，一条线才是真的分界。
+	 */
+	const divider = (label: string, glyph: string): string => {
+		const head = `${glyph.repeat(3)} ${label} `;
+		const fill = Math.max(0, width - visibleWidth(head));
+		return ruleColor(`${head}${glyph.repeat(fill)}`);
+	};
 	const indent = " ".repeat(GUTTER);
 	const userColor = (text: string) => fgToken(theme, "userMessageText", text);
 
@@ -262,9 +274,10 @@ export function renderHistoryItems(
 		if (item.kind === "compaction") {
 			const detail =
 				item.tokensBefore !== undefined && item.tokensBefore > 0
-					? muted(` · 压缩前 ${formatTokens(item.tokensBefore)} tok`)
+					? ` · 压缩前 ${formatTokens(item.tokensBefore)} tok`
 					: "";
-			lines.push(`${accent("⛁ 压缩摘要")}${detail}`);
+			// 不是一轮：用虚线区分（实线 = 轮与轮，虚线 = 压缩分隔）。
+			lines.push(divider(`⛁ 压缩摘要${detail}`, "┄"));
 			// 压缩摘要不是消息，仍按整宽排（不加图标）。
 			const summary = new Markdown(item.summary, 0, 0, markdownTheme).render(width);
 			const summaryLines = summary.map((line) => truncateToWidth(line, width, ""));
@@ -276,7 +289,7 @@ export function renderHistoryItems(
 
 		turnStarts.push(lines.length);
 		const clock = clockOf(item.at);
-		lines.push(muted(`${item.no}/${options.turns}${clock ? ` · ${clock}` : ""}`));
+		lines.push(divider(`${item.no}/${options.turns}${clock ? ` · ${clock}` : ""}`, "─"));
 
 		if (item.question) {
 			// `withIcon=false`：这里自己放图标，才能让续行也挂到第 2 列。
