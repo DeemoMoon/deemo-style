@@ -137,6 +137,15 @@ pi install C:\Users\<你>\Downloads\deemo-style
 
 面板里的修改只用 pi 的官方 setter（`setModel` / `setThinkingLevel` / `setSessionName`），**只对当前会话生效**，不会改 `settings.json`。
 
+### 安装形态（重要）
+
+只保留一种加载路径：把 `ui-style.ts` 与 `ui-style.modules/` 放到 `~/.pi/agent/extensions`（vendored），**不要同时 `pi install` 这个包**。两份实例会造成：
+
+- `keyHint` 各读各的 keybindings（消息块的展开提示可能不跟用户改键）；
+- 同名扩展重复加载，行为不确定。
+
+消息块（技能横幅/摘要）没有 `ToolRenderContext`，只能直接用包里的 `keyHint`；vendored 部署是它与 pi 同实例的前提。
+
 ## 开关
 
 功能开关在 `extensions/ui-style.modules/theme.ts` 顶部的 `FEATURES`（各模块直接 import，没有聚合层），把某项改成 `false` 再 `/reload` 即可整块停用：

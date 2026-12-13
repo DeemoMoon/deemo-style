@@ -4756,7 +4756,7 @@ test("web_search 面板：运行中取尾部滚动、展开显示全部、空结
 	}
 });
 
-test("标题随状态变：搜索中/搜索结果、抓取中/抓取结果（回放按已完成显示）", () => {
+test("web 工具标题恒为 Search/Fetch（运行/完成/回放同一名）", () => {
 	const label = (toolName, context) => strip(resolvePanel(toolName, () => undefined).renderCall(context.args, theme, context).render(80)[0] ?? "");
 
 	const running = (args, startedAgo) =>
@@ -4772,7 +4772,7 @@ test("标题随状态变：搜索中/搜索结果、抓取中/抓取结果（回
 	const replay = panelContext({ args: { query: "q" }, state: {}, isPartial: false });
 	assert.match(label("web_search", replay), /Search/);
 
-	// 其它面板的标题不受影响（没有 labelWhen 就走固定名）
+	// 其它面板同样是固定工具名
 	assert.match(label("bash", running({ command: "ls" }, 500)), /Bash/);
 	assert.match(label("bash", finished({ command: "ls" })), /Bash/);
 });

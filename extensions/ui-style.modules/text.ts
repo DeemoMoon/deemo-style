@@ -174,6 +174,11 @@ export function formatTokens(count: number): string {
 	return `${Math.round(count / 1_000_000)}M`;
 }
 
+/** token 数字 + 单位（面板里统一写法）。 */
+export function tokText(count: number): string {
+	return `${formatTokens(count)} tok`;
+}
+
 
 /**
  * 余弦波：0 → 1 → 0（输入相位 0~1）。

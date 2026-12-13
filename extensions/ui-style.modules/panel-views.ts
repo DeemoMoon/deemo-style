@@ -63,14 +63,6 @@ export interface PanelHeaderSpec {
 	label: string;
 	accent: Rgb;
 	showClock: boolean;
-	/**
-	 * 运行中/完成后用不同标题（「搜索中」→「搜索结果」）。
-	 *
-	 * 为什么不用一个固定名字：搜索/抓取是少数"过程名和结果名本来就不一样"的工具，
-	 * `bash`/`read` 那种「工具名 + 耗时」就够了。回放的历史块（startedAt 缺失）
-	 * 一律按已完成显示，不会闪一下"XX中"。
-	 */
-	labelWhen?: { running: string; done: string };
 }
 
 
@@ -128,24 +120,13 @@ export class PanelHeaderView extends CachedView {
 			this.running ? 1 : 0,
 			this.running && this.state.liveOutput !== true ? 1 : 0,
 			this.animating ? 1 : 0,
-			this.error ? `${this.currentLabel()} ✗` : this.currentLabel(),
+			this.error ? `${this.spec.label} ✗` : this.spec.label,
 			this.currentDuration ?? "",
 			this.currentFrame,
 			this.lineCountText() ?? "",
 		].join("\u0000");
 	}
 
-	/**
-	 * 当前该显示哪个标题。
-	 *
-	 * `animating` = 块已出现且尚未结束（含参数流式阶段），比 `running`
-	 * （= isPartial && executionStarted）更贴近"标题在扫光"的那个时刻，两者保持一致。
-	 */
-	private currentLabel(): string {
-		const when = this.spec.labelWhen;
-		if (when === undefined) return this.spec.label;
-		return this.animating ? when.running : when.done;
-	}
 
 	/** 完成后的 “N 行”（运行中/无数据时不显示）。 */
 	private lineCountText(): string | undefined {
@@ -161,7 +142,7 @@ export class PanelHeaderView extends CachedView {
 		const { clock, lines } = this.layout(width, duration);
 		const line = blockTitle({
 			icon: this.spec.icon,
-			label: this.error ? `${this.currentLabel()} ✗` : this.currentLabel(),
+			label: this.error ? `${this.spec.label} ✗` : this.spec.label,
 			accent: this.spec.accent,
 			running: this.animating,
 			startedAt: this.state.startedAt,
@@ -183,7 +164,7 @@ export class PanelHeaderView extends CachedView {
 		duration: string | undefined,
 	): { clock: string | undefined; lines: string | undefined } {
 		const avail = Math.max(0, width - UI_INDENT_WIDTH);
-		const headWidth = visibleWidth(`${this.spec.icon} ${this.currentLabel()}`);
+		const headWidth = visibleWidth(`${this.spec.icon} ${this.spec.label}`);
 		const lineCount = this.lineCountText();
 
 		const variants: Array<{ clock: string | undefined; lines: string | undefined }> = [

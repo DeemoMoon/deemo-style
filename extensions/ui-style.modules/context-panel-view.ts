@@ -10,7 +10,7 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { CONTEXT_PART_COLORS } from "./context-breakdown.ts";
 import { DIM_GRAY_RGB, fg24 } from "./theme.ts";
-import { formatTokens } from "./text.ts";
+import { formatTokens, tokText } from "./text.ts";
 
 export type ContextCategoryKey = "system" | "project" | "tools" | "mcp" | "skills" | "messages" | "other";
 
@@ -226,16 +226,16 @@ function gridLines(model: ContextPanelModel, theme: Theme): string[] {
 function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
 	const lines = model.categories.map((category) => {
 		const swatch = fg24(CATEGORY_COLORS[category.key], "⛁");
-		return `${swatch} ${padRight(category.label, 12)}${(formatTokens(category.tokens) + " tok").padStart(10)}${pct(category.percent).padStart(7)}`;
+		return `${swatch} ${padRight(category.label, 12)}${tokText(category.tokens).padStart(10)}${pct(category.percent).padStart(7)}`;
 	});
 	const reserveSwatch = fg24(DIM_GRAY_RGB, "⛀");
 	const reserveText = model.reserveTokens === null ? "--" : formatTokens(model.reserveTokens);
 	const reservePctText = model.reserveTokens === null ? "--" : pct(model.reservePercent);
 	const reserveLabel = model.compactionEnabled === false ? "压缩预留（关）" : "压缩预留";
 	lines.push(
-		`${reserveSwatch} ${padRight(reserveLabel, 12)}${(reserveText === "--" ? "--" : reserveText + " tok").padStart(10)}${reservePctText.padStart(7)}`,
+		`${reserveSwatch} ${padRight(reserveLabel, 12)}${(reserveText === "--" ? "--" : tokText(model.reserveTokens ?? 0)).padStart(10)}${reservePctText.padStart(7)}`,
 	);
-	lines.push(`${theme.fg("dim", "⛶")} ${padRight("剩余", 12)}${(formatTokens(model.freeTokens) + " tok").padStart(10)}${pct(model.freePercent).padStart(7)}`);
+	lines.push(`${theme.fg("dim", "⛶")} ${padRight("剩余", 12)}${tokText(model.freeTokens).padStart(10)}${pct(model.freePercent).padStart(7)}`);
 	return lines;
 }
 

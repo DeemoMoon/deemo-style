@@ -9,6 +9,8 @@ import {
 	type TuiMouseEvent,
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
+// 消息块（原型补丁）没有 ToolRenderContext 的 keyHint；这里用包里的 keyHint。
+// 仅在「扩展与 pi 同一个包实例」的 vendored 部署下等价（见 README 安装说明）。
 import { SkillInvocationMessageComponent, keyHint } from "@earendil-works/pi-coding-agent";
 import {
 	ACCENT_BLUE,

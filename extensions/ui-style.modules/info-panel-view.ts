@@ -14,7 +14,7 @@ import {
 	formatDateOnly,
 	formatDuration,
 	formatTimeOnly,
-	formatTokens,
+	tokText,
 } from "./text.ts";
 import {
 	stripAnsi,
@@ -505,9 +505,9 @@ export function buildSessionInfoRows(
 	rows.push({
 		text: cellsLine(
 			[
-				{ label: "输入", value: plain(`${formatTokens(stats.promptTokens)} tok`) },
-				{ label: "输出", value: plain(`${formatTokens(stats.outputTokens)} tok`) },
-				{ label: "总计", value: plain(`${formatTokens(stats.totalTokens)} tok`) },
+				{ label: "输入", value: plain(tokText(stats.promptTokens)) },
+				{ label: "输出", value: plain(tokText(stats.outputTokens)) },
+				{ label: "总计", value: plain(tokText(stats.totalTokens)) },
 			],
 			inner,
 			theme,
@@ -518,8 +518,8 @@ export function buildSessionInfoRows(
 	rows.push({
 		text: cellsLine(
 			[
-				{ label: "命中", value: plain(stats.hasCache ? `${formatTokens(stats.cacheReadTokens)} tok` : "--") },
-				{ label: "写入", value: plain(stats.hasCache ? `${formatTokens(stats.cacheWriteTokens)} tok` : "--") },
+				{ label: "命中", value: plain(stats.hasCache ? tokText(stats.cacheReadTokens) : "--") },
+				{ label: "写入", value: plain(stats.hasCache ? tokText(stats.cacheWriteTokens) : "--") },
 				{ label: "命中率", value: plain(hitRate) },
 			],
 			inner,

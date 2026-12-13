@@ -32,6 +32,7 @@ import {
 	CompactionSummaryMessageComponent,
 	estimateTokens,
 	type ExtensionAPI,
+	// 摘要块同样拿不到 ToolRenderContext 的 keyHint；vendored 部署下与包内实例等价。
 	keyHint,
 } from "@earendil-works/pi-coding-agent";
 import {
@@ -54,6 +55,7 @@ import {
 	lruGet,
 	lruSet,
 	formatTokens,
+	tokText,
 } from "./text.ts";
 import {
 	connectorLines,
@@ -342,7 +344,7 @@ export function compactionTitle(
 	if (before === undefined) {
 		meta = undefined;
 	} else if (after === undefined) {
-		meta = `压缩前 ${formatTokens(before)} tok`;
+		meta = `压缩前 ${tokText(before)}`;
 	} else {
 		const saved = before - after;
 		const percent = before > 0 ? Math.round((saved / before) * 100) : 0;
@@ -396,7 +398,7 @@ export function branchTitle(message: SummaryMessageLike): string {
 	const tokens = summaryTokens(summary);
 	const parts: string[] = [];
 	if (from !== undefined) parts.push(`from ${from}`);
-	if (tokens !== undefined) parts.push(`摘要 ${formatTokens(tokens)} tok`);
+	if (tokens !== undefined) parts.push(`摘要 ${tokText(tokens)}`);
 	return summaryTitle({
 		icon: ICON_BRANCH,
 		label: "分支摘要",

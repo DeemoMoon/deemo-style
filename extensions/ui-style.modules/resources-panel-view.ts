@@ -9,7 +9,7 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { ACCENT_GREEN, fg24, MUTED, RESET_FG } from "./theme.ts";
-import { formatTokens } from "./text.ts";
+import { tokText } from "./text.ts";
 import { isMcpTool, mcpServerName, toolDeclChars, type ToolLike } from "./pi-shapes.ts";
 
 export type ResourceSkillState = "loaded" | "enabled" | "disabled";
@@ -228,7 +228,7 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 		const pad = " ".repeat(Math.max(0, 6 - visibleWidth(label)));
 		const first = `  ${label}${pad}  `;
 		const items = rows.map((row) => {
-			const text = row.sizeTokens === undefined ? row.name : `${row.name} ${formatTokens(row.sizeTokens)} tok`;
+			const text = row.sizeTokens === undefined ? row.name : `${row.name} ${tokText(row.sizeTokens)}`;
 			return colorize(text);
 		});
 		lines.push(...wrapItems(items, first, " ".repeat(visibleWidth(first)), width));
@@ -239,7 +239,7 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 
 	const extItems = model.extensions.map((row) =>
 		row.toolCount && row.toolCount > 0
-			? `${row.name} · ${row.toolCount} 工具 · ${formatTokens(row.sizeTokens ?? 0)} tok`
+			? `${row.name} · ${row.toolCount} 工具 · ${tokText(row.sizeTokens ?? 0)}`
 			: row.name,
 	);
 	const extPad = " ".repeat(Math.max(0, 7 - `扩展 ${model.extensions.length}`.length));
@@ -250,7 +250,7 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 			: model.mcp.map((row) =>
 					row.toolCount === undefined
 						? row.name
-						: `${row.name} · ${row.toolCount} 工具 · ${formatTokens(row.sizeTokens ?? 0)} tok`,
+						: `${row.name} · ${row.toolCount} 工具 · ${tokText(row.sizeTokens ?? 0)}`,
 				);
 	const mcpPad = " ".repeat(Math.max(0, 7 - `MCP ${model.mcp.length}`.length));
 	lines.push(...wrapItems(mcpItems, `MCP ${model.mcp.length}${mcpPad}`, " ".repeat(11), width));
