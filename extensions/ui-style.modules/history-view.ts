@@ -19,7 +19,7 @@ import { cleanText } from "./ansi.ts";
 import { fgToken, markdownThemeFor } from "./markdown-theme.ts";
 import { overlayInnerWidthForTerminal } from "./overlay.ts";
 import { GUTTER, ICON_ASSISTANT_MESSAGE, ICON_USER_MESSAGE, RESET_FG, SKY_BLUE } from "./theme.ts";
-import { formatTokens } from "./text.ts";
+import { formatTokens, promptTokens } from "./text.ts";
 import { transformUserMarkdown } from "./user-message.ts";
 
 /** 默认只渲染最近多少轮（超过时按 `a` 才渲染全部）。 */
@@ -44,6 +44,12 @@ export interface HistoryTurn {
 	thoughtRuns: number;
 	/** 用户消息的时间戳（ISO 字符串，取不到就没有）。 */
 	at?: string;
+	/** 该轮最后一次请求的输入 token（prompt，含缓存读写）；未知则 undefined。 */
+	inputTokens?: number;
+	/** 该轮各次请求的输出 token 之和；没拿到用量则 undefined。 */
+	outputTokens?: number;
+	/** 该轮耗时（问题 → 最后一条助手消息，含工具执行），毫秒；取不到时间戳则 undefined。 */
+	durationMs?: number;
 }
 
 /** 压缩分隔条目。 */
@@ -66,8 +72,10 @@ export interface HistoryRenderOptions {
 	width: number;
 	/** pi 的主题（正文的 Markdown 配色由它拼出，与主视图同一套 token）。 */
 	theme: Theme;
-	/** 总轮数，用于 `3/12` 这样的轮次头。 */
+	/** 总轮数，用于「第 3 轮 · 共 12 轮」。 */
 	turns: number;
+	/** 当前时间（毫秒），用于「今天 / 昨天」判断；测试注入固定值。 */
+	now?: number;
 }
 
 export interface HistoryRenderResult {
@@ -108,6 +116,35 @@ export function buildHistoryItems(entries: readonly unknown[]): HistoryDoc {
 	const items: HistoryItem[] = [];
 	let current: HistoryTurn | undefined;
 	let turns = 0;
+	/** 当前轮的用量/耗时累计（换轮时清空、收尾时写回 current）。 */
+	let inputTokens: number | undefined;
+	let outputTokens = 0;
+	let sawUsage = false;
+	let startMs: number | undefined;
+	let lastAssistantMs: number | undefined;
+
+	const resetSpend = (atMs: number | undefined): void => {
+		inputTokens = undefined;
+		outputTokens = 0;
+		sawUsage = false;
+		startMs = atMs;
+		lastAssistantMs = undefined;
+	};
+	const finalizeSpend = (): void => {
+		if (!current) return;
+		if (sawUsage) {
+			current.inputTokens = inputTokens;
+			current.outputTokens = outputTokens;
+		}
+		if (startMs !== undefined && lastAssistantMs !== undefined && lastAssistantMs >= startMs) {
+			current.durationMs = lastAssistantMs - startMs;
+		}
+	};
+	const timeOf = (value: unknown): number | undefined => {
+		if (typeof value !== "string") return undefined;
+		const ms = new Date(value).getTime();
+		return Number.isNaN(ms) ? undefined : ms;
+	};
 
 	for (const raw of entries) {
 		const entry = raw as {
@@ -132,7 +169,9 @@ export function buildHistoryItems(entries: readonly unknown[]): HistoryDoc {
 
 		const role = entry.message?.role;
 		if (role === "user") {
+			finalizeSpend();
 			turns += 1;
+			resetSpend(timeOf(entry.timestamp));
 			current = {
 				kind: "turn",
 				no: turns,
@@ -149,7 +188,9 @@ export function buildHistoryItems(entries: readonly unknown[]): HistoryDoc {
 
 		// 助手消息出现在任何 user 消息之前（极少见）也要有个归属，否则正文会丢。
 		if (!current) {
+			finalizeSpend();
 			turns += 1;
+			resetSpend(timeOf(entry.timestamp));
 			current = {
 				kind: "turn",
 				no: turns,
@@ -161,6 +202,18 @@ export function buildHistoryItems(entries: readonly unknown[]): HistoryDoc {
 			};
 			items.push(current);
 		}
+
+		const usage = (entry.message as { usage?: unknown } | undefined)?.usage as
+			| { input?: number; output?: number; cacheRead?: number; cacheWrite?: number }
+			| undefined;
+		if (usage) {
+			sawUsage = true;
+			// 输入取**最后一次**请求的 prompt（每次请求都是整个上下文，相加会骗人）。
+			inputTokens = promptTokens(usage);
+			outputTokens += typeof usage.output === "number" ? usage.output : 0;
+		}
+		const assistantMs = timeOf(entry.timestamp);
+		if (assistantMs !== undefined) lastAssistantMs = assistantMs;
 
 		const blocks = entry.message?.content;
 		if (!Array.isArray(blocks)) {
@@ -181,6 +234,7 @@ export function buildHistoryItems(entries: readonly unknown[]): HistoryDoc {
 		}
 	}
 
+	finalizeSpend();
 	return { items, turns };
 }
 
@@ -190,6 +244,60 @@ export function historyTraceLine(toolCalls: number, thoughtRuns: number): string
 	if (toolCalls > 0) parts.push(`${toolCalls} 次工具调用`);
 	if (thoughtRuns > 0) parts.push(`${thoughtRuns} 段思考`);
 	return parts.length > 0 ? `⋯ ${parts.join(" · ")}` : "";
+}
+
+/** 紧凑耗时：`12.3s` / `3m12s` / `1h02m`（分隔线上不能像 `1 m 2 s` 那么占地方）。 */
+export function formatSpanShort(ms: number | undefined): string | undefined {
+	if (ms === undefined || !Number.isFinite(ms) || ms < 0) return undefined;
+	const seconds = ms / 1000;
+	const rounded = Math.round(seconds * 10) / 10;
+	if (rounded < 60) return `${rounded.toFixed(1)}s`;
+	const total = Math.round(seconds);
+	if (total < 3600) {
+		const minutes = Math.floor(total / 60);
+		const rest = total % 60;
+		return `${minutes}m${String(rest).padStart(2, "0")}s`;
+	}
+	const hours = Math.floor(total / 3600);
+	const minutes = Math.floor((total % 3600) / 60);
+	return `${hours}h${String(minutes).padStart(2, "0")}m`;
+}
+
+/** 一轮的 token 摘要：`↑1.2k ↓350 tok`（数字为 0/未知的部分省略；全无则空串）。 */
+export function turnTokenText(inputTokens: number | undefined, outputTokens: number | undefined): string {
+	const parts: string[] = [];
+	if (inputTokens !== undefined && inputTokens > 0) parts.push(`↑${formatTokens(inputTokens)}`);
+	if (outputTokens !== undefined && outputTokens > 0) parts.push(`↓${formatTokens(outputTokens)}`);
+	return parts.length > 0 ? `${parts.join(" ")} tok` : "";
+}
+
+const pad2 = (value: number): string => String(value).padStart(2, "0");
+
+/**
+ * 轮次时间戳：`今天 14:05` / `昨天 14:05` / `11月19日 14:05` / `2025年11月19日 14:05`。
+ *
+ * `bare=true` 时给窄终端用的短格式：当天 `14:05`，其它 `1-2 14:05`（跨年带年份）。
+ */
+export function formatTurnStamp(at: string | undefined, now: number, bare = false): string {
+	if (!at) return "";
+	const date = new Date(at);
+	if (Number.isNaN(date.getTime())) return "";
+	const clock = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+	const today = new Date(now);
+	const startOfDay = (value: Date): number => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+	const dayDiff = Math.round((startOfDay(today) - startOfDay(date)) / 86_400_000);
+	const sameYear = date.getFullYear() === today.getFullYear();
+	if (bare) {
+		if (dayDiff === 0) return clock;
+		return sameYear
+			? `${date.getMonth() + 1}-${date.getDate()} ${clock}`
+			: `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()} ${clock}`;
+	}
+	const day =
+		dayDiff === 0 ? "今天" : dayDiff === 1 ? "昨天" : sameYear
+			? `${date.getMonth() + 1}月${date.getDate()}日`
+			: `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+	return `${day} ${clock}`;
 }
 
 /**
@@ -239,19 +347,32 @@ export function renderHistoryItems(
 	const markdownTheme = markdownThemeFor(theme);
 	const muted = (text: string) => fgToken(theme, "muted", text);
 	const ruleColor = (text: string) => fgToken(theme, "borderMuted", text);
+	const now = options.now ?? Date.now();
 	/** 消息正文的可用宽度：两边都留出图标/悬挂缩进那一列。 */
 	const bodyWidth = Math.max(1, width - GUTTER);
 
 	/**
-	 * 分区线：`─── 4/6 · 11:06 ─────────`（整宽，颜色走 `borderMuted`，比正文暗）。
+	 * 分区线：左组（轮次 + 时间）贴左、右组（耗时 + token + 工具）贴右，中间用
+	 * `borderMuted` 的线填充——一条线才是真的分界，空行治不了"段内空行与轮间
+	 * 空行长得一样"的问题。
 	 *
-	 * 轮次头和分隔线合并成一行——多一条空行治不了"段内空行与轮间空行长得一样"
-	 * 的问题，一条线才是真的分界。
+	 * 退化顺序：右组从右往左丢（工具次数 → token → 耗时），再缩左组
+	 * （去掉"共 N 轮" → 缩成 `3/12` → 时间只留时刻）；时间尽量保留。
 	 */
-	const divider = (label: string, glyph: string): string => {
-		const head = `${glyph.repeat(3)} ${label} `;
-		const fill = Math.max(0, width - visibleWidth(head));
-		return ruleColor(`${head}${glyph.repeat(fill)}`);
+	const divider = (leftVariants: readonly string[], rightVariants: readonly string[], glyph: string): string => {
+		const tailFor = (right: string): string => (right ? ` ${right} ${glyph.repeat(4)}` : glyph.repeat(4));
+		for (const left of leftVariants) {
+			for (const right of rightVariants) {
+				const head = `${glyph.repeat(3)} ${left} `;
+				const fill = width - visibleWidth(head) - visibleWidth(tailFor(right));
+				if (fill >= 2) return ruleColor(`${head}${glyph.repeat(fill)}${tailFor(right)}`);
+			}
+		}
+		// 极窄终端兜底：只留最短的左组，线填满剩余。
+		const shortest = leftVariants[leftVariants.length - 1] ?? "";
+		const head = `${glyph.repeat(2)} ${shortest} `;
+		const fill = Math.max(0, width - visibleWidth(head) - 2);
+		return ruleColor(`${head}${glyph.repeat(fill)}${glyph.repeat(2)}`);
 	};
 	const indent = " ".repeat(GUTTER);
 	const userColor = (text: string) => fgToken(theme, "userMessageText", text);
@@ -277,7 +398,7 @@ export function renderHistoryItems(
 					? ` · 压缩前 ${formatTokens(item.tokensBefore)} tok`
 					: "";
 			// 不是一轮：用虚线区分（实线 = 轮与轮，虚线 = 压缩分隔）。
-			lines.push(divider(`⛁ 压缩摘要${detail}`, "┄"));
+			lines.push(divider([`⛁ 压缩摘要${detail}`], [""], "┄"));
 			// 压缩摘要不是消息，仍按整宽排（不加图标）。
 			const summary = new Markdown(item.summary, 0, 0, markdownTheme).render(width);
 			const summaryLines = summary.map((line) => truncateToWidth(line, width, ""));
@@ -288,8 +409,26 @@ export function renderHistoryItems(
 		}
 
 		turnStarts.push(lines.length);
-		const clock = clockOf(item.at);
-		lines.push(divider(`${item.no}/${options.turns}${clock ? ` · ${clock}` : ""}`, "─"));
+		const stampFull = formatTurnStamp(item.at, now);
+		const stampBare = formatTurnStamp(item.at, now, true);
+		const suffix = (stamp: string): string => (stamp ? ` · ${stamp}` : "");
+		const leftVariants = [
+			`第 ${item.no} 轮 · 共 ${options.turns} 轮${suffix(stampFull)}`,
+			`第 ${item.no} 轮 · 共 ${options.turns} 轮${suffix(stampBare)}`,
+			`${item.no}/${options.turns}${suffix(stampFull)}`,
+			`${item.no}/${options.turns}${suffix(stampBare)}`,
+			`${item.no}/${options.turns}`,
+		];
+		const span = formatSpanShort(item.durationMs) ?? "";
+		const tokens = turnTokenText(item.inputTokens, item.outputTokens);
+		const tools = historyTraceLine(item.toolCalls, item.thoughtRuns).replace(/^⋯ /u, "");
+		const rightVariants = [
+			[span, tokens, tools].filter(Boolean).join(" · "),
+			[span, tokens].filter(Boolean).join(" · "),
+			span,
+			"",
+		];
+		lines.push(divider(leftVariants, rightVariants, "─"));
 
 		if (item.question) {
 			// `withIcon=false`：这里自己放图标，才能让续行也挂到第 2 列。
@@ -298,9 +437,6 @@ export function renderHistoryItems(
 			// 空格留在默认色会露出半截白（与 assistant.ts 的 ASSISTANT_PREFIX 同理）。
 			lines.push(...renderBlock(source, userColor(`${ICON_USER_MESSAGE} `), { color: userColor }));
 		}
-		const trace = historyTraceLine(item.toolCalls, item.thoughtRuns);
-		if (trace) lines.push(`${indent}${muted(trace)}`);
-
 		if (item.segments.length === 0) {
 			lines.push(`${indent}${muted("（还没有回复）")}`);
 			continue;

@@ -2570,12 +2570,13 @@ test("history view：渲染含轮次头、问题、痕迹行与正文，不泄�
 		width: 80,
 		theme: plainTheme,
 		turns: history.turns,
+		now: new Date(2026, 0, 2, 12, 0, 0).getTime(),
 	});
 	const text = view.lines.join("\n");
 	const plain = text.replace(/\x1b\][^\x07]*\x07/g, "").replace(/\x1b\[[0-9;]*m/g, "");
 
-	assert.match(plain, /1\/2/, "第一轮的轮次头");
-	assert.match(plain, /2\/2/, "第二轮的轮次头");
+	assert.match(plain, /(?:第 1 轮|1\/2)/, "第一轮的轮次头");
+	assert.match(plain, /(?:第 2 轮|2\/2)/, "第二轮的轮次头");
 	assert.ok(plain.includes("先把构建跑一遍"), "问题原文要在");
 	assert.ok(plain.includes("我先看看"), "第一段正文要在");
 	assert.ok(plain.includes("跑完了，绿的。"), "第二段正文要在");
@@ -2589,11 +2590,11 @@ test("history view：渲染含轮次头、问题、痕迹行与正文，不泄�
 	assert.equal(view.turnStarts.length, 2);
 	assert.equal(view.turnStarts[0], 0, "首轮头就在第一行");
 	const firstLine = plain.split("\n")[0]!;
-	assert.match(firstLine, /^─── 1\/2/, `轮次头是实线分隔（整宽）：${firstLine}`);
+	assert.match(firstLine, /^─── (?:第 1 轮|1\/2)/, `轮次头是实线分隔（整宽）：${firstLine}`);
 	assert.ok(firstLine.trimEnd().endsWith("─"), "实线填满整宽");
 	assert.ok(plain.includes("┄"), "压缩摘要用虚线区分（不是一轮）");
-	assert.ok(!plain.split("\n").some((line) => /^[─]{3} 2\/2/.test(line) && line.includes("┄")), "轮次头不该用虚线");
-	assert.ok(plain.split("\n")[view.turnStarts[1]!]!.includes("2/2"), "turnStarts 指向下一轮的轮次头行");
+	assert.ok(!plain.split("\n").some((line) => /^[─]{3} (?:第 2 轮|2\/2)/.test(line) && line.includes("┄")), "轮次头不该用虚线");
+	assert.match(plain.split("\n")[view.turnStarts[1]!]!, /(?:第 2 轮|2\/2)/, "turnStarts 指向下一轮的轮次头行");
 	for (const line of view.lines) {
 		assert.ok(visibleWidth(line) <= 80, `超宽 ${visibleWidth(line)} > 80`);
 	}
@@ -2618,7 +2619,7 @@ test("history view：痕迹行按数量省略——只有工具调用 / 两者�
 		},
 	];
 	const history = buildHistoryItems(entries);
-	const view = renderHistoryItems(history.items, { width: 60, theme: plainTheme, turns: history.turns });
+	const view = renderHistoryItems(history.items, { width: 100, theme: plainTheme, turns: history.turns });
 	const plain = view.lines.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
 	assert.ok(plain.includes("1 次工具调用"));
 	assert.ok(!plain.includes("0 段思考") && !plain.includes("段思考"), "思考为 0 时整段省略");
@@ -2665,7 +2666,7 @@ test("history view：边界——空历史、cap<=0、无/非法时间戳、极�
 	assert.deepEqual(capHistoryItems(oneTurn.items, 0), { items: [], droppedTurns: 1 }, "cap<=0 时保留 0 轮、如实报丢掉 1 轮");
 	const noClock = renderHistoryItems(oneTurn.items, { width: 40, theme: plainTheme, turns: 1 }).lines.join("\n");
 	assert.doesNotMatch(noClock, /\d{2}:\d{2}/, "时间戳非法时不显示时钟");
-	assert.ok(noClock.includes("1/1"));
+	assert.match(noClock, /(?:第 1 轮|1\/1)/);
 
 	assert.equal(historyInnerWidth(4), 1, "极窄终端至少给 1 列（不返回 0/负数）");
 	const narrow = renderHistoryItems(oneTurn.items, { width: 1, theme: plainTheme, turns: 1 });
@@ -2728,4 +2729,51 @@ test("history view：问题照搬用户消息样式（图标 + 加粗 + 悬挂�
 	assert.ok(!lines[replyIndex]!.includes("\x1b[1m"), "回复正文不加粗");
 
 	for (const line of lines) assert.ok(visibleWidth(line) <= 60, `超宽 ${visibleWidth(line)} > 60`);
+});
+
+test("history view：耗时与 token 的短格式（12.3s / 3m12s / 1h02m；↑↓ 只报非零）", async () => {
+	const { formatSpanShort, turnTokenText } = await import("../extensions/ui-style.modules/history-view.ts");
+	assert.equal(formatSpanShort(12_300), "12.3s");
+	assert.equal(formatSpanShort(192_000), "3m12s");
+	assert.equal(formatSpanShort(3_720_000), "1h02m");
+	assert.equal(formatSpanShort(0), "0.0s");
+	assert.equal(formatSpanShort(undefined), undefined);
+	assert.equal(formatSpanShort(-1), undefined);
+	assert.equal(turnTokenText(1200, 350), "↑1.2k ↓350 tok");
+	assert.equal(turnTokenText(undefined, 0), "");
+	assert.equal(turnTokenText(0, 5), "↓5 tok");
+});
+
+test("history view：分隔线是两组信息（轮次+时间 / 耗时+token+工具），窄终端按时间优先退化", async () => {
+	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+	const at = (h: number, m: number, s = 0, ms = 0) => new Date(new Date(2026, 0, 2, h, m, s).getTime() + ms).toISOString();
+	const history = buildHistoryItems([
+		{ type: "message", id: "u", timestamp: at(3, 0), message: { role: "user", content: "问一句" } },
+		{
+			type: "message",
+			id: "a",
+			timestamp: at(3, 0, 12, 300),
+			message: {
+				role: "assistant",
+				usage: { input: 12_300, output: 350 },
+				content: [{ type: "text", text: "答一句" }, { type: "toolCall", name: "bash" }],
+			},
+		},
+	]);
+	const now = new Date(2026, 0, 2, 12, 0, 0).getTime();
+	const strip = (text: string) => text.replace(/\x1b\][^\x07]*\x07/g, "").replace(/\x1b\[[0-9;]*m/g, "");
+
+	const wide = renderHistoryItems(history.items, { width: 100, theme: plainTheme, turns: 1, now }).lines.map(strip);
+	const head = wide[0]!;
+	assert.match(head, /^─── 第 1 轮 · 共 1 轮 · 今天 03:00 /, `左组应同时有轮次与时间：${head}`);
+	assert.ok(head.includes("12.3s"), `右组应带耗时：${head}`);
+	assert.ok(head.includes("↑12k ↓350 tok"), `右组应带输入/输出 token：${head}`);
+	assert.ok(head.includes("1 次工具调用"), `右组应带工具次数：${head}`);
+
+	// 窄终端：先丢工具、再丢 token、最后只留时间；轮次缩成 1/1
+	const narrow = renderHistoryItems(history.items, { width: 34, theme: plainTheme, turns: 1, now }).lines.map(strip);
+	const narrowHead = narrow[0]!;
+	assert.ok(narrowHead.includes("1/1"), `窄终端轮次应缩成 1/1：${narrowHead}`);
+	assert.ok(!narrowHead.includes("次工具调用"), `窄终端应先丢工具次数：${narrowHead}`);
+	for (const line of narrow) assert.ok(visibleWidth(line) <= 34, `超宽 ${visibleWidth(line)} > 34`);
 });
