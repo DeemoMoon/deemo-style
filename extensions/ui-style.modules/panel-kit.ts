@@ -163,6 +163,7 @@ export function panelHeader(
 		// 执行期间显示“执行中...”，所有面板一致。
 		context.isPartial && context.executionStarted,
 		theme,
+		context.isError === true,
 	);
 }
 

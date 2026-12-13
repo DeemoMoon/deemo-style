@@ -507,8 +507,15 @@ test("所有面板在 1~200 列都能渲染出合法行", () => {
 	}
 });
 
-test("未注册的工具交还给 pi", () => {
-	assert.equal(resolvePanel("mcp__foo__bar", () => undefined), undefined);
+test("未注册的工具走兜底面板（MCP/自定义工具不再交还 pi）", () => {
+	const panel = resolvePanel("mcp__foo__bar", () => undefined);
+	assert.ok(panel, "未注册工具应有兜底面板");
+	const header = panel
+		.renderCall({ q: 1 }, theme, panelContext({ args: { q: 1 }, state: {} }))
+		.render(80)
+		.map(strip)
+		.join("\n");
+	assert.match(header, /foo\/bar/, header);
 });
 
 // ---------------------------------------------------------------------------

@@ -90,6 +90,7 @@ export class PanelHeaderView extends CachedView {
 	 */
 	private readonly animating: boolean;
 	private readonly running: boolean;
+	private readonly error: boolean;
 	private readonly theme: ThemeLike;
 	/** cacheKey() 里现算、renderLines() 里复用，避免一帧内取两次时间。 */
 	private currentDuration?: string;
@@ -101,6 +102,7 @@ export class PanelHeaderView extends CachedView {
 		state: PanelState,
 		running: boolean,
 		theme: ThemeLike,
+		error = false,
 	) {
 		super();
 		this.spec = spec;
@@ -108,6 +110,7 @@ export class PanelHeaderView extends CachedView {
 		this.state = state;
 		this.animating = state.startedAt !== undefined && state.endedAt === undefined;
 		this.running = running;
+		this.error = error;
 		this.theme = theme;
 	}
 
@@ -125,7 +128,7 @@ export class PanelHeaderView extends CachedView {
 			this.running ? 1 : 0,
 			this.running && this.state.liveOutput !== true ? 1 : 0,
 			this.animating ? 1 : 0,
-			this.currentLabel(),
+			this.error ? `${this.currentLabel()} ✗` : this.currentLabel(),
 			this.currentDuration ?? "",
 			this.currentFrame,
 			this.lineCountText() ?? "",
@@ -158,7 +161,7 @@ export class PanelHeaderView extends CachedView {
 		const { clock, lines } = this.layout(width, duration);
 		const line = blockTitle({
 			icon: this.spec.icon,
-			label: this.currentLabel(),
+			label: this.error ? `${this.currentLabel()} ✗` : this.currentLabel(),
 			accent: this.spec.accent,
 			running: this.animating,
 			startedAt: this.state.startedAt,
