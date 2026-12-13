@@ -534,7 +534,7 @@ test("session_start 接线：状态栏 / 信息条 / 输入框 / 启动页都能
 	let editor;
 	let widget;
 
-	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const footerData = {
 		getGitBranch: () => "main",
 		getExtensionStatuses: () => new Map([["other-ext", "状态文本"]]),
@@ -730,7 +730,7 @@ test("扫光：`!` 短命令运行中闪，长命令不闪", () => {
 test("工作中：月相转圈 + 亮黄↔暗紫滚动呼吸文案", async () => {
 	const workingMessages = [];
 	let indicator;
-	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	let branch = [];
 	const sessionManager = {
 		getCwd: () => "/tmp",
@@ -806,7 +806,7 @@ test("工作中：月相转圈 + 亮黄↔暗紫滚动呼吸文案", async () =>
 
 test("信息条图标：沙漏 4 帧轮转（不上色）+ 速度档字形，宽度不抖", async () => {
 	let widget;
-	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const sessionManager = {
 		getCwd: () => "/tmp",
 		getSessionId: () => "s",
@@ -967,7 +967,7 @@ test("状态栏档位文字不单独上色（走主题 text 色，档位色交�
 	};
 	setupStatusline(pi);
 	let footer;
-	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const footerData = {
 		getGitBranch: () => "main",
 		getExtensionStatuses: () => new Map(),
@@ -1062,7 +1062,7 @@ test("状态栏第二行：技能只显示 Skill(已载/启用/总)，不再铺�
 	};
 	setupStatusline(pi);
 	let footer;
-	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const footerData = {
 		getGitBranch: () => "main",
 		getExtensionStatuses: () => new Map(),
@@ -2325,7 +2325,7 @@ test("对外只注册 alt+i / alt+r / alt+h 快捷键与 /context / /history 命
 
 test("上下文面板：/context 命令打开后按系统提示选项精确细分", async () => {
 	let component;
-	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const sessionManager = {
 		getCwd: () => "/tmp",
 		getSessionId: () => "s",
@@ -2396,7 +2396,7 @@ test("资源面板：alt+r 打开后各宽度渲染合法，计数与技能名�
 	);
 
 	let component;
-	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const ctx = {
 		mode: "tui",
 		cwd,
@@ -2428,7 +2428,7 @@ test("资源面板：alt+r 打开后各宽度渲染合法，计数与技能名�
 
 test("状态栏缓存命中率：有缓存数据时必须渲染成功，≥90% 才用青色高亮（回归：hitRateText 漏导入）", async () => {
 	const usage = { input: 1000, output: 500, cacheRead: 9000, cacheWrite: 0, cost: { total: 0.1 } };
-	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const footerData = {
 		getGitBranch: () => "main",
 		getExtensionStatuses: () => new Map(),
@@ -2492,7 +2492,7 @@ test("状态栏缓存命中率：有缓存数据时必须渲染成功，≥90% �
 });
 
 test("状态栏：上下文色条在第一行右侧、与左侧元信息等宽对称（未占用格子默认色）", async () => {
-	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const footerData = {
 		getGitBranch: () => "main",
 		getExtensionStatuses: () => new Map(),
@@ -4525,7 +4525,7 @@ test("子代理结果弹窗：滚轮滚动生效、连点只开一个窗口", as
 test("兼容性自检面板：通过 overlay 基建打开、能滚动、Esc 关闭", async () => {
 	const { openCompatPanel } = await import("../extensions/ui-style.modules/compat-check.ts");
 
-	let opened: { factory: unknown } | undefined;
+	let opened: { factory: unknown; options?: Record<string, unknown> } | undefined;
 	let closed = 0;
 	const piLike = {
 		on() {},
@@ -4543,8 +4543,8 @@ test("兼容性自检面板：通过 overlay 基建打开、能滚动、Esc 关�
 		model: undefined,
 		ui: {
 			theme: { ...theme, fgAnsi: new Map(), bgAnsi: new Map() },
-			custom: (factory: unknown) => {
-				opened = { factory };
+			custom: (factory: unknown, options?: Record<string, unknown>) => {
+				opened = { factory, options };
 				return Promise.resolve();
 			},
 			setHeader() {},
@@ -4570,6 +4570,12 @@ test("兼容性自检面板：通过 overlay 基建打开、能滚动、Esc 关�
 	const view = factory(tuiStub, theme, {}, () => {
 		closed += 1;
 	});
+
+	// 定位：所有 openOverlay 面板共用同一套「区域居中 + 上移 2 行」
+	const resolved = (opened!.options?.overlayOptions as () => Record<string, unknown>)();
+	assert.equal(resolved.row, "50%", "区域居中（相对定位）");
+	assert.equal(resolved.offsetY, -2, "整体上移 2 行");
+	assert.deepEqual(resolved.margin, { top: 1, bottom: 8, left: 1, right: 1 }, "24 行终端、扫不到屏幕 → 区域 [1,16)");
 
 	const lines = view.render(80);
 	const text = strip(lines.join("\n"));

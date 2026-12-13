@@ -7,7 +7,6 @@
  */
 
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { stripAnsi } from "./ansi.ts";
 import { openOverlay } from "./overlay.ts";
 import {
 	HISTORY_TURN_CAP,
@@ -28,48 +27,6 @@ function branchEntries(ctx: ExtensionContext): unknown[] {
 		if (typeof getBranch !== "function") return [];
 		const value = getBranch.call(ctx.sessionManager);
 		return Array.isArray(value) ? value : [];
-	} catch {
-		return [];
-	}
-}
-
-/** 从上一帧屏幕行里找输入框（圆角框）的上边框；从下往上找最后一条以 `╭` 开头的行。 */
-function editorTopRow(screenLines: readonly string[]): number | undefined {
-	for (let i = screenLines.length - 1; i >= 0; i -= 1) {
-		if (stripAnsi(screenLines[i] ?? "").trimStart().startsWith("╭")) return i;
-	}
-	return undefined;
-}
-
-/**
- * 历史问答视图的定位区域：水平仍居中，垂直在「终端顶部 ~ 输入框上边框」之间居中。
- *
- * 扫不到输入框（关了圆角编辑器 / 拿不到屏幕）时按固定 8 行估算底部 dock。
- * 纯函数，方便单测。
- */
-export function historyOverlayRegion(
-	screenLines: readonly string[],
-	terminalRows: number,
-	top = 1,
-): { top: number; bottom: number } {
-	const start = Math.max(0, Math.min(top, Math.max(0, terminalRows - 3)));
-	const found = editorTopRow(screenLines);
-	const bottom = found ?? terminalRows - 8;
-	return { top: start, bottom: Math.max(start + 3, Math.min(terminalRows, Math.floor(bottom))) };
-}
-
-/** 终端行数（拿不到给 24 的安全默认值）。 */
-function terminalRows(tui: unknown): number {
-	const rows = (tui as { terminal?: { rows?: number } }).terminal?.rows;
-	return typeof rows === "number" && rows > 0 ? rows : 24;
-}
-
-/** `TuiAltScreen.getScreenLines()`（公开方法；测试桩没有就给空数组）。 */
-function screenLinesOf(tui: unknown): string[] {
-	const fn = (tui as { getScreenLines?: () => string[] }).getScreenLines;
-	try {
-		const lines = typeof fn === "function" ? fn.call(tui) : [];
-		return Array.isArray(lines) ? lines : [];
 	} catch {
 		return [];
 	}
@@ -115,10 +72,6 @@ export async function openHistoryPanel(ctx: ExtensionContext): Promise<void> {
 		hint: () =>
 			`n/p 跳轮${canToggle ? (dropped > 0 ? " · a 全部" : ` · a 最近 ${HISTORY_TURN_CAP} 轮`) : ""} · ↑↓ 滚动 · PgUp/PgDn 翻页 · g/G 首尾 · Esc 关闭`,
 		innerWidth: inner,
-		// 水平居中；垂直在「终端顶部 ~ 输入框上边框」之间居中（打开时扫一帧屏幕定位）。
-		region: (tui) => historyOverlayRegion(screenLinesOf(tui), terminalRows(tui)),
-		// 区域居中后整体再上移 2 行（顶到区域上界为止）：视觉上更"浮"一点。
-		regionBias: 2,
 		lines: build(inner),
 		rebuild: build,
 		// 翻历史默认从最近一轮往回看。
