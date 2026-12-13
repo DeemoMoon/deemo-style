@@ -63,6 +63,8 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `info-panel-mouse.ts` | **鼠标命中分类**：`classifyPanelMouse(event, layout)` 把一次鼠标事件翻译成动作（滚动 / 转发给下拉 / 收下拉 / 快切 / 展开下拉 / 聚焦 / 改名 / 交还 pi）。坐标换算集中在这里：顶边框 +1、`framePanel` 的 "│ " 两列、下拉内边距 + 边框、箭头区按可见宽度、负坐标钳 0 |
 | `info-panel-dropdown.ts` | **下拉的纯逻辑**：`dropdownItemsFor`（模型项 = `provider · 上下文窗口 · ⚡`；思考项 = 当前模型**支持**的档位 + 中文说明）、`filterDropdownItems`（走 pi-tui 的 `fuzzyFilter`，无匹配返回**空**而不是全量）、`preservedIndex`（过滤后落回同名项）、`dropdownCapacity`（可见行数随终端缩，最低 3）。不碰 `SelectList`、不碰组件状态 |
 | `info-panel-view.ts` | 信息面板的**数据与纯渲染层**（从 info-panel.ts 拆出）：`collectSessionInfoView` / `buildSessionInfoRows` / `framePanel` / `cellsLine` / `fieldRow`（参数已摃成 `FieldRowOptions`）/ `reconcileModel`（刚切模型的本地权威值收敛）/ 相关类型与常量、模块级增量统计器；组件与交互仍在 `info-panel.ts` |
+| `history-view.ts` | **历史问答视图的数据层与排版层**（纯逻辑，可单测）：`buildHistoryItems()`（分支条目 → 轮：一条 user 消息开一轮，助手正文按序并入，思考/工具只计数，压缩摘要单独成条）、`historyTraceLine()`（痕迹行，0 段省略）、`capHistoryItems()`（最近 N 轮 + 丢掉的轮数）、`historyInnerWidth()`（跟终端走、上限 110）、`renderHistoryItems()`（Markdown 一次渲染 → 行 + 每轮轮次头锚点） |
+| `history-panel.ts` | **历史问答视图面板**（`alt+h` / `/history`）：取一次 `getBranch()` 快照 → 组模型 → 只读浮层；打开停末尾、`n/p` 跳轮、`a` 取消 60 轮限制；关掉即释放，无常驻部件 |
 | `reading.ts` | 阅读辅助：整轮结束后把视口带回回复开头（读 `render-stats.ts` 的行数统计） |
 | `resource-scan.ts` | **资源扫描（发现层）**：异步读盘、`settings.json` 的 skills/extensions 规则（`isEnabledByPatterns`）、各级 `AGENTS.md`/`CLAUDE.md` 发现、技能树（含 SKILL.md frontmatter）、扩展目录、用户级/项目级 `mcp.json`。只发现，不缓存、不渲染 |
 | `resource-cache.ts` | **资源缓存 + 两个对外数据源**：按 cwd 的真 LRU + in-flight 去重（`getStartupData` / `cachedStartupData` / `clearStartupCache`），以及状态栏/资源面板用的 `collectSkillEntries()` 与 `collectSessionResources()`（后者 MCP **每次现读**，因为 `/mcp` 会直接写回文件） |

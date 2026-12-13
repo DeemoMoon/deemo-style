@@ -25,12 +25,12 @@ export const OVERLAY_HINT = "↑↓ 滚动 · PgUp/PgDn 翻页 · g/G 首尾 · 
 
 /** 一次浮层的内容：调用方只需要给出这些。 */
 export interface OverlaySpec {
-	/** 顶行标题（`framePanel` 会加两侧装饰）。 */
-	title: string;
+	/** 顶行标题（`framePanel` 会加两侧装饰）；内容变了需要改标题时给函数。 */
+	title: string | (() => string);
 	/** 已渲染好的内容行（不含边框）。 */
 	lines: readonly string[];
-	/** 底行键位提示；省略时用 `OVERLAY_HINT`。 */
-	hint?: string;
+	/** 底行键位提示；省略时用 `OVERLAY_HINT`。内容变了需要改提示时给函数。 */
+	hint?: string | (() => string);
 	/** 宽度变化时重排（参数是内宽，不含边框）；省略时沿用 `lines`。 */
 	rebuild?(innerWidth: number): readonly string[];
 	/**
@@ -42,9 +42,12 @@ export interface OverlaySpec {
 	 * 滚动键以外的按键。返回：
 	 *   - `"close"`：关闭面板；
 	 *   - `"rerender"`：内容变了，重排并重绘；
+	 *   - `{ scrollTo }`：跳到内容第 `scrollTo` 行（面板自己算锚点，基建只管设位置）；
 	 *   - `"handled"` / `undefined`：不处理（交给 pi 或忽略）。
 	 */
-	onKey?(data: string): "close" | "rerender" | "handled" | undefined;
+	onKey?(data: string, top: number): "close" | "rerender" | "handled" | undefined | { scrollTo: number };
+	/** 打开时停在内容末尾（读历史默认看最近一轮）。省略时停在开头。 */
+	startAtEnd?: boolean;
 }
 
 /** 导航键的语义（纯函数，方便单测）。 */
@@ -79,7 +82,7 @@ export class OverlayPanelView implements Component {
 		this.done = done;
 		this.lines = spec.lines;
 		this.width = 0;
-		this.top = 0;
+		this.top = spec.startAtEnd ? Number.MAX_SAFE_INTEGER : 0;
 	}
 
 	invalidate(): void {
@@ -119,8 +122,12 @@ export class OverlayPanelView implements Component {
 			this.lines.map((text) => ({ text })),
 			effective - FRAME_EXTRA,
 			this.theme,
-			this.spec.title,
-			this.spec.hint ?? OVERLAY_HINT,
+			typeof this.spec.title === "function" ? this.spec.title() : this.spec.title,
+			(this.spec.hint === undefined
+				? OVERLAY_HINT
+				: typeof this.spec.hint === "function"
+					? this.spec.hint()
+					: this.spec.hint),
 			viewport,
 			this.top,
 		);
@@ -137,12 +144,20 @@ export class OverlayPanelView implements Component {
 			this.scroll(action);
 			return;
 		}
-		const extra = this.spec.onKey?.(data);
+		const extra = this.spec.onKey?.(data, this.top);
 		if (extra === "close") {
 			this.done();
 			return;
 		}
-		if (extra === "rerender") this.refresh();
+		if (extra === "rerender") {
+			this.refresh();
+			return;
+		}
+		if (extra !== undefined && typeof extra === "object") {
+			const before = this.top;
+			this.top = clampScroll(extra.scrollTo, this.lines.length, this.viewport());
+			if (this.top !== before) this.tui.requestRender();
+		}
 	}
 
 	/** 鼠标只认滚轮：点击/拖动在只读面板里没有语义。 */

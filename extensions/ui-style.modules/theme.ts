@@ -47,6 +47,8 @@ export const FEATURES = {
 	resourcesPanel: true,
 	/** 会话信息面板（`alt+i`，只注册快捷键，不注册 /info）：模型/思考/名称 + 时间/分支/目录 + Token/缓存/费用。 */
 	sessionInfoPanel: true,
+	/** 历史问答视图（`alt+h` / `/history`）：只读浮层，只显示「问题 + 回复正文」。 */
+	historyPanel: true,
 	/** 兼容性自检面板（`alt+d`）：逐条探测 pi 内部零件还在不在。 */
 	compatCheck: true,
 } as const;

@@ -2470,3 +2470,175 @@ test("context panel：未知总量按估算标注；明细按类降序、类内�
 	assert.deepEqual(model.categories.map((c) => c.key), ["messages", "system"], "类按大小降序");
 	assert.deepEqual(model.categories[1]!.items.map((i) => i.label), ["基础说明", "规则"], "类内按大小降序");
 });
+
+// ---- 历史问答视图（history-view） -------------------------------------------
+
+/** 一段典型分支：两轮问答（含思考/工具/工具结果）+ 一次压缩，中间掺着该忽略的条目。 */
+function historyBranch(): unknown[] {
+	const user = (id: string, text: unknown, iso: string) => ({
+		type: "message",
+		id,
+		parentId: null,
+		timestamp: iso,
+		message: { role: "user", content: text, timestamp: 1 },
+	});
+	const assistant = (id: string, content: unknown[], iso: string) => ({
+		type: "message",
+		id,
+		parentId: null,
+		timestamp: iso,
+		message: { role: "assistant", content, timestamp: 2 },
+	});
+	return [
+		{ type: "message", id: "sys", timestamp: "2025-12-31T00:00:00.000Z", message: { role: "system", content: "" } },
+		user("u1", "先把构建跑一遍", "2026-01-02T03:04:05.000Z"),
+		{ type: "thinking_level_change", id: "tl", timestamp: "2026-01-02T03:04:06.000Z", thinkingLevel: "high" },
+		assistant(
+			"a1",
+			[
+				{ type: "thinking", thinking: "THINKING-SHOULD-NOT-APPEAR" },
+				{ type: "text", text: "我先看看 **构建脚本**。" },
+				{ type: "toolCall", name: "bash", arguments: "{}" },
+				{ type: "text", text: "跑完了，绿的。" },
+			],
+			"2026-01-02T03:04:07.000Z",
+		),
+		{
+			type: "message",
+			id: "t1",
+			timestamp: "2026-01-02T03:04:08.000Z",
+			message: { role: "toolResult", toolName: "bash", content: [{ type: "text", text: "TOOL-OUTPUT-SHOULD-NOT-APPEAR" }] },
+		},
+		// 问题以块数组给出，图片块要丢掉
+		user("u2", [{ type: "text", text: "再看一下编辑器" }, { type: "image", data: "x" }], "2026-01-02T03:10:00.000Z"),
+		assistant("a2", [{ type: "text", text: "编辑器没问题。" }], "2026-01-02T03:10:05.000Z"),
+		{
+			type: "compaction",
+			id: "c1",
+			timestamp: "2026-01-02T03:20:00.000Z",
+			summary: "早前讨论了构建与编辑器。",
+			tokensBefore: 50_000,
+			firstKeptEntryId: "u2",
+		},
+		{ type: "branch_summary", id: "b1", timestamp: "2026-01-02T03:21:00.000Z", summary: "BRANCH-SUMMARY" },
+		{ type: "custom_message", id: "cm", timestamp: "2026-01-02T03:22:00.000Z", customType: "x", content: "CUSTOM-MESSAGE" },
+		{ type: "usage", id: "us", timestamp: "2026-01-02T03:23:00.000Z", kind: "cache_warm", usage: {} },
+	];
+}
+
+test("history view：按 user 消息切轮、assistant 正文分段按序、思考与工具只计数", async () => {
+	const { buildHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+	const history = buildHistoryItems(historyBranch());
+	assert.deepEqual(
+		history.items.map((item) => item.kind),
+		["turn", "turn", "compaction"],
+		"两轮问答 + 一条压缩；system/分支摘要/自定义消息/用量条目一律不进列表",
+	);
+	const first = history.items[0]!;
+	assert.equal(first.kind, "turn");
+	if (first.kind !== "turn") return;
+	assert.equal(first.no, 1);
+	assert.equal(first.question, "先把构建跑一遍");
+	assert.deepEqual(first.segments, ["我先看看 **构建脚本**。", "跑完了，绿的。"], "同一轮内多段正文按顺序保留");
+	assert.equal(first.toolCalls, 1);
+	assert.equal(first.thoughtRuns, 1);
+	assert.equal(history.turns, 2);
+});
+
+test("history view：用户消息是块数组时只取 text 块（图片块不进列表）", async () => {
+	const { buildHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+	const second = buildHistoryItems(historyBranch()).items[1]!;
+	assert.equal(second.kind, "turn");
+	if (second.kind !== "turn") return;
+	assert.equal(second.question, "再看一下编辑器");
+	assert.equal(second.no, 2);
+});
+
+test("history view：压缩摘要单独成条，带压缩前 token 数", async () => {
+	const { buildHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+	const item = buildHistoryItems(historyBranch()).items[2]!;
+	assert.equal(item.kind, "compaction");
+	if (item.kind !== "compaction") return;
+	assert.equal(item.summary, "早前讨论了构建与编辑器。");
+	assert.equal(item.tokensBefore, 50_000);
+});
+
+test("history view：渲染含轮次头、问题、痕迹行与正文，不泄露思考/工具输出；turnStarts 指向每轮头", async () => {
+	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+	const history = buildHistoryItems(historyBranch());
+	const view = renderHistoryItems(history.items, {
+		width: 80,
+		theme: plainTheme,
+		turns: history.turns,
+	});
+	const text = view.lines.join("\n");
+	const plain = text.replace(/\x1b\][^\x07]*\x07/g, "").replace(/\x1b\[[0-9;]*m/g, "");
+
+	assert.match(plain, /1\/2/, "第一轮的轮次头");
+	assert.match(plain, /2\/2/, "第二轮的轮次头");
+	assert.ok(plain.includes("先把构建跑一遍"), "问题原文要在");
+	assert.ok(plain.includes("我先看看"), "第一段正文要在");
+	assert.ok(plain.includes("跑完了，绿的。"), "第二段正文要在");
+	assert.ok(plain.includes("1 次工具调用"), "痕迹行要报工具调用次数");
+	assert.ok(plain.includes("1 段思考"), "痕迹行要报思考段数");
+	assert.ok(plain.includes("压缩摘要"), "压缩摘要要有分隔条目");
+	assert.ok(plain.includes("50k tok"), "压缩前的 token 数要带单位");
+	assert.ok(!plain.includes("THINKING-SHOULD-NOT-APPEAR"), "思考正文不进问答视图");
+	assert.ok(!plain.includes("TOOL-OUTPUT-SHOULD-NOT-APPEAR"), "工具输出不进问答视图");
+	assert.ok(!plain.includes("BRANCH-SUMMARY"), "分支摘要不进问答视图");
+	assert.equal(view.turnStarts.length, 2);
+	assert.equal(view.turnStarts[0], 0, "首轮头就在第一行");
+	assert.ok(plain.split("\n")[view.turnStarts[1]!]!.includes("2/2"), "turnStarts 指向下一轮的轮次头行");
+	for (const line of view.lines) {
+		assert.ok(visibleWidth(line) <= 80, `超宽 ${visibleWidth(line)} > 80`);
+	}
+});
+
+test("history view：痕迹行按数量省略——只有工具调用 / 两者都没有时不出痕迹行", async () => {
+	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+	const entries = [
+		{ type: "message", id: "u", timestamp: "2026-01-02T03:04:05.000Z", message: { role: "user", content: "只跑了一次工具" } },
+		{
+			type: "message",
+			id: "a",
+			timestamp: "2026-01-02T03:04:06.000Z",
+			message: { role: "assistant", content: [{ type: "toolCall", name: "bash" }, { type: "text", text: "好的" }] },
+		},
+		{ type: "message", id: "u2", timestamp: "2026-01-02T03:05:00.000Z", message: { role: "user", content: "纯问答" } },
+		{
+			type: "message",
+			id: "a2",
+			timestamp: "2026-01-02T03:05:01.000Z",
+			message: { role: "assistant", content: [{ type: "text", text: "嗯" }] },
+		},
+	];
+	const history = buildHistoryItems(entries);
+	const view = renderHistoryItems(history.items, { width: 60, theme: plainTheme, turns: history.turns });
+	const plain = view.lines.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+	assert.ok(plain.includes("1 次工具调用"));
+	assert.ok(!plain.includes("0 段思考") && !plain.includes("段思考"), "思考为 0 时整段省略");
+	const secondTurn = plain.split("\n").slice(view.turnStarts[1]!);
+	assert.ok(!secondTurn.some((line) => line.includes("次工具调用")), "两者都为 0 时不出现痕迹行");
+});
+
+test("history view：轮数上限只保留最近的轮，并如实报丢掉的轮数", async () => {
+	const { buildHistoryItems, capHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+	const history = buildHistoryItems(historyBranch());
+	const capped = capHistoryItems(history.items, 1);
+	assert.deepEqual(
+		capped.items.map((item) => item.kind),
+		["turn", "compaction"],
+		"只保留最近一轮；它之后的压缩分隔条目跟着保留，被丢掉区间里的条目一起走",
+	);
+	assert.equal(capped.droppedTurns, 1);
+	assert.equal((capped.items[0] as { no: number }).no, 2, "留下的是最近那一轮");
+	assert.equal(capHistoryItems(history.items, 60).droppedTurns, 0, "轮数没超上限时原样返回");
+});
+
+test("history view：内宽跟终端走，但不超过 110（读代码需要的宽度上限）", async () => {
+	const { historyInnerWidth } = await import("../extensions/ui-style.modules/history-view.ts");
+	assert.equal(historyInnerWidth(200), 110);
+	assert.equal(historyInnerWidth(118), 110);
+	assert.equal(historyInnerWidth(80), 72);
+	assert.equal(historyInnerWidth(40), 32);
+});

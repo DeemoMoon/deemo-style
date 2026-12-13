@@ -1,6 +1,6 @@
 # deemo-style
 
-给 [pi](https://pi.dev) 用的一套界面样式扩展：重做助手/用户消息、工具面板、输入框、状态栏、启动页，另加三个信息面板（`alt+i` 会话信息 / `/context` 上下文占用 / `alt+r` 技能·扩展·MCP）。
+给 [pi](https://pi.dev) 用的一套界面样式扩展：重做助手/用户消息、工具面板、输入框、状态栏、启动页，另加四个面板（`alt+i` 会话信息 / `/context` 上下文占用 / `alt+r` 技能·扩展·MCP / `alt+h` 历史问答）。
 
 仓库：<https://github.com/DeemoMoon/deemo-style>
 
@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 222 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 231 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -118,6 +118,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | 上下文占用面板 | `/context` 打开（命令上下文，精确分段）：16×9 占用网格（每格 ≈ 窗口的 1/144，7 类分类色；与右侧汇总隔 3 列）+ 7 类汇总（大小与占窗口百分比）+ **压缩预留/剩余** + 按类明细（每行三条，类内降序，技能/工具 Top 8） |
 | 技能 / 扩展 / MCP | `alt+r` 打开：技能按**已载/启用/未启用**三组全列（已载显示正文大小、启用显示描述大小）；扩展与 MCP 仅在贡献工具时带工具数与声明大小 |
 | 阅读辅助 | 长回复生成结束后，视口自动回到这条回复的开头（不再停在末尾） |
+| 历史问答 | `alt+h` 或 `/history` 打开：只把「我的问题 + 回复正文」按轮排成一篇可滚动文章；思考与工具调用折成一行痕迹（只报次数），工具输出/思考正文不进视图；压缩摘要单独成条；轮数超 60 时先只渲染最近 60 轮，`a` 渲染全部 |
 | 兼容性自检 | `alt+d` 打开：逐条列出扩展依赖的 pi 内部零件（包导出 / `pi` 实例 API / `ctx.*` / 7 个原型补丁的 12 个槽位）还在不在，升级 pi 后一眼看出哪块补丁的前提没了 |
 
 ## 键位
@@ -127,6 +128,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | `alt+i` | 打开/关闭会话信息面板 |
 | `/context` | 打开/关闭上下文占用面板（命令） |
 | `alt+r` | 打开/关闭技能 / 扩展 / MCP 面板 |
+| `alt+h` / `/history` | 打开/关闭历史问答视图（`n`/`p` 跳上/下一轮，`a` 渲染全部，`g`/`G` 首尾） |
 | `alt+d` | 打开/关闭兼容性自检面板（滚动：`↑↓` `PgUp`/`PgDn` `g`/`G`，`Esc` 关闭） |
 | 面板内 `Tab` / `↑↓` | 切换焦点行（会话名 / 模型 / 思考强度） |
 | 面板内 `Enter` | 会话名 → 改名；模型/思考 → 打开下拉列表 |
@@ -265,6 +267,8 @@ extensions/ui-style.modules/
   info-panel-dropdown.ts 下拉的纯逻辑（选项生成 / 过滤 / 可见行数）
   info-panel-mouse.ts    鼠标命中分类（坐标换算 → 动作，纯函数）
   reading.ts        长回复结束后跳回开头
+  history-view.ts   历史问答视图：条目 → 轮（纯逻辑，可单测）
+  history-panel.ts  历史问答视图面板（alt+h / /history）
   lifecycle.ts      原型补丁的 session 生命周期
   extension.ts      默认导出：按 FEATURES 注册一切
 ```
@@ -272,7 +276,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         222 个用例（pure 107 + behavior 115）+ static-check.mjs + run.sh
+tests/                         231 个用例（pure 114 + behavior 119）+ static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载

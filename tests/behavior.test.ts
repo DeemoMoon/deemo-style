@@ -2315,11 +2315,12 @@ test("#7 原型补丁：unpatch 有所有权校验（别人改过就不动），
 	patchAssistantMessageStyle();
 });
 
-test("对外只注册 alt+i / alt+r 快捷键与 /context 命令", () => {
+test("对外只注册 alt+i / alt+r / alt+h 快捷键与 /context / /history 命令", () => {
 	assert.ok(shortcuts.get("alt+i"), "应注册 alt+i");
 	assert.ok(shortcuts.get("alt+r"), "应注册 alt+r");
+	assert.ok(shortcuts.get("alt+h"), "应注册 alt+h");
 	assert.equal(shortcuts.get("alt+c"), undefined, "上下文面板改为命令，不再占快捷键");
-	assert.deepEqual([...commands.keys()], ["context"], "只应注册 /context 命令");
+	assert.deepEqual([...commands.keys()], ["context", "history"], "只应注册 /context 与 /history 命令");
 });
 
 test("上下文面板：/context 命令打开后按系统提示选项精确细分", async () => {
@@ -5091,4 +5092,163 @@ test("用户消息主题 token：补丁可逆，切换外观产生的多个 Them
 	for (const key of [...first.fgAnsi.keys(), ...first.bgAnsi.keys()]) {
 		assert.ok(!key.startsWith("ui-style:"), `token 表里不能出现记账键：${key}`);
 	}
+});
+
+// ---- 历史问答视图（alt+h / /history） ----------------------------------------
+
+/** 造 n 轮问答：每轮问题一行、回答十来行，保证一屏放不下、非要跳转不可。 */
+function historyBranchEntries(turns: number): unknown[] {
+	const entries: unknown[] = [];
+	const reply = (turn: number) =>
+		[
+			`回答 ${turn} 的第一段。`,
+			"",
+			"```ts",
+			...Array.from({ length: 12 }, (_, i) => `const line${i} = ${i};`),
+			"```",
+			"",
+			`回答 ${turn} 的第二段。`,
+		].join("\n");
+	for (let turn = 1; turn <= turns; turn += 1) {
+		entries.push({
+			type: "message",
+			id: `u${turn}`,
+			parentId: null,
+			timestamp: `2026-01-02T03:${String(turn).padStart(2, "0")}:00.000Z`,
+			message: { role: "user", content: `问题 ${turn}`, timestamp: turn },
+		});
+		entries.push({
+			type: "message",
+			id: `a${turn}`,
+			parentId: null,
+			timestamp: `2026-01-02T03:${String(turn).padStart(2, "0")}:05.000Z`,
+			message: {
+				role: "assistant",
+				content: [
+					{ type: "thinking", thinking: `思考 ${turn}：不该出现在问答视图里` },
+					{ type: "text", text: reply(turn) },
+					{ type: "toolCall", name: "bash", arguments: "{}" },
+				],
+			},
+		});
+		entries.push({
+			type: "message",
+			id: `t${turn}`,
+			parentId: null,
+			timestamp: `2026-01-02T03:${String(turn).padStart(2, "0")}:06.000Z`,
+			message: { role: "toolResult", toolName: "bash", content: [{ type: "text", text: `工具输出 ${turn}：不该出现` }] },
+		});
+	}
+	return entries;
+}
+
+test("历史问答视图：alt+h / /history 都注册；打开停在最近一轮，只显示问答，n/p 跳轮，Esc 关闭", async () => {
+	const { openHistoryPanel, setupHistoryPanel } = await import("../extensions/ui-style.modules/history-panel.ts");
+
+	const shortcuts = new Map<string, { handler: (ctx: unknown) => Promise<void> }>();
+	const commands = new Map<string, { handler: (args: unknown, ctx: unknown) => Promise<void> }>();
+	const piLike = {
+		on() {},
+		registerShortcut: (key: string, definition: never) => shortcuts.set(key, definition),
+		registerCommand: (name: string, definition: never) => commands.set(name, definition),
+	};
+	setupHistoryPanel(piLike as never);
+	assert.ok(shortcuts.has("alt+h"), "应注册 alt+h");
+	assert.ok(commands.has("history"), "应注册 /history");
+
+	let opened: { factory: unknown } | undefined;
+	let closed = 0;
+	const ctxLike = {
+		mode: "tui",
+		cwd: "/tmp",
+		ui: {
+			theme,
+			custom: (factory: unknown) => {
+				opened = { factory };
+				return Promise.resolve();
+			},
+		},
+		sessionManager: { getCwd: () => "/tmp", getBranch: () => historyBranchEntries(6) },
+	};
+
+	await openHistoryPanel(ctxLike as never);
+	assert.ok(opened, "必须通过 ctx.ui.custom 打开浮层");
+	const factory = opened!.factory as (
+		tui: unknown,
+		theme: unknown,
+		kb: unknown,
+		done: () => void,
+	) => { render(width: number): string[]; handleInput(data: string): void };
+	const tuiStub = { terminal: { rows: 24, columns: 100 }, requestRender() {} };
+	const view = factory(tuiStub, theme, {}, () => {
+		closed += 1;
+	});
+
+	const initial = strip(view.render(80).join("\n"));
+	assert.ok(initial.includes("回答 6 的第二段"), `打开应停在最近一轮的末尾：\n${initial.slice(-400)}`);
+	assert.ok(!initial.includes("工具输出 6"), "工具输出不该进问答视图");
+	assert.ok(!initial.includes("不该出现在问答视图里"), "思考正文不该进问答视图");
+
+	// p 从末尾往回跳，落在最近一轮的轮次头上
+	view.handleInput("p");
+	const lastTurn = strip(view.render(80).join("\n"));
+	assert.ok(lastTurn.includes("❯ 6/6"), `p 应跳到最近一轮开头：\n${lastTurn.slice(0, 300)}`);
+	assert.ok(lastTurn.includes("问题 6"), "最近一轮的问题要在");
+
+	view.handleInput("g");
+	const top = strip(view.render(80).join("\n"));
+	assert.ok(top.includes("❯ 1/6"), `g 应回到第一轮：\n${top.slice(0, 300)}`);
+
+	view.handleInput("n");
+	const next = strip(view.render(80).join("\n"));
+	assert.ok(next.includes("❯ 2/6"), `n 应跳到下一轮开头：\n${next.slice(0, 300)}`);
+	assert.ok(!next.includes("❯ 1/6"), "跳转后上一轮的轮次头应已滚出视口");
+
+	view.handleInput("p");
+	const prev = strip(view.render(80).join("\n"));
+	assert.ok(prev.includes("❯ 1/6"), `p 应回到上一轮：\n${prev.slice(0, 300)}`);
+
+	view.handleInput("\x1b");
+	assert.equal(closed, 1, "Esc 应关闭面板");
+});
+
+test("历史问答视图：轮数超上限时只渲染最近 60 轮，标题如实报，按 a 渲染全部", async () => {
+	const { openHistoryPanel } = await import("../extensions/ui-style.modules/history-panel.ts");
+
+	let opened: { factory: unknown } | undefined;
+	const ctxLike = {
+		mode: "tui",
+		cwd: "/tmp",
+		ui: {
+			theme,
+			custom: (factory: unknown) => {
+				opened = { factory };
+				return Promise.resolve();
+			},
+		},
+		sessionManager: { getCwd: () => "/tmp", getBranch: () => historyBranchEntries(62) },
+	};
+
+	await openHistoryPanel(ctxLike as never);
+	const factory = opened!.factory as (
+		tui: unknown,
+		theme: unknown,
+		kb: unknown,
+		done: () => void,
+	) => { render(width: number): string[]; handleInput(data: string): void };
+	const view = factory({ terminal: { rows: 24, columns: 100 }, requestRender() {} }, theme, {}, () => {});
+
+	const capped = strip(view.render(80).join("\n"));
+	assert.ok(capped.includes("最近 60/62 轮"), `标题应报截断：\n${capped.slice(0, 200)}`);
+	assert.ok(capped.includes("a 全部"), "底部提示应给出 a 全部");
+	assert.ok(capped.includes("回答 62 的第二段"), "截断时最后那一轮仍在");
+	view.handleInput("p");
+	const cappedTurn = strip(view.render(80).join("\n"));
+	assert.ok(cappedTurn.includes("❯ 62/62"), "截断时最后那一轮的轮次头在");
+	assert.ok(!cappedTurn.includes("❯ 2/62"), "截断后早期轮次不在内容里");
+
+	view.handleInput("a");
+	const all = strip(view.render(80).join("\n"));
+	assert.ok(all.includes("历史问答 · 62 轮"), `标题应更新为全部：\n${all.slice(0, 200)}`);
+	assert.ok(!all.includes("a 全部"), "渲染全部后不该再提示 a");
 });
