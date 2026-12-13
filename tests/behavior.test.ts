@@ -5188,7 +5188,10 @@ test("历史问答视图：alt+h / /history 都注册；打开停在最近一轮
 		closed += 1;
 	});
 
-	const initial = strip(view.render(80).join("\n"));
+	const frame = view.render(80);
+	assert.ok(frame.length <= 20, `24 行终端：弹窗（含边框）不能超过 20 行，实际 ${frame.length}`);
+	assert.ok(strip(frame[frame.length - 1]!).includes("Esc 关闭"), "底边框提示行不能被截掉");
+	const initial = strip(frame.join("\n"));
 	assert.ok(initial.includes("回答 6 的第二段"), `打开应停在最近一轮的末尾：\n${initial.slice(-400)}`);
 	assert.ok(!initial.includes("工具输出 6"), "工具输出不该进问答视图");
 	assert.ok(!initial.includes("不该出现在问答视图里"), "思考正文不该进问答视图");

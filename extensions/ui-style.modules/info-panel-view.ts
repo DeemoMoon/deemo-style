@@ -613,8 +613,17 @@ export function framePanel(
  * `reservedRows` 是给"边框 + 留白"预留的总行数，默认 4（= 2 边框 + 2 留白），
  * 留白更大的面板（历史问答视图）传自己的值。
  */
-export function panelViewport(terminalRows: number, lineCount: number, reservedRows = 4): number {
-	const available = Math.max(1, terminalRows - Math.max(3, reservedRows));
+export function panelViewport(
+	terminalRows: number,
+	lineCount: number,
+	reservedRows = 4,
+	boxCapRows = Number.POSITIVE_INFINITY,
+): number {
+	// 两个上限取小：① 终端行数 −（边框 + 留白）；② 浮层最大高度 − 2 行边框。
+	// 少算 ② 会在终端较高时被 pi 的 maxHeight 从底部截掉——底边框和提示行就没了。
+	const byRows = terminalRows - Math.max(3, reservedRows);
+	const byCap = boxCapRows - 2;
+	const available = Math.max(1, Math.min(byRows, byCap));
 	return Math.max(1, Math.min(lineCount, available));
 }
 

@@ -2808,4 +2808,8 @@ test("overlay 视口：上下留白可配（默认 4 行预留 = 2 边框 + 2 �
 	assert.equal(panelViewport(24, 100, 8), 16, "上下各留 3 行");
 	assert.equal(panelViewport(24, 5, 6), 5, "内容比可视区短时按内容行数");
 	assert.equal(panelViewport(4, 100, 6), 1, "终端极矮时至少 1 行，不返回 0/负数");
+	// 高终端：须同时受 maxHeight 约束，否则底边框与提示行会被 pi 截掉
+	assert.equal(panelViewport(40, 1000, 6, 34), 32, "40 行 / 85% = 34 盒高 → 可视 32（34 − 2 边框）");
+	assert.equal(panelViewport(50, 1000, 6, 42), 40, "50 行 / 85% = 42 盒高 → 可视 40");
+	assert.equal(panelViewport(24, 1000, 6, 20), 18, "24 行时终端约束先到");
 });

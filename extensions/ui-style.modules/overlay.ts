@@ -112,10 +112,19 @@ export class OverlayPanelView implements Component {
 		this.tui.requestRender();
 	}
 
+	/** 浮层最大盒子高度（含 2 行边框）：`min(终端 − 上下留白, maxHeight 百分比)`。 */
+	private maxBoxHeight(): number {
+		const rows = this.terminalRows();
+		const margin = this.spec.verticalMargin ?? 1;
+		const maxHeight = this.spec.maxHeight ?? "95%";
+		const value = typeof maxHeight === "number" ? maxHeight : Math.floor((rows * Number.parseFloat(maxHeight)) / 100);
+		return Math.max(3, Math.min(rows - margin * 2, Number.isFinite(value) ? value : rows));
+	}
+
 	private viewport(): number {
 		// 2 行边框 + 上下留白；留白按面板配置（默认 1，与 `panelViewport` 的 4 一致）。
 		const margin = this.spec.verticalMargin ?? 1;
-		return panelViewport(this.terminalRows(), this.lines.length, 2 + margin * 2);
+		return panelViewport(this.terminalRows(), this.lines.length, 2 + margin * 2, this.maxBoxHeight());
 	}
 
 	render(width: number): string[] {
