@@ -22,6 +22,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI } from "@earendil-works/pi-tui";
+import { appendFileSync } from "node:fs";
 import { FEATURES } from "./theme.ts";
 import { lastAssistantRenderLines } from "./render-stats.ts";
 
@@ -119,12 +120,24 @@ export function setupJumpToReplyStart(pi: ExtensionAPI): void {
 		) {
 			return;
 		}
+		const direction = replyStartScrollDirection(renderedLines, viewportHeight);
+		const before = (bridge as { viewportTop?: number }).viewportTop;
 		try {
 			// 首行在视口上方 → -1；首行还在视口内（70%~100%）→ +1，
 			// 否则 -1 会越过它命中上一条用户消息。
-			bridge.scrollToPrompt(replyStartScrollDirection(renderedLines, viewportHeight));
+			bridge.scrollToPrompt(direction);
 		} catch {
 			// pi 内部结构变了就静默放弃，不影响会话
+		}
+		// 临时诊断：/tmp/ui-style-jump.log（确认后删除）。
+		try {
+			const after = (bridge as { viewportTop?: number }).viewportTop;
+			appendFileSync(
+				"/tmp/ui-style-jump.log",
+				`${new Date().toISOString()} following=${bridge.isFollowingOutput} viewport=${viewportHeight} lines=${renderedLines} dir=${direction} before=${before} after=${after}\n`,
+			);
+		} catch {
+			// 诊断日志失败不影响会话
 		}
 	});
 
