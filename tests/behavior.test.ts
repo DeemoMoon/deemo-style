@@ -434,7 +434,7 @@ test("headingRewrite 与 userMessage 解耦：关掉上色也能改写用户消�
 	}
 });
 
-test("技能横幅：折叠 4 行预览，展开显示全部", () => {
+test("技能横幅：折叠 3 行预览，展开显示全部", () => {
 	const banner = new piMain.SkillInvocationMessageComponent({
 		name: "demo",
 		content: Array.from({ length: 12 }, (_, i) => `第 ${i + 1} 行`).join("\n"),
@@ -515,7 +515,7 @@ test("未注册的工具走兜底面板（MCP/自定义工具不再交还 pi）"
 		.render(80)
 		.map(strip)
 		.join("\n");
-	assert.match(header, /foo\/bar/, header);
+	assert.match(header, /mcp__foo__bar/, header);
 });
 
 // ---------------------------------------------------------------------------

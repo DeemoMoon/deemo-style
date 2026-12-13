@@ -379,11 +379,11 @@ class ExecBoxView {
 		const hiddenCount = all.length - display.length;
 		if (hiddenCount > 0) {
 			// 展开态已经按 1000 行 / 50KB 封顶，再按 Ctrl+O 只会收起，不会出现更多；
-			// 这里明确说是输出上限，而不是继续骗用户“to expand”。
+			// 这里明确说是输出上限，而不是继续骗用户“展开”。
 			if (this.inst.expanded) {
 				statusParts.push(`${MUTED}... ${hiddenCount} 行未显示（输出上限）${RESET_FG}`);
 			} else {
-				const hint = keyHint("app.tools.expand", "to expand");
+				const hint = keyHint("app.tools.expand", "展开");
 				statusParts.push(`${MUTED}... ${hiddenCount} 行未显示（${hint}）${RESET_FG}`);
 			}
 		}

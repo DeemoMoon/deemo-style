@@ -219,7 +219,7 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 	const lines: string[] = [];
 	const { counts } = model;
 	lines.push(
-		`技能 ${counts.total} · 已载 ${counts.loaded} · 启用 ${counts.enabled} · 未启用 ${counts.disabled} · 总 ${counts.total}`,
+		`技能 ${counts.total} · 已载 ${counts.loaded} · 启用 ${counts.enabled} · 未启用 ${counts.disabled}`,
 	);
 
 	const groupLine = (label: string, rows: readonly ResourceSkillRow[], colorize: (text: string) => string) => {

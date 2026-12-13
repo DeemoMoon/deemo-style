@@ -49,7 +49,6 @@ import {
 	countTextLines,
 	collapsePreviewLines,
 	headLinesOfTexts,
-	moreLinesNoun,
 	shortenTail,
 	takeTail,
 } from "../extensions/ui-style.modules/text-preview.ts";
@@ -231,10 +230,7 @@ test("collapsePreviewLines：折叠态按源行数计剩余", () => {
 	});
 });
 
-test("moreLinesNoun 单复数", () => {
-	assert.equal(moreLinesNoun(1), "line");
-	assert.equal(moreLinesNoun(2), "lines");
-});
+
 
 test("formatIndentedPreview：优先使用调用方传入的 keyHint", () => {
 	const out = formatIndentedPreview(["a", "b", "c", "d", "e"], false, false, plainTheme, 80, {
@@ -253,10 +249,11 @@ test("formatIndentedPreview：空/错误/展开/折叠四种形态", () => {
 	const expanded = formatIndentedPreview(["a", "b", "c"], true, false, plainTheme, 40);
 	assert.deepEqual(expanded, ["  ⎿  a", "     b", "     c"]);
 
-	const folded = formatIndentedPreview(["a", "b", "c"], false, false, plainTheme, 60);
+	const folded = formatIndentedPreview(["a", "b", "c", "d"], false, false, plainTheme, 60);
 	assert.equal(folded[0], "  ⎿  a");
 	assert.equal(folded[1], "     b");
-	assert.match(folded[2] ?? "", /\.\.\. 还有 1 行（.*展开.*）/);
+	assert.equal(folded[2], "     c");
+	assert.match(folded[3] ?? "", /\.\.\. 还有 1 行（.*展开.*）/);
 });
 
 test("BlockClock：开始幂等、结束定格", () => {

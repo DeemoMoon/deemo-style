@@ -239,7 +239,7 @@ const MAX_LS_VISUAL_LINES = 800;
 
 /**
  * ls 结果的圆角虚线边框视图：╭╌╌╌╮ / ╎ 内容 ╎ / ╰╌╌╌╯，
- * 内容按预览行数折叠；出错时边框与文本转红。
+ * 内容按预览行数折叠；出错时只把正文转红（边框保持绿色）。
  */
 export class LsBoxView extends CachedView {
 	/** 源行数组（**不** join 成字符串：目录大时每帧 join+split 是白跑一趟）。 */

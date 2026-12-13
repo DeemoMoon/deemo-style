@@ -356,19 +356,18 @@ const PANEL_FACTORIES: Record<string, () => ToolPanelRenderer> = Object.fromEntr
 
 /** 未命中专用面板的工具：统一兜底壳（原名 + 计时 + 3 行尾窗 + 展开键）。 */
 function genericPanel(toolName: string): ToolPanelRenderer {
-	const label = toolName.startsWith("mcp__")
-		? toolName.replace(/^mcp__/, "").replace(/__/g, "/")
-		: toolName;
+	const label = toolName;
 	return simplePanel({ icon: ICON_SEARCH, label, accent: ACCENT_CYAN, showClock: true });
 }
 
 /** 注册全部工具面板渲染器（专用表命中用专用壳，其余一律走兜底壳，不交还 pi）。 */
 export function registerToolRenderers(pi: ExtensionAPI): void {
-	pi.registerToolRenderer((toolName) => {
+	pi.registerToolRenderer((toolName, next) => {
 		if (Object.prototype.hasOwnProperty.call(PANEL_FACTORIES, toolName)) {
 			return PANEL_FACTORIES[toolName]!();
 		}
-		return genericPanel(toolName);
+		// 其它扩展（如 subagent）注册的 renderer 优先；都没人接才用兜底壳。
+		return next() ?? genericPanel(toolName);
 	});
 }
 

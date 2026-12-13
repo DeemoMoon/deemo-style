@@ -18,7 +18,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `ansi.ts` | **ANSI / 控制字符层**：`stripAnsi`（只剥 ESC 序列）/ `cleanText`（剥完再归一换行、展开制表符、删 C0 控制字符）/ `hasVisibleText`（剥后是否还有非空白）/ `stripBom`。拼这些正则的**源码片段**（`OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `CONTROL_CHARS`）是模块私有的，全仓只此一份；`LEADING_CONTROL` / `LEADING_SPACES` 仍导出，因为两个渲染模块要按同一个口径切「行首控制序列 + 缩进」。纯字符串、零依赖 |
 | `theme.ts` | `FEATURES` 开关、对齐系统、配色/图标常量、`⎿` 连接符、颜色基元（`sgr` / `fg24` / `mixRgb` / `perCharGradient`）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（`prototype-patch.ts`）与扫光/节拍（`motion.ts`） |
 | `block-clock.ts` | **块时钟**：`BlockClock` / `TimerState` / `getTimerState`（只存时间戳，耗时渲染时现算）、`touchClock`（幂等打点）、`clockElapsedMs` / `clockText` / `execClockText` / `liveClockText`（首帧阈值 + 定格）、`liveTitle` / `blockTitle`（统一块标题） |
-| `text-preview.ts` | **预览与取尾**（纯字符串）：`collapsePreviewLines`（折叠预览：取头 N 行 + 还有 N 行）、`headLinesOfTexts` / `conclusionHead`、`takeTail`（字符/字节、按行/按 SGR/代理对对齐）、`normalizeNewlines` / `shortenTail` / `countTextLines` / `moreLinesNoun` |
+| `text-preview.ts` | **预览与取尾**（纯字符串）：`collapsePreviewLines`（折叠预览：取头 N 行 + 还有 N 行）、`headLinesOfTexts` / `conclusionHead`、`takeTail`（字符/字节、按行/按 SGR/代理对对齐）、`normalizeNewlines` / `shortenTail` / `countTextLines` |
 | `connector-text.ts` | **⎿ 连接符拼行**：`connectorLines`（按宽度换行/截断 + 缩进 + 连接符 + 可选 hang 前缀）、`runningLine`（执行中）、`formatIndentedPreview`（整段折叠预览，keyHint 跟用户键位） |
 | `text.ts` | 数字/时长格式化（`formatDuration` / `formatPanelDuration` / `formatTokens` / `trimZero`）、上下文占用缓存（`contextUsageCached`）、`promptTokens` / `cacheHitRateFromTotals`、工具输出取文本（`resultOutput` + 按对象缓存）、宽度与 LRU 工具（`fitToWidth` / `lruGet` / `lruSet` / `truncateBold`）、`setText`。**不含**预览/取尾、块时钟、连接符拼行（已拆） |
 | `content-version.ts` | 内容版本号（缓存键用）：`textVersion()` 用 (长度 + 64 位内容哈希) 做键的**有界 LRU**，任意位置等长改写都换号、不依赖字符串对象身份、不存全文；`newContentVersion()` 与子代理 activity 版本共用自增源 |
@@ -31,7 +31,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `panels.ts` | **工具配置与注册**：标题规格表（bash / codemode / read / write / edit / grep / find / ls / powershell / web_search / web_fetch）、各工具的面板工厂、工具名 → 工厂的查表。收起态统一 3 行尾窗，展开态 ls 用圆角框 |
 | `panel-views.ts` | 工具面板的**视图层**（只回答「怎么画」）：`PanelHeaderView`（图标 + 着色工具名 + 时钟 + 耗时）、`HeaderBodyView`（标题 + 可选取参数行）、`LsBoxView`（圆角虚线框，500/800 行封顶）、`previewView` / `lsView`，以及共用契约 `PanelHeaderSpec` / `PanelState` / `ResultView` |
 | `panel-kit.ts` | 工具面板的**工具集**（回答「什么时候画什么」）：`usePanelClock`（从块出现计到结果返回）、`settlePanelState`（收尾定格）、`panelHeader` / `panelResultBody` / `panelRenderCall`（通用装配）、`emptyResult`、`liveOutputText` / `cleanedTailText`（partial 只取尾部 8KB 再清洗） |
-| `web-tool-panel.ts` | `web_search` / `web_fetch` 的面板：标题 + 参数行（`query` / URL）+ **4 行头部窗口**（搜索结果是清单、网页正文从头读，与其它工具的尾窗相反） |
+| `web-tool-panel.ts` | `web_search` / `web_fetch` 的面板：标题 + 参数行（`query` / URL）+ **3 行头部窗口**（搜索结果是清单、网页正文从头读，与其它工具的尾窗相反） |
 | `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 过程摘要），可单测；块缓存签名收 `now`（不读墙钟）（结论取头 `conclusionHead` 已移回 `text.ts`） |
 | `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 标题 + `⎿` 固定 5 行窗口（折叠）/ 全文（展开）；另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」） |
 | `subagent-block.ts` | **子代理块渲染**：`AgentBlockView`（块标题 → 黄色「任务」→ 滚动输出 / 结论头 4 行 → 过程摘要 → 底行）与行拼装助手；单个/并行/链式共用 |

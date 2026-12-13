@@ -198,12 +198,14 @@ function applyUserMessageTheme(ui: ExtensionContext["ui"]): void {
 				mdCode: foregroundAnsi(rgbColor(...ACCENT_CYAN), mode),
 				mdCodeBlockBorder: foregroundAnsi(rgbColor(...DIM_GRAY_RGB), mode),
 				mdLink: foregroundAnsi(rgbColor(...ACCENT_BLUE), mode),
+				mdQuote: foregroundAnsi(rgbColor(...DIM_GRAY_RGB), mode),
 				mdQuoteBorder: foregroundAnsi(rgbColor(...ACCENT_VIOLET), mode),
 				mdHr: foregroundAnsi(rgbColor(...DIM_GRAY_RGB), mode),
 				mdListBullet: foregroundAnsi(rgbColor(...ACCENT_GREEN), mode),
 				// 原生对话框（/model、/resume、登录）共用 selectList 主题的 accent/muted。
 				accent: foregroundAnsi(rgbColor(...ACCENT_CYAN), mode),
 				muted: foregroundAnsi(rgbColor(...DIM_GRAY_RGB), mode),
+				dim: foregroundAnsi(rgbColor(90, 90, 90), mode),
 			});
 		}
 		if (theme.bgAnsi) patchMapSlots(theme.bgAnsi, { [USER_THEME_BG]: NO_BACKGROUND });
@@ -223,11 +225,13 @@ function restoreUserMessageTheme(): void {
 					"mdCode",
 					"mdCodeBlockBorder",
 					"mdLink",
+					"mdQuote",
 					"mdQuoteBorder",
 					"mdHr",
 					"mdListBullet",
 					"accent",
 					"muted",
+					"dim",
 				]);
 			if (theme.bgAnsi) unpatchMapSlots(theme.bgAnsi, [USER_THEME_BG]);
 		} catch {

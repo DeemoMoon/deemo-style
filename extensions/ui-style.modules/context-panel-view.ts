@@ -233,7 +233,7 @@ function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
 	const reservePctText = model.reserveTokens === null ? "--" : pct(model.reservePercent);
 	const reserveLabel = model.compactionEnabled === false ? "压缩预留（关）" : "压缩预留";
 	lines.push(
-		`${reserveSwatch} ${padRight(reserveLabel, 12)}${reserveText.padStart(7)}${reservePctText.padStart(7)}`,
+		`${reserveSwatch} ${padRight(reserveLabel, 12)}${(reserveText === "--" ? "--" : reserveText + " tok").padStart(10)}${reservePctText.padStart(7)}`,
 	);
 	lines.push(`${theme.fg("dim", "⛶")} ${padRight("剩余", 12)}${(formatTokens(model.freeTokens) + " tok").padStart(10)}${pct(model.freePercent).padStart(7)}`);
 	return lines;

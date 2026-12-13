@@ -518,8 +518,8 @@ export function buildSessionInfoRows(
 	rows.push({
 		text: cellsLine(
 			[
-				{ label: "命中", value: plain(stats.hasCache ? formatTokens(stats.cacheReadTokens) : "--") },
-				{ label: "写入", value: plain(stats.hasCache ? formatTokens(stats.cacheWriteTokens) : "--") },
+				{ label: "命中", value: plain(stats.hasCache ? `${formatTokens(stats.cacheReadTokens)} tok` : "--") },
+				{ label: "写入", value: plain(stats.hasCache ? `${formatTokens(stats.cacheWriteTokens)} tok` : "--") },
 				{ label: "命中率", value: plain(hitRate) },
 			],
 			inner,

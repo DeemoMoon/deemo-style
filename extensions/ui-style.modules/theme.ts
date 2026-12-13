@@ -186,7 +186,7 @@ export const ICON_THINKING = "\uEC59"; // 思考块
 export const ICON_SKILL = "\uE947"; // 技能横幅
 
 /** 工具面板折叠预览行数。 */
-export const PANEL_PREVIEW_LINES = 2;
+export const PANEL_PREVIEW_LINES = 3;
 /** `!` 命令框折叠预览行数（与 pi 原行为一致）。 */
 export const EXEC_PREVIEW_LINES = 20;
 /** 技能横幅折叠预览行数。 */

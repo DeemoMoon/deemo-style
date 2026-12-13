@@ -9,9 +9,6 @@
 import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 /** “还有 N 行”提示的英文名词（单复数）。 */
-export function moreLinesNoun(remaining: number): string {
-	return remaining === 1 ? "line" : "lines";
-}
 
 
 /**
