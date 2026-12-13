@@ -51,6 +51,10 @@ export interface OverlaySpec {
 	): "close" | "rerender" | "handled" | undefined | { scrollTo: number; rerender?: boolean };
 	/** 打开时停在内容末尾（读历史默认看最近一轮）。省略时停在开头。 */
 	startAtEnd?: boolean;
+	/** 上下各留几行空白（默认 1，与其它面板一致）。左右固定 1。 */
+	verticalMargin?: number;
+	/** 浮层最大高度（透传给 pi 的 `overlayOptions.maxHeight`，默认 `"95%"`）。 */
+	maxHeight?: number | `${number}%`;
 }
 
 /** 导航键的语义（纯函数，方便单测）。 */
@@ -109,7 +113,9 @@ export class OverlayPanelView implements Component {
 	}
 
 	private viewport(): number {
-		return panelViewport(this.terminalRows(), this.lines.length);
+		// 2 行边框 + 上下留白；留白按面板配置（默认 1，与 `panelViewport` 的 4 一致）。
+		const margin = this.spec.verticalMargin ?? 1;
+		return panelViewport(this.terminalRows(), this.lines.length, 2 + margin * 2);
 	}
 
 	render(width: number): string[] {
@@ -236,7 +242,15 @@ export async function openOverlay(ctx: ExtensionContext, spec: OverlaySpec): Pro
 		(tui, theme, _keybindings, done) => new OverlayPanelView(tui, theme, spec, () => done(undefined)),
 		{
 			overlay: true,
-			overlayOptions: () => ({ width, maxHeight: "95%", anchor: "center", margin: 1 }),
+			overlayOptions: () => {
+				const margin = spec.verticalMargin ?? 1;
+				return {
+					width,
+					maxHeight: spec.maxHeight ?? "95%",
+					anchor: "center",
+					margin: { top: margin, bottom: margin, left: 1, right: 1 },
+				};
+			},
 		},
 	);
 }

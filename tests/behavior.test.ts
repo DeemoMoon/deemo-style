@@ -5156,15 +5156,15 @@ test("历史问答视图：alt+h / /history 都注册；打开停在最近一轮
 	assert.ok(shortcuts.has("alt+h"), "应注册 alt+h");
 	assert.ok(commands.has("history"), "应注册 /history");
 
-	let opened: { factory: unknown } | undefined;
+	let opened: { factory: unknown; options?: Record<string, unknown> } | undefined;
 	let closed = 0;
 	const ctxLike = {
 		mode: "tui",
 		cwd: "/tmp",
 		ui: {
 			theme,
-			custom: (factory: unknown) => {
-				opened = { factory };
+			custom: (factory: unknown, options?: Record<string, unknown>) => {
+				opened = { factory, options };
 				return Promise.resolve();
 			},
 		},
@@ -5173,6 +5173,10 @@ test("历史问答视图：alt+h / /history 都注册；打开停在最近一轮
 
 	await openHistoryPanel(ctxLike as never);
 	assert.ok(opened, "必须通过 ctx.ui.custom 打开浮层");
+	const overlayOptions = opened!.options?.overlayOptions as (() => Record<string, unknown>) | undefined;
+	const resolved = overlayOptions?.();
+	assert.equal(resolved?.maxHeight, "85%", "浮窗最高占终端 85%");
+	assert.deepEqual(resolved?.margin, { top: 2, bottom: 2, left: 1, right: 1 }, "上下各留 2 行、左右各 1 行");
 	const factory = opened!.factory as (
 		tui: unknown,
 		theme: unknown,

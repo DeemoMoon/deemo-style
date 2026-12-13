@@ -2800,3 +2800,12 @@ test("history view：分区线只有一种颜色——胭脂红（旧版混 toke
 	assert.equal(new Set(colors).size, 1, `整条线只能有一种颜色，实际：${[...new Set(colors)].join(" / ")}`);
 	assert.equal(colors[0], "226;62;87", "深色主题用胭脂红 #E23E57");
 });
+
+test("overlay 视口：上下留白可配（默认 4 行预留 = 2 边框 + 2 留白；历史问答视图留 6 行）", async () => {
+	const { panelViewport } = await import("../extensions/ui-style.modules/info-panel-view.ts");
+	assert.equal(panelViewport(24, 100), 20, "默认：24 - 4");
+	assert.equal(panelViewport(24, 100, 6), 18, "上下各留 2 行：24 - (2 边框 + 4 留白)");
+	assert.equal(panelViewport(24, 100, 8), 16, "上下各留 3 行");
+	assert.equal(panelViewport(24, 5, 6), 5, "内容比可视区短时按内容行数");
+	assert.equal(panelViewport(4, 100, 6), 1, "终端极矮时至少 1 行，不返回 0/负数");
+});

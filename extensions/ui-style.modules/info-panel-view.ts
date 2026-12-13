@@ -607,11 +607,14 @@ export function framePanel(
 	return [titleLine, ...body, bottomLine];
 }
 
-/** 可见内容行数：终端行数扣掉上下边框（2）+ overlay margin（2）。 */
-export function panelViewport(terminalRows: number, lineCount: number): number {
-	// overlay 还有 margin:1 与 maxHeight:95%；留 4 行才能保证底边框（含 Esc 提示）
-	// 不被 pi 的 maxHeight 截掉。
-	const available = Math.max(1, terminalRows - 4);
+/**
+ * 可见内容行数：终端行数扣掉上下边框（2）与上下留白（默认各 1，共 2）。
+ *
+ * `reservedRows` 是给"边框 + 留白"预留的总行数，默认 4（= 2 边框 + 2 留白），
+ * 留白更大的面板（历史问答视图）传自己的值。
+ */
+export function panelViewport(terminalRows: number, lineCount: number, reservedRows = 4): number {
+	const available = Math.max(1, terminalRows - Math.max(3, reservedRows));
 	return Math.max(1, Math.min(lineCount, available));
 }
 

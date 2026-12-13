@@ -72,6 +72,9 @@ export async function openHistoryPanel(ctx: ExtensionContext): Promise<void> {
 		hint: () =>
 			`n/p 跳轮${canToggle ? (dropped > 0 ? " · a 全部" : ` · a 最近 ${HISTORY_TURN_CAP} 轮`) : ""} · ↑↓ 滚动 · PgUp/PgDn 翻页 · g/G 首尾 · Esc 关闭`,
 		innerWidth: inner,
+		// 浮窗别贴边：上下各留 2 行、最多占终端 85% 高（其它面板仍是 1 行 / 95%）。
+		verticalMargin: 2,
+		maxHeight: "85%",
 		lines: build(inner),
 		rebuild: build,
 		// 翻历史默认从最近一轮往回看。
