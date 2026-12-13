@@ -117,6 +117,8 @@ export async function openHistoryPanel(ctx: ExtensionContext): Promise<void> {
 		innerWidth: inner,
 		// 水平居中；垂直在「终端顶部 ~ 输入框上边框」之间居中（打开时扫一帧屏幕定位）。
 		region: (tui) => historyOverlayRegion(screenLinesOf(tui), terminalRows(tui)),
+		// 区域居中后整体再上移 2 行（顶到区域上界为止）：视觉上更"浮"一点。
+		regionBias: 2,
 		lines: build(inner),
 		rebuild: build,
 		// 翻历史默认从最近一轮往回看。

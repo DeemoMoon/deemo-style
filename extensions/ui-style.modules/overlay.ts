@@ -63,6 +63,8 @@ export interface OverlaySpec {
 	 * 原来的「整屏居中 + verticalMargin」。
 	 */
 	region?(tui: TUI): { top: number; bottom: number } | undefined;
+	/** 在区域内居中的基础上再上移几行（默认 0；顶到区域上界为止）。 */
+	regionBias?: number;
 }
 
 /** 导航键的语义（纯函数，方便单测）。 */
@@ -293,7 +295,8 @@ export async function openOverlay(ctx: ExtensionContext, spec: OverlaySpec): Pro
 				const boxCap = Math.max(3, regionHeight - 2);
 				view.setBoxCap(boxCap);
 				const boxHeight = Math.min(view.contentLineCount, boxCap - 2) + 2;
-				const row = top + Math.max(0, Math.floor((regionHeight - boxHeight) / 2));
+				const bias = Math.max(0, Math.floor(spec.regionBias ?? 0));
+				const row = top + Math.max(0, Math.floor((regionHeight - boxHeight) / 2) - bias);
 				positioned = {
 					width,
 					maxHeight: boxCap,

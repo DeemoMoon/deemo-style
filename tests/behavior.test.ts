@@ -5189,7 +5189,7 @@ test("历史问答视图：alt+h / /history 都注册；打开停在最近一轮
 	const resolved = overlayOptions?.();
 	// 24 行终端、拿不到屏幕 → 底部按 24-8=16 估：区域 [1,16)，高 15，盒高上限 13，垂直居中 row=2
 	assert.equal(resolved?.maxHeight, 13, "盒高上限 = 区域高度 − 2");
-	assert.equal(resolved?.row, 2, "在「终端顶部 ~ 输入框上边框」之间居中");
+	assert.equal(resolved?.row, 1, "区域居中再上移 2 行（顶到上界）");
 	assert.deepEqual(resolved?.margin, { top: 0, bottom: 0, left: 1, right: 1 }, "上下不再额外留白（由区域决定）");
 
 	const frame = view.render(80);
@@ -5292,7 +5292,7 @@ test("历史问答视图：定位区域按输入框上边框算（扫到 ╭ 就
 	const view = factory(tuiStub, theme, {}, () => {});
 	const resolved = (opened!.options?.overlayOptions as () => Record<string, unknown>)();
 	assert.equal(resolved.maxHeight, 14, "区域 [1,17) 高 16 → 盒高上限 14");
-	assert.equal(resolved.row, 2, "垂直居中");
+	assert.equal(resolved.row, 1, "区域居中再上移 2 行（顶到上界）");
 	assert.ok(view.render(80).length <= 14, "弹窗不超过区域上限");
 	assert.ok(strip(view.render(80).slice(-1)[0]!).includes("Esc 关闭"), "底边框提示仍在");
 });
