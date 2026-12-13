@@ -2590,10 +2590,12 @@ test("history view：渲染含轮次头、问题、痕迹行与正文，不泄�
 	assert.equal(view.turnStarts.length, 2);
 	assert.equal(view.turnStarts[0], 0, "首轮头就在第一行");
 	const firstLine = plain.split("\n")[0]!;
-	assert.match(firstLine, /^─── (?:第 1 轮|1\/2)/, `轮次头是实线分隔（整宽）：${firstLine}`);
-	assert.ok(firstLine.trimEnd().endsWith("─"), "实线填满整宽");
+	assert.match(firstLine, /^━{3} (?:第 1 轮|1\/2)/, `轮次头是粗线分隔（整宽）：${firstLine}`);
+	assert.ok(firstLine.trimEnd().endsWith("━"), "粗线填满整宽");
+	assert.equal(plain.split("\n")[1], "", "分隔线下方留一个空行");
+	assert.equal(plain.split("\n")[view.turnStarts[1]! - 1], "", "分隔线上方留一个空行");
 	assert.ok(plain.includes("┄"), "压缩摘要用虚线区分（不是一轮）");
-	assert.ok(!plain.split("\n").some((line) => /^[─]{3} (?:第 2 轮|2\/2)/.test(line) && line.includes("┄")), "轮次头不该用虚线");
+	assert.ok(!plain.split("\n").some((line) => /^[━]{3} (?:第 2 轮|2\/2)/.test(line) && line.includes("┄")), "轮次头不该用虚线");
 	assert.match(plain.split("\n")[view.turnStarts[1]!]!, /(?:第 2 轮|2\/2)/, "turnStarts 指向下一轮的轮次头行");
 	for (const line of view.lines) {
 		assert.ok(visibleWidth(line) <= 80, `超宽 ${visibleWidth(line)} > 80`);
@@ -2765,7 +2767,8 @@ test("history view：分隔线是两组信息（轮次+时间 / 耗时+token+工
 
 	const wide = renderHistoryItems(history.items, { width: 100, theme: plainTheme, turns: 1, now }).lines.map(strip);
 	const head = wide[0]!;
-	assert.match(head, /^─── 第 1 轮 · 共 1 轮 · 今天 03:00 /, `左组应同时有轮次与时间：${head}`);
+	assert.match(head, /^━{3} 第 1 轮 · 共 1 轮 · 今天 03:00 /, `左组应同时有轮次与时间：${head}`);
+	assert.equal(wide[1], "", "分隔线下方留一个空行");
 	assert.ok(head.includes("12.3s"), `右组应带耗时：${head}`);
 	assert.ok(head.includes("↑12k ↓350 tok"), `右组应带输入/输出 token：${head}`);
 	assert.ok(head.includes("1 次工具调用"), `右组应带工具次数：${head}`);

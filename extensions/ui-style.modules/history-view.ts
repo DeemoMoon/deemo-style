@@ -18,7 +18,7 @@ import { Markdown, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { cleanText } from "./ansi.ts";
 import { fgToken, markdownThemeFor } from "./markdown-theme.ts";
 import { overlayInnerWidthForTerminal } from "./overlay.ts";
-import { GUTTER, ICON_ASSISTANT_MESSAGE, ICON_USER_MESSAGE, RESET_FG, SKY_BLUE } from "./theme.ts";
+import { BOLD_OFF, BOLD_ON, GUTTER, ICON_ASSISTANT_MESSAGE, ICON_USER_MESSAGE, RESET_FG, SKY_BLUE } from "./theme.ts";
 import { formatTokens, promptTokens } from "./text.ts";
 import { transformUserMarkdown } from "./user-message.ts";
 
@@ -346,33 +346,36 @@ export function renderHistoryItems(
 	const theme = options.theme;
 	const markdownTheme = markdownThemeFor(theme);
 	const muted = (text: string) => fgToken(theme, "muted", text);
-	const ruleColor = (text: string) => fgToken(theme, "borderMuted", text);
+	const ruleColor = (text: string) => fgToken(theme, "borderAccent", text);
+	const labelColor = (text: string) => `${BOLD_ON}${fgToken(theme, "accent", text)}${BOLD_OFF}`;
 	const now = options.now ?? Date.now();
 	/** 消息正文的可用宽度：两边都留出图标/悬挂缩进那一列。 */
 	const bodyWidth = Math.max(1, width - GUTTER);
 
 	/**
-	 * 分区线：左组（轮次 + 时间）贴左、右组（耗时 + token + 工具）贴右，中间用
-	 * `borderMuted` 的线填充——一条线才是真的分界，空行治不了"段内空行与轮间
-	 * 空行长得一样"的问题。
+	 * 分区线：左组（轮次 + 时间）+ 右组（耗时 + token + 工具）之间用**粗线**
+	 * （`━`，终端里唯一的"加粗"手段）填充；线走 `borderAccent`（比正文边框亮
+	 * 一档），左组文字 `accent` 加粗、右组 `muted`——醒目但不跟正文抢注意力。
 	 *
 	 * 退化顺序：右组从右往左丢（工具次数 → token → 耗时），再缩左组
 	 * （去掉"共 N 轮" → 缩成 `3/12` → 时间只留时刻）；时间尽量保留。
 	 */
 	const divider = (leftVariants: readonly string[], rightVariants: readonly string[], glyph: string): string => {
-		const tailFor = (right: string): string => (right ? ` ${right} ${glyph.repeat(4)}` : glyph.repeat(4));
+		const rule = (count: number): string => ruleColor(glyph.repeat(count));
 		for (const left of leftVariants) {
 			for (const right of rightVariants) {
-				const head = `${glyph.repeat(3)} ${left} `;
-				const fill = width - visibleWidth(head) - visibleWidth(tailFor(right));
-				if (fill >= 2) return ruleColor(`${head}${glyph.repeat(fill)}${tailFor(right)}`);
+				const headPlain = `${glyph.repeat(3)} ${left} `;
+				const rightPlain = right ? ` ${right} ` : "";
+				const fill = width - visibleWidth(headPlain) - visibleWidth(rightPlain) - 4;
+				if (fill < 2) continue;
+				return `${rule(3)} ${labelColor(left)} ${rule(fill)}${right ? ` ${muted(right)} ` : ""}${rule(4)}`;
 			}
 		}
 		// 极窄终端兜底：只留最短的左组，线填满剩余。
 		const shortest = leftVariants[leftVariants.length - 1] ?? "";
-		const head = `${glyph.repeat(2)} ${shortest} `;
-		const fill = Math.max(0, width - visibleWidth(head) - 2);
-		return ruleColor(`${head}${glyph.repeat(fill)}${glyph.repeat(2)}`);
+		const headPlain = `${glyph.repeat(2)} ${shortest} `;
+		const fill = Math.max(0, width - visibleWidth(headPlain) - 2);
+		return `${rule(2)} ${labelColor(shortest)} ${rule(fill)}${rule(2)}`;
 	};
 	const indent = " ".repeat(GUTTER);
 	const userColor = (text: string) => fgToken(theme, "userMessageText", text);
@@ -428,7 +431,8 @@ export function renderHistoryItems(
 			span,
 			"",
 		];
-		lines.push(divider(leftVariants, rightVariants, "─"));
+		lines.push(divider(leftVariants, rightVariants, "━"));
+		lines.push("");
 
 		if (item.question) {
 			// `withIcon=false`：这里自己放图标，才能让续行也挂到第 2 列。
