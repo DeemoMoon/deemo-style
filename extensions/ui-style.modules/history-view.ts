@@ -334,7 +334,7 @@ export function historyInnerWidth(terminalCols: number): number {
  * 样式照搬主视图的两套消息样式（颜色/加粗/图标同源）：
  *   问题 = `U+E370` 图标 + 黄色加粗（代码块/表格不加粗，走 `transformUserMarkdown`）；
  *   回复 = `U+E22C` 天蓝图标 + 悬挂缩进到第 2 列（正文不加粗）。
- * 轮次头只留 dim 的 `3/12 · 14:05`（旧版前面那个 `❯` 是输入框符号，去掉免得混淆）。
+ * 每轮开头是一条胭脂红分区线（见 `renderHistoryItems` 的注）。
  *
  * Markdown 实例只活在一次渲染里，行字符串留下来给浮层滚动切片（关闭即释放）。
  */

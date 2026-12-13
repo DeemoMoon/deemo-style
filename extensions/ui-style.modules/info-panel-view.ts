@@ -633,13 +633,17 @@ export function clampScroll(top: number, lineCount: number, viewport: number): n
 }
 
 /** 内容宽度：取最长行，夹在 [MIN_INNER, MAX_INNER] 与终端宽度之间。 */
+/** 终端能给的浮层内宽（扣掉边框与边距）；低于 1 时取 1。 */
+export function terminalInnerWidth(terminalCols: number): number {
+	return Math.max(1, terminalCols - FRAME_EXTRA - TERMINAL_MARGIN);
+}
+
 export function panelInnerWidth(maxRowWidth: number, terminalCols: number): number {
 	// 内容"想要"多宽：够宽时至少 MIN_INNER，但不超过 MAX_INNER。
 	const wanted = Math.max(MIN_INNER, Math.min(MAX_INNER, maxRowWidth));
-	// 终端能给多宽：**允许窄于 MIN_INNER**（否则 <58 列的终端上面板会比终端还宽：
-	// 全屏被 pi 静默裁掉右边、普通模式 pi-tui 直接抛 "exceeds terminal width"）。
-	const byTerminal = Math.max(1, terminalCols - FRAME_EXTRA - TERMINAL_MARGIN);
-	return Math.max(1, Math.min(wanted, byTerminal));
+	// 终端能给多宽：允许窄于 MIN_INNER，否则窄终端上面板会比终端还宽
+	// （全屏被 pi 裁右边、普通模式 pi-tui 抛 "exceeds terminal width"）。
+	return Math.max(1, Math.min(wanted, terminalInnerWidth(terminalCols)));
 }
 
 // ---- 组件 ------------------------------------------------------------------

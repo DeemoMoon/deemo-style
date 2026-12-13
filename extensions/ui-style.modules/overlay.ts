@@ -15,7 +15,7 @@
 import { isKeyRelease, matchesKey, visibleWidth, type Component, type TUI } from "@earendil-works/pi-tui";
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { stripAnsi } from "./ansi.ts";
-import { FRAME_EXTRA, framePanel, clampScroll, TERMINAL_MARGIN } from "./info-panel-view.ts";
+import { FRAME_EXTRA, framePanel, clampScroll, terminalInnerWidth } from "./info-panel-view.ts";
 
 /** 浮层内宽的下限 / 上限（不含边框）。 */
 const MIN_OVERLAY_INNER = 30;
@@ -223,7 +223,7 @@ function overlayInnerWidth(spec: OverlaySpec): number {
 
 /** 终端能给的内宽：`终端列数 - 边框 - 边距`，再夹到 `maxInner` 与浮层上限。 */
 export function overlayInnerWidthForTerminal(terminalCols: number, maxInner = MAX_OVERLAY_INNER): number {
-	return Math.max(1, Math.min(MAX_OVERLAY_INNER, maxInner, terminalCols - FRAME_EXTRA - TERMINAL_MARGIN));
+	return Math.max(1, Math.min(MAX_OVERLAY_INNER, maxInner, terminalInnerWidth(terminalCols)));
 }
 
 /** 按内容（或调用方指定）算浮层宽度（含边框）。 */

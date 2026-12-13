@@ -1161,7 +1161,10 @@ test("信息面板：颜色全部走主题 token（不再硬编码灰阶），�
 	assert.ok(!frameOnly.includes("38;2;125;211;252"), `边框/标题不该再硬编码天蓝：\n${frameOnly}`);
 });
 
-test("panelInnerWidth：夹在上下限之间，且受终端宽度约束（窄终端允许小于 MIN_INNER）", () => {
+test("panelInnerWidth：夹在上下限之间，且受终端宽度约束（窄终端允许小于 MIN_INNER）", async () => {
+	const { terminalInnerWidth } = await import("../extensions/ui-style.modules/info-panel-view.ts");
+	assert.equal(terminalInnerWidth(120), 112, "内宽 = 终端 − 边框 4 − 边距 4");
+	assert.equal(terminalInnerWidth(8), 1, "扣完为 0/负数时取 1");
 	assert.equal(panelInnerWidth(10, 120), 54);
 	assert.equal(panelInnerWidth(1000, 120), 74);
 	assert.equal(panelInnerWidth(1000, 64), 56);
