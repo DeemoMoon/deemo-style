@@ -88,6 +88,11 @@ export function lastAssistantRenderLines(): number {
 	return lines;
 }
 
+/** 指定消息（时间戳 key）的行数；没记录返回 undefined。 */
+export function renderLinesFor(timestamp: number): number | undefined {
+	return renderedLinesByMessage.get(timestamp);
+}
+
 /** 清空记录（切换会话时调用，避免跨会话串味）。 */
 export function resetRenderedLines(): void {
 	renderedLinesByMessage.clear();

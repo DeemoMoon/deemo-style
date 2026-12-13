@@ -14,17 +14,16 @@
  * 只在 fullscreen 模式有效（regular 模式没有 scroll view，自动跳过）。
  * 关掉：`FEATURES.jumpToReplyStart = false`。
  *
- * ⚠️ 隐式依赖：本功能靠 `assistant.ts` 的 `lastAssistantRenderLines()` 拿“刚结束那条
- * 回复渲染了多少行”，而那张表**只由 assistantStyle 的原型补丁写入**。因此
+ * ⚠️ 隐式依赖：本功能按**当前分支最后一条 assistant 消息的时间戳**去
+ * `render-stats.ts` 查行数（查不到才退回 `lastAssistantRenderLines()`），而那张表**只由 assistantStyle 的原型补丁写入**。因此
  * `FEATURES.assistantStyle = false` 时必须同时关掉 `jumpToReplyStart`——否则行数恒为 0，
  * 此处会静默不跳（不报错，但功能失效）。
  */
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI } from "@earendil-works/pi-tui";
-import { appendFileSync } from "node:fs";
 import { FEATURES } from "./theme.ts";
-import { lastAssistantRenderLines } from "./render-stats.ts";
+import { lastAssistantRenderLines, renderLinesFor } from "./render-stats.ts";
 
 /** 我们占用一个 widget key，只为了拿到 TUI 引用。 */
 const WIDGET_KEY = "ui-style-scroll-bridge";
@@ -87,6 +86,43 @@ function viewportHeightOf(bridge: ScrollBridge): number {
 	}
 }
 
+/** 把消息/条目上的时间戳归一成 render-stats 的 key（number 或 ISO 字符串）。 */
+function timestampKey(value: unknown): number | undefined {
+	if (typeof value === "number" && Number.isFinite(value)) return value;
+	if (typeof value === "string") {
+		const parsed = Date.parse(value);
+		return Number.isFinite(parsed) ? parsed : undefined;
+	}
+	return undefined;
+}
+
+/**
+ * 本轮刚结束那条 assistant 回复的行数：按当前分支最后一条 assistant 消息的
+ * 时间戳去查，而不是「最后一次渲染」——后者可能停在旧消息上（缓存命中/可视区
+ * 渲染都会造成），会把短回复误判成长回复、方向取反后落到上一条用户消息。
+ * 按时间戳查不到时退回旧逻辑。
+ */
+function replyLinesFor(ctx: ExtensionContext): number {
+	try {
+		const branch = ctx.sessionManager.getBranch() ?? [];
+		for (let i = branch.length - 1; i >= 0; i -= 1) {
+			const entry = branch[i] as {
+				message?: { role?: string; timestamp?: unknown };
+				timestamp?: unknown;
+			};
+			if (entry.message?.role !== "assistant") continue;
+			const key = timestampKey(entry.message.timestamp ?? entry.timestamp);
+			if (key !== undefined) {
+				const lines = renderLinesFor(key);
+				if (lines !== undefined) return lines;
+			}
+		}
+	} catch {
+		// 分支读取失败：退回旧逻辑
+	}
+	return lastAssistantRenderLines();
+}
+
 export function setupJumpToReplyStart(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
@@ -101,7 +137,7 @@ export function setupJumpToReplyStart(pi: ExtensionAPI): void {
 		});
 	});
 
-	pi.on("agent_settled", () => {
+	pi.on("agent_settled", (_event, ctx) => {
 		if (!FEATURES.jumpToReplyStart) return;
 		const tui = sharedTui;
 		if (!tui) return;
@@ -110,7 +146,7 @@ export function setupJumpToReplyStart(pi: ExtensionAPI): void {
 		if (typeof bridge.isFollowingOutput !== "boolean") return;
 		if (typeof bridge.scrollToPrompt !== "function") return;
 		const viewportHeight = viewportHeightOf(bridge);
-		const renderedLines = lastAssistantRenderLines();
+		const renderedLines = replyLinesFor(ctx);
 		if (
 			!shouldJumpToReplyStart({
 				following: bridge.isFollowingOutput,
@@ -128,16 +164,6 @@ export function setupJumpToReplyStart(pi: ExtensionAPI): void {
 			bridge.scrollToPrompt(direction);
 		} catch {
 			// pi 内部结构变了就静默放弃，不影响会话
-		}
-		// 临时诊断：/tmp/ui-style-jump.log（确认后删除）。
-		try {
-			const after = (bridge as { viewportTop?: number }).viewportTop;
-			appendFileSync(
-				"/tmp/ui-style-jump.log",
-				`${new Date().toISOString()} following=${bridge.isFollowingOutput} viewport=${viewportHeight} lines=${renderedLines} dir=${direction} before=${before} after=${after}\n`,
-			);
-		} catch {
-			// 诊断日志失败不影响会话
 		}
 	});
 

@@ -731,12 +731,13 @@ test("工作中：月相转圈 + 亮黄↔暗紫滚动呼吸文案", async () =>
 	const workingMessages = [];
 	let indicator;
 	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	let branch = [];
 	const sessionManager = {
 		getCwd: () => "/tmp",
 		getSessionId: () => "s",
 		getSessionName: () => "",
 		getLeafId: () => "l",
-		getBranch: () => [],
+		getBranch: () => branch,
 		getEntries: () => [],
 		getLeafEntry: () => undefined,
 		getEntry: () => undefined,
@@ -1476,6 +1477,7 @@ test("阅读辅助：只有「在跟随 + 回复超过视口 70%」才跳回回�
 test("阅读辅助：整轮结束按条件跳回回复开头（跟随 + 长回复才跳）", async () => {
 	let following = true;
 	const jumps: number[] = [];
+	let branch = [];
 	const fakeTui = {
 		requestRender() {},
 		get isFollowingOutput() {
@@ -1491,7 +1493,7 @@ test("阅读辅助：整轮结束按条件跳回回复开头（跟随 + 长回�
 		getSessionId: () => "s",
 		getSessionName: () => "",
 		getLeafId: () => "l",
-		getBranch: () => [],
+		getBranch: () => branch,
 		getEntries: () => [],
 		getLeafEntry: () => undefined,
 		getEntry: () => undefined,
@@ -1547,6 +1549,15 @@ test("阅读辅助：整轮结束按条件跳回回复开头（跟随 + 长回�
 	jumps.length = 0;
 	await settle();
 	assert.deepEqual(jumps, [], "短回复不应跳");
+
+	// 回归：最后渲染的是旧消（会留下旧行数），但分支里本轮 assistant 很短 →
+	// 必须按本轮时间戳取行数，不能被旧行数带偏成 -1。
+	branch = [{ message: { role: "assistant", timestamp: 88003 } }];
+	new piMain.AssistantMessageComponent({ content: [{ type: "text", text: "本轮很短" }], timestamp: 88003 }, false).render(80);
+	new piMain.AssistantMessageComponent({ content: [{ type: "text", text: longText }], timestamp: 88004 }, false).render(80);
+	jumps.length = 0;
+	await settle();
+	assert.deepEqual(jumps, [], "旧消息行数不应影响本轮判断");
 });
 
 test("会话信息面板：内容 / 边框宽度 / 关闭 / 刷新", async () => {
