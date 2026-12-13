@@ -171,6 +171,17 @@ export const THINKING_YELLOW_RGB: Rgb = [240, 216, 130];
 /** pi logo 的珊瑚色（输入符号 ❯）。 */
 export const CORAL = "\x1b[38;2;228;138;122m";
 
+/**
+ * 胭脂红：历史问答视图的分区线专用。
+ *
+ * 深色背景用亮一档（#E23E57），浅色背景用深一档（#A62639）——同一色相，
+ * 换主题只换亮度，保证在白底上不至于糊掉。Rgb 原值只在本文件里交给 `sgr()`。
+ */
+const CARMINE_ON_DARK_RGB: Rgb = [226, 62, 87];
+const CARMINE_ON_LIGHT_RGB: Rgb = [166, 38, 57];
+export const CARMINE_DARK = sgr(CARMINE_ON_DARK_RGB);
+export const CARMINE_LIGHT = sgr(CARMINE_ON_LIGHT_RGB);
+
 /** 组装「信息条 / 状态栏」那种整行：统一缩进 + 整行加粗（两处共用）。 */
 export function chromeLine(content: string): string {
 	return `${CHROME_PAD}${BOLD_ON}${content}${BOLD_OFF}`;

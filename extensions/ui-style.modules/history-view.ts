@@ -18,7 +18,7 @@ import { Markdown, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { cleanText } from "./ansi.ts";
 import { fgToken, markdownThemeFor } from "./markdown-theme.ts";
 import { overlayInnerWidthForTerminal } from "./overlay.ts";
-import { GUTTER, ICON_ASSISTANT_MESSAGE, ICON_USER_MESSAGE, RESET_FG, SKY_BLUE } from "./theme.ts";
+import { CARMINE_DARK, CARMINE_LIGHT, GUTTER, ICON_ASSISTANT_MESSAGE, ICON_USER_MESSAGE, RESET_FG, SKY_BLUE } from "./theme.ts";
 import { formatTokens, promptTokens } from "./text.ts";
 import { transformUserMarkdown } from "./user-message.ts";
 
@@ -346,17 +346,21 @@ export function renderHistoryItems(
 	const theme = options.theme;
 	const markdownTheme = markdownThemeFor(theme);
 	const muted = (text: string) => fgToken(theme, "muted", text);
-	// 整条分区线只用**一个**主题色（`accent`）：多色拼（borderAccent + accent + muted）
-	// 在真实终端里会变成红/蓝/淡黄三段，视觉上像没上色。
-	const lineColor = (text: string) => fgToken(theme, "accent", text);
+	// 整条分区线只用**一个**颜色：胭脂红（深色背景亮一档、浅色背景深一档）。
+	// 不走主题 token 是有意为之——主题的 accent/borderAccent/muted 拼起来会变成
+	// 紫、灰、淡黄三段；这里要的是固定"胭脂红"一个色相。
+	const carmine = (theme as unknown as { appearance?: "dark" | "light" }).appearance === "light"
+		? CARMINE_LIGHT
+		: CARMINE_DARK;
+	const lineColor = (text: string) => `${carmine}${text}${RESET_FG}`;
 	const now = options.now ?? Date.now();
 	/** 消息正文的可用宽度：两边都留出图标/悬挂缩进那一列。 */
 	const bodyWidth = Math.max(1, width - GUTTER);
 
 	/**
 	 * 分区线：左组（轮次 + 时间）+ 右组（耗时 + token + 工具）之间用**粗线**
-	 * （`━`，终端里唯一的"加粗"手段）填充；**整条线只用 `accent` 一个颜色**，
-	 * 靠粗线与留白显眼，不要再混 `borderAccent`/`muted`（会变成花花绿绿三段）。
+	 * （`━`，终端里唯一的"加粗"手段）填充；**整条线只用胭脂红一个颜色**
+	 * （`CARMINE_DARK/LIGHT`，深浅主题两档），靠粗线与留白显眼，不要混别的色。
 	 *
 	 * 退化顺序：右组从右往左丢（工具次数 → token → 耗时），再缩左组
 	 * （去掉"共 N 轮" → 缩成 `3/12` → 时间只留时刻）；时间尽量保留。

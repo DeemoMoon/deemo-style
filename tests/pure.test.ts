@@ -2781,9 +2781,9 @@ test("history view：分隔线是两组信息（轮次+时间 / 耗时+token+工
 	for (const line of narrow) assert.ok(visibleWidth(line) <= 34, `超宽 ${visibleWidth(line)} > 34`);
 });
 
-test("history view：分区线只用 accent 一个颜色（旧版混了 borderAccent/muted，终端里会花掉）", async () => {
+test("history view：分区线只有一种颜色——胭脂红（旧版混 token 会花掉）", async () => {
 	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
-	const markerTheme = { fg: (token: string, text: string) => `⟨${token}⟩${text}` } as never;
+	const plainWithAppearance = { appearance: "dark" } as never;
 	const at = new Date(2026, 0, 2, 17, 53, 0).toISOString();
 	const history = buildHistoryItems([
 		{ type: "message", id: "u", timestamp: at, message: { role: "user", content: "问" } },
@@ -2794,8 +2794,9 @@ test("history view：分区线只用 accent 一个颜色（旧版混了 borderAc
 			message: { role: "assistant", usage: { input: 291_000, output: 1700 }, content: [{ type: "text", text: "答" }, { type: "toolCall" }] },
 		},
 	]);
-	const head = renderHistoryItems(history.items, { width: 110, theme: markerTheme, turns: 19, now: Date.now() }).lines[0]!;
-	assert.ok(head.includes("⟨accent⟩"), "分区线用 accent 上色");
-	assert.ok(!head.includes("⟨borderAccent⟩"), "不要混 borderAccent");
-	assert.ok(!head.includes("⟨muted⟩"), "不要混 muted");
+	const head = renderHistoryItems(history.items, { width: 110, theme: plainWithAppearance, turns: 19, now: Date.now() }).lines[0]!;
+	const colors = [...head.matchAll(/\x1b\[38;2;(\d+;\d+;\d+)m/gu)].map((m) => m[1]);
+	assert.ok(colors.length > 0, "分区线要有颜色");
+	assert.equal(new Set(colors).size, 1, `整条线只能有一种颜色，实际：${[...new Set(colors)].join(" / ")}`);
+	assert.equal(colors[0], "226;62;87", "深色主题用胭脂红 #E23E57");
 });
