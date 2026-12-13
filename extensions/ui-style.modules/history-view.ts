@@ -16,9 +16,11 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, truncateToWidth } from "@earendil-works/pi-tui";
 import { cleanText } from "./ansi.ts";
-import { markdownThemeFor } from "./markdown-theme.ts";
+import { fgToken, markdownThemeFor } from "./markdown-theme.ts";
 import { overlayInnerWidthForTerminal } from "./overlay.ts";
+import { GUTTER, ICON_ASSISTANT_MESSAGE, ICON_USER_MESSAGE, RESET_FG, SKY_BLUE } from "./theme.ts";
 import { formatTokens } from "./text.ts";
+import { transformUserMarkdown } from "./user-message.ts";
 
 /** 默认只渲染最近多少轮（超过时按 `a` 才渲染全部）。 */
 export const HISTORY_TURN_CAP = 60;
@@ -221,8 +223,12 @@ export function historyInnerWidth(terminalCols: number): number {
 /**
  * 条目 → 内容行（不含浮层边框）。
  *
- * 轮次头 → 问题 → 痕迹行 → 正文，条目之间空一行。Markdown 实例只活在一次渲染里，
- * 行字符串留下来给浮层滚动切片（关闭即释放）。
+ * 样式照搬主视图的两套消息样式（颜色/加粗/图标同源）：
+ *   问题 = `U+E370` 图标 + 黄色加粗（代码块/表格不加粗，走 `transformUserMarkdown`）；
+ *   回复 = `U+E22C` 天蓝图标 + 悬挂缩进到第 2 列（正文不加粗）。
+ * 轮次头只留 dim 的 `3/12 · 14:05`（旧版前面那个 `❯` 是输入框符号，去掉免得混淆）。
+ *
+ * Markdown 实例只活在一次渲染里，行字符串留下来给浮层滚动切片（关闭即释放）。
  */
 export function renderHistoryItems(
 	items: readonly HistoryItem[],
@@ -231,11 +237,20 @@ export function renderHistoryItems(
 	const width = Math.max(20, Math.floor(options.width));
 	const theme = options.theme;
 	const markdownTheme = markdownThemeFor(theme);
-	const muted = (text: string) => theme.fg("muted", text);
-	const accent = (text: string) => theme.fg("accent", text);
-	const markdown = (text: string): string[] => {
-		const rendered = new Markdown(text, 0, 0, markdownTheme).render(width);
-		return rendered.map((line) => truncateToWidth(line, width, ""));
+	const muted = (text: string) => fgToken(theme, "muted", text);
+	const accent = (text: string) => fgToken(theme, "accent", text);
+	/** 消息正文的可用宽度：两边都留出图标/悬挂缩进那一列。 */
+	const bodyWidth = Math.max(1, width - GUTTER);
+	const indent = " ".repeat(GUTTER);
+	const userColor = (text: string) => fgToken(theme, "userMessageText", text);
+
+	/** 渲染 Markdown 到 bodyWidth，再按消息族规则加图标/悬挂缩进。 */
+	const renderBlock = (source: string, firstPrefix: string, style: { color: (text: string) => string } | undefined): string[] => {
+		const rendered = new Markdown(source, 0, 0, markdownTheme, style).render(bodyWidth);
+		return rendered.map((line, index) => {
+			const body = truncateToWidth(line, bodyWidth, "");
+			return truncateToWidth(`${index === 0 ? firstPrefix : indent}${body}`, width, "");
+		});
 	};
 
 	const lines: string[] = [];
@@ -250,29 +265,36 @@ export function renderHistoryItems(
 					? muted(` · 压缩前 ${formatTokens(item.tokensBefore)} tok`)
 					: "";
 			lines.push(`${accent("⛁ 压缩摘要")}${detail}`);
-			const summary = item.summary ? markdown(item.summary) : [];
-			lines.push(...summary.slice(0, SUMMARY_PREVIEW_LINES));
-			const remaining = summary.length - SUMMARY_PREVIEW_LINES;
+			// 压缩摘要不是消息，仍按整宽排（不加图标）。
+			const summary = new Markdown(item.summary, 0, 0, markdownTheme).render(width);
+			const summaryLines = summary.map((line) => truncateToWidth(line, width, ""));
+			lines.push(...summaryLines.slice(0, SUMMARY_PREVIEW_LINES));
+			const remaining = summaryLines.length - SUMMARY_PREVIEW_LINES;
 			if (remaining > 0) lines.push(muted(`⋯ 还有 ${remaining} 行摘要`));
 			continue;
 		}
 
 		turnStarts.push(lines.length);
 		const clock = clockOf(item.at);
-		const header = `${accent(`❯ ${item.no}/${options.turns}`)}${clock ? muted(` · ${clock}`) : ""}`;
-		lines.push(header);
-		if (item.question) lines.push(...markdown(item.question));
+		lines.push(muted(`${item.no}/${options.turns}${clock ? ` · ${clock}` : ""}`));
+
+		if (item.question) {
+			// `withIcon=false`：这里自己放图标，才能让续行也挂到第 2 列。
+			const source = transformUserMarkdown(item.question, false, false);
+			// 图标后的空格要一起染色：PUA 字形在 CJK 终端可能按 2 列渲染，
+			// 空格留在默认色会露出半截白（与 assistant.ts 的 ASSISTANT_PREFIX 同理）。
+			lines.push(...renderBlock(source, userColor(`${ICON_USER_MESSAGE} `), { color: userColor }));
+		}
 		const trace = historyTraceLine(item.toolCalls, item.thoughtRuns);
-		if (trace) lines.push(muted(trace));
+		if (trace) lines.push(`${indent}${muted(trace)}`);
 
 		if (item.segments.length === 0) {
-			lines.push(muted("（还没有回复）"));
+			lines.push(`${indent}${muted("（还没有回复）")}`);
 			continue;
 		}
-		for (let i = 0; i < item.segments.length; i += 1) {
-			if (i > 0) lines.push("");
-			lines.push(...markdown(item.segments[i]!));
-		}
+		// 同一轮的正文段合并成一个块：图标只出现在第一行，其余行统一悬挂缩进。
+		const assistantIcon = `${SKY_BLUE}${ICON_ASSISTANT_MESSAGE} ${RESET_FG}`;
+		lines.push(...renderBlock(item.segments.join("\n\n"), assistantIcon, undefined));
 	}
 
 	return { lines, turnStarts };

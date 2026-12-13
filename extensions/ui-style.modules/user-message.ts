@@ -22,6 +22,7 @@ import {
 	BOLD_ON,
 	DIM_GRAY_RGB,
 	FEATURES,
+	ICON_USER_MESSAGE,
 	PI_OUTPUT_PAD,
 } from "./theme.ts";
 import {
@@ -312,7 +313,7 @@ function userLeadingPrefix(line: string): string {
  * 与助手消息图标同列；插在前缀之后会被算进引用块/标题/列表项内容，
  * 悬挂缩进就会和「正文落到 GUTTER 列」的设计错位。
  */
-export function transformUserMarkdown(markdown: string, rewriteHeadings = false): string {
+export function transformUserMarkdown(markdown: string, rewriteHeadings = false, withIcon = true): string {
 	let sparkleAdded = false;
 
 	const transformLine = (rawLine: string): string => {
@@ -338,14 +339,16 @@ export function transformUserMarkdown(markdown: string, rewriteHeadings = false)
 		// 图标落在块级前缀（引用/标题/列表标记）**之前**：永远在第 0 列，
 		// 与助手消息图标同列；插进前缀之后会被算进引用块/标题内容，
 		// 悬挂缩进就错位了。加粗只包内容，不动前缀（前缀是结构标记）。
-		const icon = sparkleAdded ? "" : `\uE370 `;
-		sparkleAdded = true;
+		// `withIcon=false` 时只做加粗：历史问答视图自己控制图标与悬挂缩进。
+		const icon = !withIcon || sparkleAdded ? "" : `${ICON_USER_MESSAGE} `;
+		if (withIcon) sparkleAdded = true;
 		return `${icon}${prefix}${BOLD_ON}${content}${BOLD_OFF}`;
 	};
 
 	const out = mapOutsideFences(markdown.split("\n"), transformLine);
+	if (!withIcon) return out.join("\n");
 	// 消息以代码块/表格开头时，图标单独占一行。
-	return sparkleAdded ? out.join("\n") : `\uE370\n\n${markdown}`;
+	return sparkleAdded ? out.join("\n") : `${ICON_USER_MESSAGE}\n\n${markdown}`;
 }
 
 // CommonMark ATX 标题：最多 3 列缩进、可跟在任意层引用标记后，内容允许收尾的 "#"。

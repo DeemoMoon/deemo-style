@@ -2683,3 +2683,44 @@ test("history view：助手消息早于任何用户消息时单独成轮、正�
 	assert.ok(text.includes("开场的应答"));
 	assert.ok(text.includes("然后呢"));
 });
+
+test("history view：问题照搬用户消息样式（图标 + 加粗 + 悬挂缩进），回复带助手图标", async () => {
+	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+	const history = buildHistoryItems([
+		{
+			type: "message",
+			id: "u",
+			timestamp: "2026-01-02T03:00:00.000Z",
+			message: { role: "user", content: "第一行问题\n第二行问题\n\n```ts\nconst a = 1;\n```" },
+		},
+		{
+			type: "message",
+			id: "a",
+			timestamp: "2026-01-02T03:01:00.000Z",
+			message: { role: "assistant", content: [{ type: "text", text: "回复第一行\n\n```ts\nconst b = 2;\n```" }] },
+		},
+	]);
+	const lines = renderHistoryItems(history.items, { width: 60, theme: plainTheme, turns: 1 }).lines;
+	const strip = (text: string) => text.replace(/\x1b\][^\x07]*\x07/g, "").replace(/\x1b\[[0-9;]*m/g, "");
+
+	// 问题：图标在第 0 列、正文加粗、续行悬挂到第 2 列
+	const questionIndex = lines.findIndex((line) => strip(line).includes("第一行问题"));
+	assert.ok(questionIndex >= 0, "问题行应在");
+	assert.ok(lines[questionIndex]!.includes("\uE370"), "问题首行带用户消息图标 U+E370");
+	assert.ok(lines[questionIndex]!.includes("\x1b[1m"), "问题正文加粗");
+	const second = strip(lines[questionIndex + 1]!);
+	assert.ok(second.startsWith("  第二行问题"), `问题续行应悬挂到第 2 列：${JSON.stringify(second)}`);
+
+	// 代码块内容不加粗（与主视图一致）
+	const fenceLines = lines.filter((line) => strip(line).includes("const a = 1;"));
+	assert.ok(fenceLines.length > 0);
+	for (const line of fenceLines) assert.ok(!line.includes("\x1b[1m"), "代码块内容不加粗");
+
+	// 回复：首行带助手图标 U+E22C，正文不加粗
+	const replyIndex = lines.findIndex((line) => strip(line).includes("回复第一行"));
+	assert.ok(replyIndex >= 0, "回复行应在");
+	assert.ok(lines[replyIndex]!.includes("\uE22C"), "回复首行带助手图标 U+E22C");
+	assert.ok(!lines[replyIndex]!.includes("\x1b[1m"), "回复正文不加粗");
+
+	for (const line of lines) assert.ok(visibleWidth(line) <= 60, `超宽 ${visibleWidth(line)} > 60`);
+});

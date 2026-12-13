@@ -186,6 +186,8 @@ export const ICON_WEB = "\uDB81\uDF0F"; // Plane 15，代理对：web_search/web
 export const ICON_CLOCK = "\uE382"; // 各面板与思考块的耗时
 export const ICON_THINKING = "\uEC59"; // 思考块
 export const ICON_SKILL = "\uE947"; // 技能横幅
+export const ICON_USER_MESSAGE = "\uE370"; // 用户消息（与助手同列的对齐图标）
+export const ICON_ASSISTANT_MESSAGE = "\uE22C"; // 助手消息
 
 /** 工具面板折叠预览行数。 */
 export const PANEL_PREVIEW_LINES = 3;

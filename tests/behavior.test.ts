@@ -5192,21 +5192,21 @@ test("历史问答视图：alt+h / /history 都注册；打开停在最近一轮
 	// p 从末尾往回跳，落在最近一轮的轮次头上
 	view.handleInput("p");
 	const lastTurn = strip(view.render(80).join("\n"));
-	assert.ok(lastTurn.includes("❯ 6/6"), `p 应跳到最近一轮开头：\n${lastTurn.slice(0, 300)}`);
+	assert.ok(lastTurn.includes("6/6"), `p 应跳到最近一轮开头：\n${lastTurn.slice(0, 300)}`);
 	assert.ok(lastTurn.includes("问题 6"), "最近一轮的问题要在");
 
 	view.handleInput("g");
 	const top = strip(view.render(80).join("\n"));
-	assert.ok(top.includes("❯ 1/6"), `g 应回到第一轮：\n${top.slice(0, 300)}`);
+	assert.ok(top.includes("1/6"), `g 应回到第一轮：\n${top.slice(0, 300)}`);
 
 	view.handleInput("n");
 	const next = strip(view.render(80).join("\n"));
-	assert.ok(next.includes("❯ 2/6"), `n 应跳到下一轮开头：\n${next.slice(0, 300)}`);
-	assert.ok(!next.includes("❯ 1/6"), "跳转后上一轮的轮次头应已滚出视口");
+	assert.ok(next.includes("2/6"), `n 应跳到下一轮开头：\n${next.slice(0, 300)}`);
+	assert.ok(!next.includes("1/6"), "跳转后上一轮的轮次头应已滚出视口");
 
 	view.handleInput("p");
 	const prev = strip(view.render(80).join("\n"));
-	assert.ok(prev.includes("❯ 1/6"), `p 应回到上一轮：\n${prev.slice(0, 300)}`);
+	assert.ok(prev.includes("1/6"), `p 应回到上一轮：\n${prev.slice(0, 300)}`);
 
 	view.handleInput("\x1b");
 	assert.equal(closed, 1, "Esc 应关闭面板");
@@ -5244,8 +5244,8 @@ test("历史问答视图：轮数超上限时只渲染最近 60 轮，标题如�
 	assert.ok(capped.includes("回答 62 的第二段"), "截断时最后那一轮仍在");
 	view.handleInput("p");
 	const cappedTurn = strip(view.render(80).join("\n"));
-	assert.ok(cappedTurn.includes("❯ 62/62"), "截断时最后那一轮的轮次头在");
-	assert.ok(!cappedTurn.includes("❯ 2/62"), "截断后早期轮次不在内容里");
+	assert.ok(cappedTurn.includes("62/62"), "截断时最后那一轮的轮次头在");
+	assert.doesNotMatch(cappedTurn, /\b2\/62\b/, "截断后早期轮次不在内容里（62/62 里含「2/62」子串，所以用词边界）");
 
 	view.handleInput("a");
 	const all = strip(view.render(80).join("\n"));

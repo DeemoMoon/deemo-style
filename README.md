@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 233 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 234 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -118,7 +118,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | 上下文占用面板 | `/context` 打开（命令上下文，精确分段）：16×9 占用网格（每格 ≈ 窗口的 1/144，7 类分类色；与右侧汇总隔 3 列）+ 7 类汇总（大小与占窗口百分比）+ **压缩预留/剩余** + 按类明细（每行三条，类内降序，技能/工具 Top 8） |
 | 技能 / 扩展 / MCP | `alt+r` 打开：技能按**已载/启用/未启用**三组全列（已载显示正文大小、启用显示描述大小）；扩展与 MCP 仅在贡献工具时带工具数与声明大小 |
 | 阅读辅助 | 长回复生成结束后，视口自动回到这条回复的开头（不再停在末尾） |
-| 历史问答 | `alt+h` 或 `/history` 打开：只把「我的问题 + 回复正文」按轮排成一篇可滚动文章；思考与工具调用折成一行痕迹（只报次数），工具输出/思考正文不进视图；压缩摘要单独成条；轮数超 60 时先只渲染最近 60 轮，`a` 在全部/最近 60 之间切换 |
+| 历史问答 | `alt+h` 或 `/history` 打开：只把「我的问题 + 回复正文」按轮排成一篇可滚动文章；问题照搬用户消息样式（`U+E370` 图标 + 黄色加粗）、回复带 `U+E22C` 天蓝图标并悬挂缩进；思考与工具调用折成一行痕迹（只报次数），工具输出/思考正文不进视图；压缩摘要单独成条；轮数超 60 时先只渲染最近 60 轮，`a` 在全部/最近 60 轮之间切换 |
 | 兼容性自检 | `alt+d` 打开：逐条列出扩展依赖的 pi 内部零件（包导出 / `pi` 实例 API / `ctx.*` / 7 个原型补丁的 12 个槽位）还在不在，升级 pi 后一眼看出哪块补丁的前提没了 |
 
 ## 键位
@@ -277,7 +277,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         233 个用例（pure 116 + behavior 117）+ static-check.mjs + run.sh
+tests/                         234 个用例（pure 117 + behavior 117）+ static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载

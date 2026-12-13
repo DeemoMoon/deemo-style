@@ -12,6 +12,7 @@ import { recordRenderedLines, renderedLinesKey } from "./render-stats.ts";
 import { applyThinkingHeaders } from "./thinking-preview.ts";
 import {
 	GUTTER,
+	ICON_ASSISTANT_MESSAGE,
 	PI_OUTPUT_PAD,
 	RESET_FG,
 	SKY_BLUE,
@@ -45,7 +46,7 @@ import {
  * 如果紧接着字形就 RESET_FG，第 2 个“填充格”会留在默认前景色（看上去白），
  * 屏幕上是“左蓝右白”的半截图标。把空格包进颜色里就能盖住（宽度不变）。
  */
-const ASSISTANT_PREFIX = `${SKY_BLUE}\uE22C ${RESET_FG}`;
+const ASSISTANT_PREFIX = `${SKY_BLUE}${ICON_ASSISTANT_MESSAGE} ${RESET_FG}`;
 
 /** 行首可能先出现 OSC（例如 pi 的 OSC 133 标记），随后才是左内边距空格。 */
 const LEADING_OSC_AND_SPACES = new RegExp(`^(${LEADING_ANSI_SOURCE})( +)`);
