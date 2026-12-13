@@ -277,8 +277,9 @@ export async function openOverlay(ctx: ExtensionContext, spec: OverlaySpec): Pro
 	let positioned: {
 		width: number;
 		maxHeight: number | `${number}%`;
-		row?: number;
-		anchor: "center" | "top-center";
+		/** 相对定位：由 margin 圈出区域，`row: "50%"` 让 pi 自己在区域里居中。 */
+		row?: number | `${number}%`;
+		offsetY?: number;
 		margin: { top: number; bottom: number; left: number; right: number };
 	} | undefined;
 
@@ -296,13 +297,15 @@ export async function openOverlay(ctx: ExtensionContext, spec: OverlaySpec): Pro
 				view.setBoxCap(boxCap);
 				const boxHeight = Math.min(view.contentLineCount, boxCap - 2) + 2;
 				const bias = Math.max(0, Math.floor(spec.regionBias ?? 0));
-				const row = top + Math.max(0, Math.floor((regionHeight - boxHeight) / 2) - bias);
+				// 用**相对定位**而不是算死的绝对行号：margin 把可用区域圈成
+				// [top, bottom)，`row:"50%"` 让 pi 在区域内居中（它会按盒高与终端高
+				// 自己夹取），`offsetY` 再整体上移（顶到上界由 pi 的 clamp 兜住）。
 				positioned = {
 					width,
 					maxHeight: boxCap,
-					row,
-					anchor: "top-center",
-					margin: { top: 0, bottom: 0, left: 1, right: 1 },
+					row: "50%",
+					offsetY: bias > 0 ? -bias : 0,
+					margin: { top, bottom: Math.max(0, rows - bottom), left: 1, right: 1 },
 				};
 			}
 			return view;

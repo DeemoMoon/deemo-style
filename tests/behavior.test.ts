@@ -5189,8 +5189,9 @@ test("历史问答视图：alt+h / /history 都注册；打开停在最近一轮
 	const resolved = overlayOptions?.();
 	// 24 行终端、拿不到屏幕 → 底部按 24-8=16 估：区域 [1,16)，高 15，盒高上限 13，垂直居中 row=2
 	assert.equal(resolved?.maxHeight, 13, "盒高上限 = 区域高度 − 2");
-	assert.equal(resolved?.row, 1, "区域居中再上移 2 行（顶到上界）");
-	assert.deepEqual(resolved?.margin, { top: 0, bottom: 0, left: 1, right: 1 }, "上下不再额外留白（由区域决定）");
+	assert.equal(resolved?.row, "50%", "相对定位：由 margin 圈区域、pi 在区域内居中");
+	assert.equal(resolved?.offsetY, -2, "居中后整体上移 2 行");
+	assert.deepEqual(resolved?.margin, { top: 1, bottom: 8, left: 1, right: 1 }, "margin 把区域圈到 [1, 16)（24 行 − 16）");
 
 	const frame = view.render(80);
 	assert.ok(frame.length <= 13, `弹窗（含边框）不超过区域上限 13 行，实际 ${frame.length}`);
@@ -5292,7 +5293,8 @@ test("历史问答视图：定位区域按输入框上边框算（扫到 ╭ 就
 	const view = factory(tuiStub, theme, {}, () => {});
 	const resolved = (opened!.options?.overlayOptions as () => Record<string, unknown>)();
 	assert.equal(resolved.maxHeight, 14, "区域 [1,17) 高 16 → 盒高上限 14");
-	assert.equal(resolved.row, 1, "区域居中再上移 2 行（顶到上界）");
+	assert.equal(resolved.row, "50%", "相对定位：区域内居中");
+	assert.deepEqual(resolved.margin, { top: 1, bottom: 7, left: 1, right: 1 }, "区域 [1, 17)");
 	assert.ok(view.render(80).length <= 14, "弹窗不超过区域上限");
 	assert.ok(strip(view.render(80).slice(-1)[0]!).includes("Esc 关闭"), "底边框提示仍在");
 });
