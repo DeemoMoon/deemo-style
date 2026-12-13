@@ -2780,3 +2780,22 @@ test("history view：分隔线是两组信息（轮次+时间 / 耗时+token+工
 	assert.ok(!narrowHead.includes("次工具调用"), `窄终端应先丢工具次数：${narrowHead}`);
 	for (const line of narrow) assert.ok(visibleWidth(line) <= 34, `超宽 ${visibleWidth(line)} > 34`);
 });
+
+test("history view：分区线只用 accent 一个颜色（旧版混了 borderAccent/muted，终端里会花掉）", async () => {
+	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+	const markerTheme = { fg: (token: string, text: string) => `⟨${token}⟩${text}` } as never;
+	const at = new Date(2026, 0, 2, 17, 53, 0).toISOString();
+	const history = buildHistoryItems([
+		{ type: "message", id: "u", timestamp: at, message: { role: "user", content: "问" } },
+		{
+			type: "message",
+			id: "a",
+			timestamp: new Date(2026, 0, 2, 17, 53, 23).toISOString(),
+			message: { role: "assistant", usage: { input: 291_000, output: 1700 }, content: [{ type: "text", text: "答" }, { type: "toolCall" }] },
+		},
+	]);
+	const head = renderHistoryItems(history.items, { width: 110, theme: markerTheme, turns: 19, now: Date.now() }).lines[0]!;
+	assert.ok(head.includes("⟨accent⟩"), "分区线用 accent 上色");
+	assert.ok(!head.includes("⟨borderAccent⟩"), "不要混 borderAccent");
+	assert.ok(!head.includes("⟨muted⟩"), "不要混 muted");
+});
