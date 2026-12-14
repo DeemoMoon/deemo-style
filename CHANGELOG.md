@@ -7,7 +7,7 @@
 - 新增 `content-window.ts`：运行中取尾部 4 个 visual rows；完成态有隐藏内容时显示顶部提示 + 3 个尾部 visual rows；无隐藏不显示提示，展开显示全文；隐藏数按终端宽度折行后的 visual rows 计算。
 - 内置、注册与未知工具统一标题为身份 + 时钟 + 正文总行数；路径、命令、pattern、query/URL 从标题移入 `⎿` 内容首部，目标在窄终端仍按语义保住文件名或命令开头；标准工具（含 `ls`）显示时钟。
 - 思考块、压缩/分支摘要、web 工具与技能横幅接入共享窗口；技能标题改为 `技能名 · N tok`，压缩标题补充可信的 before/after token 与减少百分比。
-- 保持子代理窗口及 `!`/`!!` 命令框不变。用例总数更新为 **294**。
+- review 修正：工具 target 作为统一窗口首部输入，query/URL 与 web 正文合并且展开同源；空结果保留 target 与中性空态；技能用显式 `previewRows=3` 保证“提示 + 3 正文”；历史问答压缩摘要恢复 5 行口径。用例总数更新为 **296**。
 
 ### 输入框运行状态统一呼吸配色（`fix/input-status-colors`）
 
@@ -31,7 +31,7 @@
 
 - 用户金补深/浅双版：深色 `PALETTE_USER_DARK` `#EBB10D` / 浅色 `PALETTE_USER_LIGHT` `#9A6B00`，`theme-palette` 按 `theme.appearance` 经 `userColorFor()` 选值，`Theme.appearance` 不再被忽略；`❯` 输入符号走同一函数（切外观后跟着变）。其余颜色仍单值。
 - 运行中的折叠尾窗不打提示的口径写进 `spec.md` 与契约三、7（思考提示限定完成态）；`thinking-preview` / `panel-kit` / `web-tool-panel` 三处行为一致：运行中无提示、完成后统一提示。
-- 隐藏行数算法从四处收敛到 `tail.ts` 的 `hiddenRowCount(text, visibleRows, width, { skipEmptyLines })`（`visualRowCount` 增加 `skipEmptyLines` 参数），尾窗 / 思考 / web 头部窗口三处调用；web「跳过段落空行」改为显式参数，新增纯函数用例钉口径。
+- 隐藏行数算法从四处收敛到 `tail.ts` 的 `hiddenRowCount(text, visibleRows, width, { skipEmptyLines })`（`visualRowCount` 增加 `skipEmptyLines` 参数），尾窗 / 思考 / web 统一窗口三处调用；web「跳过段落空行」改为显式参数，新增纯函数用例钉口径。
 - `PanelHeaderView` 的 7 个位置参数改为具名 options（`PanelHeaderViewOptions`，与 `panelHeader` 同名），避免尾部 `target` 漏传静默丢目标。
 - web 失败且输出为空时正文改中性空态 `(无结果)` / `(无内容)`（仍错误色），不再在正文写「搜索失败 / 抓取失败」；标题仍 `Search` / `Fetch` + `✗`。
 - 模块 README 的「共享层 15 个」补上 `theme-palette.ts` 并改为 **16 个**；ADR-0002 注明完整枚举/计数以 README 为准（principles 不变）。
@@ -112,9 +112,9 @@
 - 用例 257 → **260**（behavior 127 → 130：折叠/展开同一标题与同一份耗时、展开正文仍是 Markdown、
   点标题/点正文都能收起；pure 扩强 `applyThemePalette` 的 `thinkingText` 断言）。
 
-### 技能横幅：标题带「已载」、折叠显示技能描述、展开保留同一个标题
+### 技能横幅：标题带正文 token、折叠显示技能描述、展开保留同一个标题
 
-- 折叠/展开共用一个块标题 `图标␣技能名 · 已载`（走共享块标题视图 `block-header.ts`，摘要族色
+- 折叠/展开共用一个块标题 `图标␣技能名 · N tok`（走共享块标题视图 `block-header.ts`，摘要族色
   `PALETTE_SUMMARY`）：去掉图标后的分隔点，术语从「已加载」改成词汇表的「已载」。
 - 折叠正文改为技能 frontmatter 的 `description`（单行与 `|` / `>` 块标量都支持；引号去掉、
   空白压成一行），折行最多 **2 行**、超出在末行加 `…`；按 `location` 缓存（读失败也缓存空串），
@@ -350,7 +350,7 @@
 - 拆出三块：
   - `panel-views.ts`（331 行）：视图层——`PanelHeaderView` / `HeaderBodyView` / `LsBoxView` / `previewView` / `lsView`，以及共用契约 `PanelHeaderSpec` / `PanelState` / `ResultView`；
   - `panel-kit.ts`（256 行）：工具集——计时（`usePanelClock`）、收尾定格、标题与结果区的通用装配、partial 尾取；
-  - `web-tool-panel.ts`（194 行）：`web_search` / `web_fetch` 整族（含它们自己的参数行与**头部**窗口——与本地工具的尾窗相反）。
+  - `web-tool-panel.ts`：`web_search` / `web_fetch` 整族（query/URL 与结果共用统一窗口，展开也使用同一内容源）。
 - 依赖方向单一：`panels → {kit, views, web}`、`kit → views`、`web → {kit, views}`；`views` 在最下层，只依赖共享层与 pi 类型，没有任何反向依赖。
 - 行为零变化：208 用例全绿、41 个模块、static-check 与 `tsc`（默认 / `--strict`）通过。
 
@@ -895,13 +895,11 @@ pi 1.6.0 起 `Component.render()` 返回 `readonly string[]`，且 `Container` �
    ⎿  DeepSeek V4 发布            ⎿  https://example.com/article
       搜索“…” · 5 条结果              # 页面标题
 ```
-- `web_search` / `web_fetch` 共用 `webToolPanel`：图标 + 着色标题 + 时钟 + `· N 行`
-  + 第二行 `⎿ 参数`（query / URL）+ 4 行结果窗口 + 展开全量预览。
+- `web_search` / `web_fetch` 共用 `webToolPanel`：图标 + 着色标题 + 时钟 + `· N 行`；query / URL 与结果合成统一 4 行内容窗口，展开也使用同一内容源。
 - `PanelHeaderSpec` 新增 `labelWhen: { running, done }`：标题随状态变
   （「搜索中」→「搜索结果」、「抓取中」→「抓取结果」）。历史回放（`startedAt`
   缺失）一律按已完成显示，不会闪一下"XX中"；其它面板没有 `labelWhen`，行为不变。
-- 窗口内容：运行中取尾部（滚动），完成后取头部（搜索结果按相关性排序、抓取的
-  正文从头读起，头部才有用）；高度恒定 4 行。
+- 窗口内容：运行中取尾部（滚动），完成态与其它工具共用统一 visual-row 窗口；隐藏时提示置顶 + 3 个尾部正文；高度恒定 4 行。
 - 空结果 / 无内容 / 失败各有占位：`(无结果)`、`(无内容)`、错误文本转红。
 
 ## [1.3.22] - 2026-11-20
@@ -916,14 +914,11 @@ pi 1.6.0 起 `Component.render()` 返回 `readonly string[]`，且 `Container` �
 - 标题行复用 `PanelHeaderView`：Nerd Font 网络图标（U+F070F，代理对，1 列宽）
   + `搜索` + 时钟耗时 + 完成后 `· N 行`，配色用 `ACCENT_CYAN`（与「读取」同色系：
   都是读外部内容）。
-- 第二行 `⎿ 查询词`：query 可能带 `site:`/`lang:`/`after:` 而很长，塞标题会把耗时
-  挤出屏幕；单独一行也与单 agent 块的「标题 → ⎿ 任务」结构一致。
-- 正文是 **4 行窗口**（`SEARCH_WINDOW_LINES`）：完成后取头部（结果是按相关性排序的
-  清单，头部才有用），运行中取尾部（滚动感与其它工具面板一致）；高度恒定，
-  transcript 不抖。窗口行用等宽续行前缀，不再叠第二个 `⎿`。
+- query/URL 不进入标题，也不另画参数行；它作为统一内容窗口首部输入，与结果正文共同计 visual rows。
+- 正文是统一 **4 行窗口**：完成态隐藏时为提示 + 3 个尾部 visual rows，运行中取尾部；query/URL 已在同一内容源中，不会出现第二个 `⎿`。
 - 展开（点击 / ctrl+o）走和其它工具一样的 `⎿` 全量预览；空结果显示 `(无结果)`，
   失败显示错误文本。
-- 新增 `ICON_WEB`（`theme.ts`）；`SEARCH_WINDOW_LINES = 4`（`panels.ts`）。
+- `ICON_WEB` 继续来自 `theme.ts`；窗口行数由共享 `contentWindowRows` 统一管理。
 
 ## [1.3.21] - 2026-11-20
 
@@ -1078,7 +1073,7 @@ pi 1.6.0 起 `Component.render()` 返回 `readonly string[]`，且 `Container` �
 - **`thinkingTimings` 淘汰死循环**：Map 里全是"正在计时"的记录时一条也删不掉、越过 500
   上限后无限增长（每条还拖着 `ThinkingPreviewView`）。现在找不到可淘汰的就兜底删最早一条。
 - **`compactionRecord` 回退**：id 未命中时不再回退"最近一次压缩"，否则重放历史会话会让
-  老块显示新一次的耗时（与"历史显示 `--`，绝不编造"矛盾）。
+  老块显示新一次的耗时（与"历史回放无真实耗时就不显示"矛盾）。
 - **压缩原文未释放**：`finish()` 里清空 `source`（长会话可达数百 KB）。
 - **精确模式匹配语义**：`+path` / `-path` 改为按 pi 的 `matchesAnyExactPattern` 语义比对
   相对路径 / 绝对路径 / SKILL.md 的父目录，**不再按 basename/技能名比对**——
@@ -1168,7 +1163,7 @@ pi 的三条压缩路径共用同一套渲染与事件，只是 `reason` 不同�
 ## [1.3.3] - 2026-11-19
 
 ### 摘要块：耗时、滚动原文、前后对比
-- **压缩块标题始终带时钟**：测到就显示真实耗时，历史回放显示 `--`（pi 的
+- **压缩块标题只在有真实耗时时带时钟**：历史回放没有本地记录就不显示耗时（pi 的
   `CompactionEntry` 不落盘耗时，只能在本进程内用 `session_before_compact` /
   `session_compact` 现场测并**按 entry id** 记录）。
 - **压缩完成显示前后大小对比**：`12k → 4.1k tokens（-67%）`。压缩前取

@@ -26,8 +26,8 @@ import { transformUserMarkdown } from "./user-message.ts";
 export const HISTORY_TURN_CAP = 60;
 /** 阅读视图内宽上限：比其它面板（74/90）宽，读代码才够用。 */
 export const HISTORY_MAX_INNER = 110;
-/** 压缩摘要的折叠行数（与统一块内容窗口的 4 行正文口径）。 */
-const SUMMARY_PREVIEW_LINES = 4;
+/** 压缩摘要的折叠行数（历史问答视图保持原有 5 行口径）。 */
+const SUMMARY_PREVIEW_LINES = 5;
 
 /** 一轮问答。 */
 export interface HistoryTurn {

@@ -221,6 +221,8 @@ export function panelResultBody(
 		keyHint?: KeyHintFn;
 		/** 工具目标作为 `⎿` 内容首部，不再重复进标题。 */
 		target?: ToolTarget;
+		/** 空行不占统一窗口（web 结果正文）。 */
+		skipEmptyLines?: boolean;
 	} = {},
 	view: ResultView = previewView,
 ): Component {
@@ -233,14 +235,13 @@ export function panelResultBody(
 	const cleanBody = (body: string): string => body.replace(/\n+$/u, "");
 	const fullText = options.isPartial ? undefined : cleanBody(sourceText());
 
+	const emptyLabel = extra.emptyLabel ?? (context.isError ? "执行失败" : "(无输出)");
 	if (options.expanded) {
 		const body = fullText ?? cleanBody(sourceText());
-		const expandedText = target
-			? (body === "" ? target : `${target}\n${body}`)
-			: body;
-		const lines = expandedText === "" ? [] : expandedText.split("\n");
+		const displayBody = body.trim() === "" && target ? emptyLabel : body;
+		const lines = displayBody === "" ? [] : displayBody.split("\n");
 		state.resultLines = body === "" ? 0 : countTextLines(body);
-		// 展开分支要传 hintOptions：折叠提示的 "to expand" 键位要跟用户自定义走。
+		// 展开分支也把 target 交给同一个连接符视图，query/URL 与正文不分叉。
 		return view(lines, true, context.isError, theme, hintOptions);
 	}
 
@@ -251,12 +252,13 @@ export function panelResultBody(
 	if (!text.trim() && !target) {
 		state.liveOutput = false;
 		if (options.isPartial) return setText(context, "");
-		const label = context.isError ? "执行失败" : (extra.emptyLabel ?? "(无输出)");
-		return emptyResult(context, theme, label);
+		return emptyResult(context, theme, emptyLabel);
 	}
+	// 有 target 时，即使结果为空也保留 target；完成态再把空态作为同一窗口的正文输入。
+	const displayText = !text.trim() && target && !options.isPartial ? emptyLabel : text;
 	state.liveOutput = true;
 	return new LiveTailView(
-		{ text: () => text, finished: () => !options.isPartial },
+		{ text: () => displayText, finished: () => !options.isPartial },
 		theme,
 		// 失败结果的正文整体转红：去掉背景色后，这是唯一还能一眼看出的错误信号。
 		// 完成后有隐藏内容时打统一提示（提示在顶部，正文 3 个尾部 visual rows）；运行中不打。
@@ -264,11 +266,11 @@ export function panelResultBody(
 		{
 			maxLines: LIVE_PANEL_LINES,
 			cursor: true,
-			pinnedHead: target,
-			pinnedTarget: extra.target,
+			target: extra.target,
 			colorize: context.isError ? (line) => theme.fg("error", line) : undefined,
 			moreHint: options.isPartial ? undefined : (hidden: number) => hiddenLinesHint(hidden, context.keyHint),
 			unifiedWindow: true,
+			skipEmptyLines: extra.skipEmptyLines,
 		},
 	);
 }

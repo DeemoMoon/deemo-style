@@ -670,6 +670,25 @@ test("headingRewrite 与 userMessage 解耦：关掉上色也能改写用户消�
 	}
 });
 
+test("技能横幅：description 恰好 4 visual rows 时为提示 + 3 行，3 行时无提示", () => {
+	const four = new piMain.SkillInvocationMessageComponent({
+		name: "four",
+		content: "第 1 行\n第 2 行\n第 3 行\n第 4 行",
+	});
+	const fourText = strip(four.render(80).join("\n"));
+	assert.match(fourText, /还有 1 行/);
+	assert.ok(fourText.includes("第 1 行") && fourText.includes("第 3 行"));
+	assert.ok(!fourText.includes("第 4 行"));
+
+	const three = new piMain.SkillInvocationMessageComponent({
+		name: "three",
+		content: "第 1 行\n第 2 行\n第 3 行",
+	});
+	const threeText = strip(three.render(80).join("\n"));
+	assert.doesNotMatch(threeText, /还有/);
+	assert.ok(threeText.includes("第 3 行"));
+});
+
 test("技能横幅：标题显示正文 token，折叠窗口最多 3 行，展开显示全部", () => {
 	const banner = new piMain.SkillInvocationMessageComponent({
 		name: "demo",
@@ -875,12 +894,12 @@ test("所有面板在 1~200 列都能渲染出合法行", () => {
 test("未注册的工具走兜底面板（MCP/自定义工具不再交还 pi）", () => {
 	const panel = resolvePanel("mcp__foo__bar", () => undefined);
 	assert.ok(panel, "未注册工具应有兜底面板");
-	const header = panel
+	const title = panel
 		.renderCall({ q: 1 }, theme, panelContext({ args: { q: 1 }, state: {} }))
 		.render(80)
 		.map(strip)
 		.join("\n");
-	assert.match(header, /mcp__foo__bar/, header);
+	assert.match(title, /mcp__foo__bar/, title);
 });
 
 // ---------------------------------------------------------------------------
@@ -1615,21 +1634,30 @@ test("统一块窗口：Bash 目标移到内容首部，标题只保留身份与
 	ctx.durationMs = 1200;
 	panel.renderCall(args, theme, ctx);
 	panel.renderResult(result, { expanded: false, isPartial: false }, theme, ctx);
-	const header = strip(panel.renderCall(args, theme, ctx).render(120)[0] ?? "");
-	assert.ok(header.includes("Bash"), header);
-	assert.ok(!header.includes("printf"), `目标不得重复进标题：${header}`);
-	assert.ok(header.includes(ICON_CLOCK), `标准工具标题应有时钟：${header}`);
-	assert.ok(header.includes("5 行"), `完成态标题应有总行数：${header}`);
+	const title = strip(panel.renderCall(args, theme, ctx).render(120)[0] ?? "");
+	assert.ok(title.includes("Bash"), title);
+	assert.ok(!title.includes("printf"), `目标不得重复进标题：${title}`);
+	assert.ok(title.includes(ICON_CLOCK), `标准工具标题应有时钟：${title}`);
+	assert.ok(title.includes("5 行"), `完成态标题应有总行数：${title}`);
 
 	const body = panel
 		.renderResult(result, { expanded: false, isPartial: false }, theme, ctx)
 		.render(120)
 		.map(strip)
 		.filter((line) => line.trim() !== "");
-	assert.ok(body.some((line) => line.includes("printf 'command must remain visible'")), body.join("\\n"));
 	assert.ok(body.some((line) => line.includes("result four")), body.join("\\n"));
+	assert.equal(body.length, 4, `统一窗口总高不得超过 4：${body.join("\\n")}`);
 	assert.equal(body.filter((line) => line.includes("还有")).length, 1, body.join("\\n"));
 	assert.ok(body[0]?.includes("还有"), `提示必须在内容窗口顶部：${body.join("\\n")}`);
+
+	const emptyBody = panel
+		.renderResult({ content: [{ type: "text", text: "   " }] }, { expanded: false, isPartial: false }, theme, panelContext({ args }))
+		.render(80)
+		.map(strip)
+		.join("\\n");
+	assert.match(emptyBody, /printf 'command must remain visible'/, `空结果仍应保留 target：${emptyBody}`);
+	assert.match(emptyBody, /\(无输出\)/, `空结果应显示中性空态：${emptyBody}`);
+	assert.ok(emptyBody.split("\n").length <= 4, `空结果窗口不得超过 4 行：${emptyBody}`);
 });
 
 test("工具框：运行中/完成都显示统一 4 行窗口，展开后看全部", () => {
@@ -1652,7 +1680,7 @@ test("工具框：运行中/完成都显示统一 4 行窗口，展开后看全�
 		const panel = resolvePanel(toolName, () => undefined);
 		const args = argsByTool[toolName];
 
-		// 完成 + 收起：结果窗口是提示+3 尾行（目标首部另保留）
+		// 完成 + 收起：目标与结果共同计入提示 + 3 尾行的统一窗口
 		const doneCtx = panelContext({ args });
 		// 真实流程会先 renderCall（write 在这里把 args.content 存进 state）
 		panel.renderCall(args, theme, doneCtx);
@@ -1664,13 +1692,13 @@ test("工具框：运行中/完成都显示统一 4 行窗口，展开后看全�
 			.filter((line) => line.trim() !== "");
 		assert.ok(doneLines.length > 0, `${toolName} 完成态应显示尾部内容`);
 		assert.ok(
-			doneLines.length <= 5,
-			`${toolName} 完成态窗口应 ≤目标首部 + 4 行内容窗口，实际 ${doneLines.length}`,
+			doneLines.length <= 4,
+			`${toolName} 完成态统一窗口应 ≤4 行，实际 ${doneLines.length}`,
 		);
 
 		// 标题行带 “· N 行”
-		const header = strip(panel.renderCall(args, theme, doneCtx).render(80)[0] ?? "");
-		assert.match(header, /·\s*\d+ 行$/, `${toolName} 标题应带行数：${header}`);
+		const title = strip(panel.renderCall(args, theme, doneCtx).render(80)[0] ?? "");
+		assert.match(title, /·\s*\d+ 行$/, `${toolName} 标题应带行数：${title}`);
 
 		// 展开：完整内容
 		const expandedCtx = panelContext({ args, expanded: true });
@@ -1705,17 +1733,17 @@ test("折叠提示：工具窗口提示在顶部，且不占 3 行尾部正文",
 		.map(strip)
 		.filter((line) => line.trim() !== "");
 
-	// 目标首部 + 1 行提示 + 3 行尾部正文
-	assert.equal(lines.length, 5, `应为目标 + 1 行提示 + 3 行正文，实际 ${lines.length}：\n${lines.join("\n")}`);
+	// 目标与结果共同计入 1 行提示 + 3 行正文，总高不超过 4
+	assert.equal(lines.length, 4, `应为 1 行提示 + 3 行正文，实际 ${lines.length}：\n${lines.join("\n")}`);
 	const hint = lines[0] ?? "";
-	assert.match(hint, /… 还有 7 行（.*展开.*）/u, `尾窗应有统一提示：${hint}`);
+	assert.match(hint, /… 还有 8 行（.*展开.*）/u, `目标也应计入隐藏 visual rows：${hint}`);
 	assert.ok(!hint.includes("..."), `提示统一用中文省略号：${hint}`);
 	// 正文仍是最后 3 行（提示没有吃掉任何一行正文）
 	assert.ok(lines.some((line) => line.includes("out 8")), lines.join("\n"));
 	assert.ok(lines.some((line) => line.includes("out 9")), lines.join("\n"));
 	assert.ok(lines.some((line) => line.includes("out 10")), lines.join("\n"));
 	assert.ok(!lines.some((line) => line.includes("out 7")), `正文应只有最后 3 行：\n${lines.join("\n")}`);
-	assert.ok(lines.some((line) => line.includes("seq 1 10")), `目标必须保留在内容首部：\n${lines.join("\n")}`);
+	// 目标属于统一窗口首部；结果过长时可以随尾窗折叠，但隐藏数必须包含它。
 
 	// 运行中不打提示（内容还在长，不拿一个跳动的数字每帧闪）
 	const live = panel
@@ -1843,8 +1871,8 @@ test("完成后标题带行数（· N 行），点开仍能看全部", () => {
 
 	// 先渲染结果（会把行数写进共享状态），再渲染标题
 	panel.renderResult(result, { expanded: false, isPartial: false }, theme, ctx);
-	const header = strip(panel.renderCall(args, theme, ctx).render(80)[0] ?? "");
-	assert.match(header, /·\s*20 行$/, `标题应带 “· 20 行”：${header}`);
+	const title = strip(panel.renderCall(args, theme, ctx).render(80)[0] ?? "");
+	assert.match(title, /·\s*20 行$/, `标题应带 “· 20 行”：${title}`);
 });
 
 test("思考块：整段无换行也不会把统一 4 行窗口撑高", () => {
@@ -4502,7 +4530,7 @@ test("摘要块：已知耗时显示时钟，未知不编造；完成显示前�
 	} = await import("../extensions/ui-style.modules/summary-blocks.ts");
 	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/theme.ts");
 
-	// ① 没有本地记录（历史回放）：未知耗时不显示时钟或 --
+	// ① 没有本地记录（历史回放）：未知耗时不显示时钟
 	resetCompactionTiming();
 	const historic = strip(compactionTitle({ tokensBefore: 12345 }, undefined));
 	assert.equal(historic.includes(ICON_CLOCK), false, `未知耗时不应编造时钟：${historic}`);
@@ -5323,22 +5351,22 @@ test("子代理结果弹窗：结论按 markdown 渲染（语法符号被消费�
 	assert.equal(widths.size, 1, `每行宽度应一致：${[...widths].join(",")}`);
 });
 
-test("web_search 面板：图标+标题+时钟、第二行 query、完成后统一 4 行窗口", () => {
+test("web_search 面板：图标+标题+时钟、query 与结果共用统一窗口", () => {
 	const panel = resolvePanel("web_search", () => undefined);
 	assert.ok(panel, "web_search 应有专用面板");
 
-	// ① 运行中：标题行 + 查询词行；有查询词就不再打“执行中...”
+	// ① 运行中：只有标题行；query 在结果区与正文共用统一窗口
 	const running = panelContext({
 		args: { query: "DeepSeek V4 site:github.com" },
 		state: { startedAt: Date.now() - 1234 },
 		isPartial: true,
 	});
 	const callLines = panel.renderCall(running.args, theme, running).render(80).map(strip);
-	assert.equal(callLines.length, 2, `应是两行（标题 + query），实际 ${callLines.length} 行\n${callLines.join("\n")}`);
+	assert.equal(callLines.length, 1, `调用区只应有标题，实际 ${callLines.length} 行\n${callLines.join("\n")}`);
 	assert.match(callLines[0], /Search/, `运行中标题应是「搜索中」：${callLines[0]}`);
 	assert.match(callLines[0], /1\.2s|1\.3s/, `标题应含耗时：${callLines[0]}`);
 	assert.ok(!callLines[0].includes("执行中"), "有 query 后不该再有“执行中”占位");
-	assert.match(callLines[1], /⎿\s+DeepSeek V4 site:github\.com/, "第二行应是 ⎿ + 查询词");
+	assert.ok(!callLines.join("\n").includes("DeepSeek V4"), "query 不应单独挂在调用区");
 
 	// ② 完成态：统一窗口取最新 4 行（提示在顶部 + 3 尾行）
 	const text = [
@@ -5356,15 +5384,15 @@ test("web_search 面板：图标+标题+时钟、第二行 query、完成后统�
 		.map(strip);
 	// 提示 + 3 行尾部正文
 	assert.equal(body.length, 4, `窗口应为 1 行提示 + 3 行正文，实际 ${body.length} 行\n${body.join("\n")}`);
-	assert.match(body[0] ?? "", /… 还有 3 行（.*展开.*）/u, `隐藏内容应打统一提示：${body[0]}`);
+	assert.match(body[0] ?? "", /… 还有 4 行（.*展开.*）/u, `query 也应计入隐藏 visual rows：${body[0]}`);
 	assert.match(body[3] ?? "", /https:\/\/example\.com\/b/, `应看到最新结果 URL：\n${body.join("\n")}`);
 	assert.ok(!body.slice(1).join("\n").includes("第一条"), "尾部窗口不该挤进最早结果");
 	// 窗口行不再叠一层 ⎿（查询词已经用掉一个）
 	assert.ok(!body.slice(1).join("\n").includes("⎿"), `结果正文不该再出现 ⎿：\n${body.join("\n")}`);
 
 	// ③ 标题的 “· N 行” 在结果渲染后出现（N = 结果正文的源行数，与其它面板口径一致）
-	const header = panel.renderCall(done.args, theme, done).render(80).map(strip)[0] ?? "";
-	assert.match(header, /· 6 行/, `完成后标题应带行数：${header}`);
+	const title = panel.renderCall(done.args, theme, done).render(80).map(strip)[0] ?? "";
+	assert.match(title, /· 6 行/, `完成后标题应带行数：${title}`);
 });
 
 test("web_search 面板：运行中取尾部滚动、展开显示全部、空结果与失败各有占位", () => {
@@ -5400,7 +5428,7 @@ test("web_search 面板：运行中取尾部滚动、展开显示全部、空结
 		.renderResult({ content: [{ type: "text", text: partialText }] }, { expanded: true, isPartial: false }, theme, streaming)
 		.render(80)
 		.map(strip);
-	assert.equal(expanded.length, 7, `展开应显示全部 7 行，实际 ${expanded.length}`);
+	assert.equal(expanded.length, 8, `展开应显示 query + 全部 7 行，实际 ${expanded.length}`);
 	assert.match(expanded[0] ?? "", /⎿/, "展开态首行带连接符");
 	assert.match(expanded.join("\n"), /6\. F/, "展开态包含最后一行");
 
@@ -5411,6 +5439,8 @@ test("web_search 面板：运行中取尾部滚动、展开显示全部、空结
 		.map(strip)
 		.join("\n");
 	assert.match(empty, /\(无结果\)/);
+	assert.match(empty, /⎿\s+q/, `空结果仍应保留 query：${empty}`);
+	assert.ok(empty.split("\n").length <= 4, `web 空结果窗口不得超过 4 行：${empty}`);
 
 	// ④ 失败：显示错误文本
 	const failed = panel
@@ -5453,20 +5483,20 @@ test("web 工具标题恒为 Search/Fetch（运行/完成/回放同一名）", (
 	assert.match(label("bash", finished({ command: "ls" })), /Bash/);
 });
 
-test("web_fetch 面板：第二行是 URL，统一窗口取尾部，空内容/失败各有占位", () => {
+test("web_fetch 面板：URL 与正文共用统一窗口，空内容/失败各有占位", () => {
 	const panel = resolvePanel("web_fetch", () => undefined);
 	assert.ok(panel, "web_fetch 应有专用面板");
 
-	// ① 运行中：标题 + URL 行
+	// ① 运行中：调用区只有标题，URL 在结果区统一窗口首部
 	const running = panelContext({
 		args: { url: "https://api-docs.deepseek.com/zh-cn/guides/web_tools" },
 		state: { startedAt: Date.now() - 2600 },
 		isPartial: true,
 	});
 	const callLines = panel.renderCall(running.args, theme, running).render(80).map(strip);
-	assert.equal(callLines.length, 2, `应是两行，实际 ${callLines.length}`);
+	assert.equal(callLines.length, 1, `调用区只应有标题，实际 ${callLines.length}`);
 	assert.match(callLines[0] ?? "", /Fetch · .*2\.6s/);
-	assert.match(callLines[1] ?? "", /⎿\s+https:\/\/api-docs\.deepseek\.com/);
+	assert.ok(!callLines.join("\n").includes("api-docs.deepseek.com"), "URL 不应单独挂在调用区");
 
 	// ② 完成：统一窗口取尾部（空行不占窗口）
 	const text = ["# 标题", "", "来源：https://example.com/a", "", "## 第一节", "正文第一段", "正文第二段"].join("\n");
@@ -5477,7 +5507,7 @@ test("web_fetch 面板：第二行是 URL，统一窗口取尾部，空内容/�
 		.map(strip);
 	// 提示 + 3 行尾部正文
 	assert.equal(body.length, 4, `窗口应为 1 行提示 + 3 行正文，实际 ${body.length}\n${body.join("\n")}`);
-	assert.match(body[0] ?? "", /… 还有 2 行（.*展开.*）/u, `隐藏内容应打统一提示：${body[0]}`);
+	assert.match(body[0] ?? "", /… 还有 3 行（.*展开.*）/u, `URL 也应计入隐藏 visual rows：${body[0]}`);
 	assert.ok(!body.slice(1).join("\n").includes("# 标题"), "尾部窗口不再取最早标题");
 	// 段落空行不占窗口：原文里的两个空行不该挤掉正文
 	for (const [index, line] of body.slice(1).entries()) {
@@ -5493,6 +5523,8 @@ test("web_fetch 面板：第二行是 URL，统一窗口取尾部，空内容/�
 		.map(strip)
 		.join("\n");
 	assert.match(empty, /\(无内容\)/, `空内容应有占位：${empty}`);
+	assert.match(empty, /https:\/\/example\.com\/a/, `空内容仍应保留 URL：${empty}`);
+	assert.ok(empty.split("\n").length <= 4, `web 空内容窗口不得超过 4 行：${empty}`);
 
 	const failed = panel
 		.renderResult(
@@ -6194,17 +6226,17 @@ test("工具目标进入内容窗口，不重复进标题", () => {
 		const ctx = panelContext({ args, durationMs: 20 });
 		const result = { content: [{ type: "text", text: "ok" }] };
 		panel.renderCall(args, theme, ctx);
-		const header = strip(panel.renderCall(args, theme, ctx).render(120)[0] ?? "");
+		const title = strip(panel.renderCall(args, theme, ctx).render(120)[0] ?? "");
 		const body = panel.renderResult(result, { expanded: false, isPartial: false }, theme, ctx).render(120).map(strip).join("\\n");
-		assert.ok(!header.includes(expected), `${toolName} 目标不得进标题：${header}`);
+		assert.ok(!title.includes(expected), `${toolName} 目标不得进标题：${title}`);
 		assert.ok(body.includes(expected), `${toolName} 目标应在内容首部：${body}`);
 	}
 
 	const unknown = resolvePanel("mcp__foo__bar", () => undefined);
 	const args = { name: "alpha" };
-	const header = strip(unknown.renderCall(args, theme, panelContext({ args })).render(80)[0] ?? "");
+	const title = strip(unknown.renderCall(args, theme, panelContext({ args })).render(80)[0] ?? "");
 	const body = strip(unknown.renderResult({ content: [{ type: "text", text: "ok" }] }, { expanded: false, isPartial: false }, theme, panelContext({ args })).render(80).join("\\n"));
-	assert.ok(!header.includes("alpha"), `未知工具目标不进标题：${header}`);
+	assert.ok(!title.includes("alpha"), `未知工具目标不进标题：${title}`);
 	assert.ok(body.includes("alpha"), `未知工具首个字符串参数应进内容：${body}`);
 });
 
@@ -6229,9 +6261,9 @@ test("工具标题统一只显示身份、时钟与总行数，任意宽度不�
 		const ctx = panelContext({ args, durationMs: 1234 });
 		panel.renderCall(args, theme, ctx);
 		panel.renderResult({ content: [{ type: "text", text: "a\\nb\\nc" }] }, { expanded: false, isPartial: false }, theme, ctx);
-		const header = strip(panel.renderCall(args, theme, ctx).render(width)[0] ?? "");
-		assert.ok(!header.includes("npm test"), `目标不应在标题：${header}`);
-		assert.ok(visibleWidth(header) <= width, `width=${width} 超宽`);
+		const title = strip(panel.renderCall(args, theme, ctx).render(width)[0] ?? "");
+		assert.ok(!title.includes("npm test"), `目标不应在标题：${title}`);
+		assert.ok(visibleWidth(title) <= width, `width=${width} 超宽`);
 	}
 });
 
@@ -6267,7 +6299,7 @@ test("工具标题：内置工具用内置工具色、注册工具用注册工�
 	}
 });
 
-test("web 工具：query/URL 仍在第二行，不进标题", () => {
+test("web 工具：query/URL 不进标题，和结果共用统一内容源", () => {
 	const search = resolvePanel("web_search", () => undefined);
 	const searchArgs = { query: "site:example.com lang:zh" };
 	const searchLines = search
@@ -6275,7 +6307,7 @@ test("web 工具：query/URL 仍在第二行，不进标题", () => {
 		.render(80)
 		.map(strip);
 	assert.ok(!searchLines[0].includes("site:example.com"), `query 不进标题：${searchLines[0]}`);
-	assert.ok(searchLines[1]?.includes("site:example.com"), `query 在第二行：${searchLines[1]}`);
+	assert.equal(searchLines.length, 1, `调用区不应额外渲染 query：${searchLines.join("\\n")}`);
 
 	const fetch = resolvePanel("web_fetch", () => undefined);
 	const fetchArgs = { url: "https://example.com/a/very/long/path" };
@@ -6284,5 +6316,5 @@ test("web 工具：query/URL 仍在第二行，不进标题", () => {
 		.render(80)
 		.map(strip);
 	assert.ok(!fetchLines[0].includes("https://example.com"), `URL 不进标题：${fetchLines[0]}`);
-	assert.ok(fetchLines[1]?.includes("https://example.com"), `URL 在第二行：${fetchLines[1]}`);
+	assert.equal(fetchLines.length, 1, `调用区不应额外渲染 URL：${fetchLines.join("\\n")}`);
 });

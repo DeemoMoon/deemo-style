@@ -314,6 +314,27 @@ test("统一块内容窗口：运行尾 4、完成提示顶部+3尾行、无隐�
 	assert.match(connected[1] ?? "", /3$/);
 });
 
+test("统一块内容窗口：previewRows 让技能保持前 3 行 + 可选提示", () => {
+	const three = contentWindowRows("1\n2\n3", 80, {
+		running: false,
+		maxRows: 4,
+		previewRows: 3,
+		direction: "head",
+	});
+	assert.deepEqual(three.rows, ["1", "2", "3"]);
+	assert.equal(three.hint, undefined, "恰好 3 visual rows 时不应显示提示");
+
+	const four = contentWindowRows("1\n2\n3\n4", 80, {
+		running: false,
+		maxRows: 4,
+		previewRows: 3,
+		direction: "head",
+	});
+	assert.deepEqual(four.rows, ["1", "2", "3"]);
+	assert.equal(four.hiddenRows, 1);
+	assert.match(four.hint ?? "", /还有 1 行/);
+});
+
 test("统一块内容窗口：隐藏计数按宽度折行，长文本不超宽", () => {
 	const folded = contentWindowRows(["abcdefghij", "klmnopqrst", "uvwxyz"].join("\n"), 5, {
 		running: false,
@@ -3165,7 +3186,7 @@ test("toolTarget：路径 / 命令首行 / pattern / 未知工具首个字符串
 	assert.equal(toolTarget("mcp__foo__bar", undefined), undefined);
 	assert.equal(toolTarget("read", { file_path: "   " }), undefined);
 
-	// web 的 query/URL 留在第二行，不进标题
+	// web 的 query/URL 不进标题，由面板统一并入内容窗口
 	assert.equal(toolTarget("web_search", { query: "site:example.com lang:zh" }), undefined);
 	assert.equal(toolTarget("web_fetch", { url: "https://example.com/a/b" }), undefined);
 });
@@ -3247,10 +3268,16 @@ test("skillTitleLabel：标题只报技能名与正文 token，不再显示「�
 	assert.equal(skillTitleLabel("tdd", 1234).includes("已载"), false);
 });
 
-test("compressionPercent：50k→32k 为 36%，before<=0 不算百分比", () => {
+test("compressionPercent：50k→32k 为 36%，before<=0 不算百分比", async () => {
 	assert.equal(compressionPercent(50_000, 32_000), 36);
 	assert.equal(compressionPercent(0, 32_000), undefined);
 	assert.equal(compressionPercent(-1, 0), undefined);
+	const { compactionTitle } = await import("../extensions/ui-style.modules/summary-blocks.ts");
+	const title = compactionTitle({ tokensBefore: 50_000 }, { elapsedMs: 1000, tokensAfter: 32_000 })
+		.replace(/\\x1b\\[[0-9;]*m/gu, "");
+	assert.match(title, /50k → 32k tok（减少 36%）/);
+	const noBefore = compactionTitle({ tokensBefore: 0 }, { elapsedMs: 1000, tokensAfter: 32_000 });
+	assert.doesNotMatch(noBefore, /减少/);
 });
 
 test("parseSkillDescription：单行与块标量（| / >）都读得出；缺失或读不到返回空", () => {

@@ -135,7 +135,7 @@ interface SummaryMessageLike {
  * pi 的 CompactionEntry 只存 `tokensBefore`，既没有耗时也没有压缩后大小
  * （`estimatedTokensAfter` 只在内部结果里，不落盘）。所以：
  *   - 新压缩：用 `session_before_compact` / `session_compact` 现场测，按 entry id 存；
- *   - 历史回放：没有可信数据，显示 `--`，绝不编造。
+ *   - 历史回放：没有可信数据就不显示耗时，绝不编造。
  */
 interface CompactionRecord {
 	elapsedMs: number;
@@ -168,8 +168,8 @@ export function resetCompactionTiming(): void {
 
 /** 取这个块对应的本地记录（优先按 entry id，其次用最近一次）。 */
 export function compactionRecord(entryId?: string): CompactionRecord | undefined {
-	// 有 id 就必须按 id 命中：**不能**回退到"最近一次压缩"——否则重放历史会话时，
-	// 老的 compaction 块会显示新一次压缩的耗时（与"历史回放显示 --，绝不编造"矛盾）。
+	// 有 id 就必须按 id 命中：**不能**回退到"最近一次压缩"——否则历史回放中，
+	// 老的 compaction 块会显示新一次压缩的耗时。
 	if (entryId !== undefined) return compactionByEntryId.get(entryId);
 	return lastCompaction;
 }
@@ -177,8 +177,7 @@ export function compactionRecord(entryId?: string): CompactionRecord | undefined
 /**
  * 标题行文案（不含块缩进）。
  *
- * 时钟**始终显示**：测到了就显示真实耗时，没有（历史回放）就显示 `--`
- * ——宁可能看出"没有数据"，也不要让这一行的结构随数据变来变去。
+ * 时钟只在测到真实耗时时显示；历史回放没有本地记录就不编造耗时。
  */
 export function summaryTitle(options: {
 	icon: string;
@@ -258,7 +257,7 @@ export class SummaryBlockView extends CachedView {
 			return lines;
 		}
 
-		// 折叠态统一为「顶部提示 + 3 尾行」；不再使用摘要专属 5 行头部窗口。
+		// 主消息区摘要统一为「顶部提示 + 3 尾行」；历史问答视图另保持 5 行。
 		const window = contentWindowRows(text, contentWidth, {
 			running: false,
 			maxRows: SUMMARY_WINDOW_LINES,
@@ -411,7 +410,7 @@ export function summaryTokens(summary: string): number | undefined {
  * 分支摘要块的标题：`\uF4CA 分支摘要 · from 3c9c3f06 · 摘要 1.2k tok`。
  *
  * 分支摘要**不显示时钟**：它没有可信计时（既没有本地事件可测，条目里也没有耗时），
- * 与其显示一个 `--`，不如显示更有用的信息——摘要本身多大。
+ * 因此只显示更有用的信息——摘要本身多大。
  */
 export function branchTitle(message: SummaryMessageLike): string {
 	const from =
