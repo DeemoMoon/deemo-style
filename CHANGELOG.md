@@ -11,13 +11,13 @@
 
 ### 输入框运行状态统一呼吸配色（`fix/input-status-colors`）
 
-- 删除 `workingMessage` 的可选 `accent` 路径及仅供它使用的 `STATUS_ACCENT_BY_KIND` / `statusAccentFor`。输入框上方的正常「工作中」、分支「摘要生成中」以及压缩的「压缩上下文中 / 自动压缩中 / 溢出恢复中」现在都调用同一个两参数 `workingMessage(elapsed, text)`，统一为亮黄 ↔ 暗紫呼吸动画。
+- 删除 `workingMessage` 的可选 `accent` 路径及仅供它使用的 `STATUS_ACCENT_BY_KIND` / `statusAccentFor`。输入框上方的正常「工作中」、分支「摘要生成中」以及压缩的「压缩上下文中 / 自动压缩中 / 溢出压缩中」现在都调用同一个两参数 `workingMessage(elapsed, text)`，统一为亮黄 ↔ 暗紫呼吸动画。
 - 块标题类别色不受影响：压缩标题仍为 `PALETTE_COMPACTION` `#813C85`，分支摘要块与技能横幅标题仍为 `PALETTE_SUMMARY` `#AD6598`。
 - 用例总数保持 **290**（pure 146 + behavior 144）：更新运行状态行为用例，覆盖正常、摘要及三种压缩文案的标准呼吸色，并继续断言压缩 / 分支 / 技能标题色。
 
 ### 压缩标题换色（`fix/compaction-color`)
 
-- 新增 `PALETTE_COMPACTION` `#813C85`（RGB 129,60,133）：**压缩**块标题（进行中「压缩上下文中 / 自动压缩中 / 溢出恢复中」与完成后「压缩完成 / 自动压缩完成 / 溢出恢复完成」）与输入框压缩指示都用这一色；分支摘要与技能横幅继续用 `PALETTE_SUMMARY` `#AD6598`。
+- 新增 `PALETTE_COMPACTION` `#813C85`（RGB 129,60,133）：**压缩**块标题（进行中「压缩上下文中 / 自动压缩中 / 溢出压缩中」与完成后「压缩完成 / 自动压缩完成 / 溢出压缩完成」）与输入框压缩指示都用这一色；分支摘要与技能横幅继续用 `PALETTE_SUMMARY` `#AD6598`。
 - 输入框指示按 `kind` 拆分取色：`branchSummary` → `PALETTE_SUMMARY`、`compaction` → `PALETTE_COMPACTION`（原来那个已无人使用的 `STATUS_ACCENT` 改成 `STATUS_ACCENT_BY_KIND` 映射表）；`workingMessage` 新增可选 `accent`，给定后在「该色 ↔ 提亮一档」之间呼吸（暗端就是 accent 本身），不传时仍是原来的亮黄↔暗紫「工作中」。
 - 用例 289 → **290**（behavior 143 → 144）：压缩标题 / 指示的色板断言改新色，并新增「输入框指示按 kind 拆分取色」用例。
 
@@ -1096,14 +1096,14 @@ pi 1.6.0 起 `Component.render()` 返回 `readonly string[]`，且 `Container` �
 
 ## [1.3.9] - 2026-11-19
 
-### 压缩文案按触发原因区分（手动 / 阈值自动 / 溢出恢复）
+### 压缩文案按触发原因区分（手动 / 阈值自动 / 溢出压缩）
 pi 的三条压缩路径共用同一套渲染与事件，只是 `reason` 不同。现在文案跟着走：
 
 | reason | 进行中 | 完成 |
 |---|---|---|
 | `manual` | `压缩上下文中` | `压缩完成` |
 | `threshold`（阈值触发） | `自动压缩中` | `自动压缩完成` |
-| `overflow`（溢出恢复） | `溢出恢复中` | `溢出恢复完成` |
+| `overflow`（溢出压缩） | `溢出压缩中` | `溢出压缩完成` |
 
 - 压缩块标题、块标题（完成后）、输入框指示三处统一按 `reason` 出文案；
   对比信息与耗时不变：`\uF0CFF 自动压缩完成 · 12k → 4k tokens（-68%） · ⏱ 1.8s`。
