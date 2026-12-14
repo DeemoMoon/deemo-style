@@ -42,6 +42,7 @@ import {
 	previewView,
 	LIVE_PANEL_LINES,
 } from "./panel-views.ts";
+import { toolTarget } from "./tool-target.ts";
 
 /**
  * 实时窗口最多往前取多少字符做清洗。
@@ -148,13 +149,19 @@ export interface ToolPanelRenderer {
 	): Component;
 }
 
-/** 面板标题视图（各面板 renderCall 共用）：现算耗时 + running 行。 */
+/**
+ * 面板标题视图（各面板 renderCall 共用）：现算耗时 + 目标 + running 行。
+ *
+ * 目标从这次调用的 args 现算（`tool-target.ts`）：路径 / 命令首行 / pattern；
+ * web 工具不给目标（query/URL 留在第二行的 `⎿` 行）。
+ */
 export function panelHeader(
 	spec: PanelHeaderSpec,
 	context: ToolRenderContextLike,
 	theme: Theme,
 	getDuration: () => string | undefined,
 	state: PanelState,
+	args?: unknown,
 ): PanelHeaderView {
 	return new PanelHeaderView(
 		spec,
@@ -164,6 +171,7 @@ export function panelHeader(
 		context.isPartial && context.executionStarted,
 		theme,
 		context.isError === true,
+		toolTarget(spec.toolName, args),
 	);
 }
 
@@ -253,7 +261,7 @@ export function panelRenderCall(
 ): (args: unknown, theme: Theme, context: ToolRenderContextLike) => Component {
 	return (args, theme, context) => {
 		const { state, getDuration } = usePanelClock(context);
-		return panelHeader(spec, context, theme, getDuration, state);
+		return panelHeader(spec, context, theme, getDuration, state, args);
 	};
 }
 

@@ -21,6 +21,7 @@ import {
 	CHROME_PAD,
 	sgr,
 	PALETTE_MUTED,
+	UI_INDENT,
 	PALETTE_ACCENT,
 	PALETTE_USER,
 	PALETTE_OK,
@@ -89,6 +90,16 @@ import {
 	formatCwd,
 	shortenPathLine,
 } from "../extensions/ui-style.modules/path-text.ts";
+import {
+	isCoreTool,
+	targetText,
+	toolAccent,
+	toolTarget,
+} from "../extensions/ui-style.modules/tool-target.ts";
+import {
+	blockHeaderLine,
+	layoutBlockHeader,
+} from "../extensions/ui-style.modules/block-header.ts";
 import {
 	patchMapSlots,
 	patchPrototypeSlots,
@@ -2926,4 +2937,130 @@ test("命令菜单本地化：命中换中文并保留参数提示，未命中�
 	assert.deepEqual(out[2], items[2], "未收录的命令原样返回");
 	assert.deepEqual(localizeCommandItems([]), []);
 	assert.equal(items[0]!.description, "<provider/model> — Select model (opens selector UI)", "不修改入参");
+});
+
+// ---------------------------------------------------------------------------
+// ticket 03：共享块标题的「目标」（工具标题：路径 / 命令首行 / pattern）
+// ---------------------------------------------------------------------------
+
+test("toolTarget：路径 / 命令首行 / pattern / 未知工具首个字符串参数", () => {
+	// 读写编辑列目录：路径
+	assert.deepEqual(toolTarget("read", { file_path: "/home/u/a/b.ts" }), { kind: "path", text: "/home/u/a/b.ts" });
+	assert.deepEqual(toolTarget("write", { file_path: "/tmp/x.txt", content: "a\nb" }), { kind: "path", text: "/tmp/x.txt" });
+	assert.deepEqual(toolTarget("edit", { path: "/tmp/x.txt", edits: [] }), { kind: "path", text: "/tmp/x.txt" });
+	assert.deepEqual(toolTarget("ls", { path: "/tmp" }), { kind: "path", text: "/tmp" });
+
+	// 执行类：命令首行（多行只留第一行）
+	assert.deepEqual(toolTarget("bash", { command: "npm test\nrm -rf /tmp/x\n" }), { kind: "text", text: "npm test" });
+	assert.deepEqual(toolTarget("powershell", { command: "Get-ChildItem -Recurse" }), { kind: "text", text: "Get-ChildItem -Recurse" });
+	assert.deepEqual(toolTarget("codemode", { code: "const x = 1;\nconsole.log(x);" }), { kind: "text", text: "const x = 1;" });
+
+	// 搜索类：pattern
+	assert.deepEqual(toolTarget("grep", { pattern: "foo\\s+bar", path: "/tmp" }), { kind: "text", text: "foo\\s+bar" });
+	assert.deepEqual(toolTarget("find", { pattern: "*.ts", path: "/tmp" }), { kind: "text", text: "*.ts" });
+
+	// 未知工具（MCP / 其它扩展）：首个非空字符串参数（空串跳过）
+	assert.deepEqual(toolTarget("mcp__fs__read", { query: "", path: "/srv/app/main.rs" }), { kind: "path", text: "/srv/app/main.rs" });
+	assert.deepEqual(toolTarget("mcp__foo__bar", { q: 1, name: "alpha" }), { kind: "text", text: "alpha" });
+
+	// 没有可用参数：不显示目标
+	assert.equal(toolTarget("mcp__foo__bar", { q: 1, n: 2 }), undefined);
+	assert.equal(toolTarget("mcp__foo__bar", undefined), undefined);
+	assert.equal(toolTarget("read", { file_path: "   " }), undefined);
+
+	// web 的 query/URL 留在第二行，不进标题
+	assert.equal(toolTarget("web_search", { query: "site:example.com lang:zh" }), undefined);
+	assert.equal(toolTarget("web_fetch", { url: "https://example.com/a/b" }), undefined);
+});
+
+test("targetText：路径 home 缩写 + 左省略保末尾；命令折叠空白 + 右截断", () => {
+	const home = homedir().replace(/\\/gu, "/");
+	const path = `${home}/work/app/src/a-really-long-file-name.ts`;
+
+	assert.equal(targetText({ kind: "path", text: path }, 100), "~/work/app/src/a-really-long-file-name.ts");
+
+	// 预算够放文件名时从左侧省略目录、保住末尾
+	const narrow = targetText({ kind: "path", text: path }, 30)!;
+	assert.ok(visibleWidth(narrow) <= 30, `路径目标要收在预算内：${narrow}`);
+	assert.ok(narrow.startsWith("…/"), `长路径从左侧省略：${narrow}`);
+	assert.ok(narrow.endsWith("a-really-long-file-name.ts"), `保住文件名：${narrow}`);
+
+	assert.equal(targetText({ kind: "text", text: "  npm   run\n  build  " }, 40), "npm run build", "折叠空白 + 只留首行");
+	assert.equal(targetText({ kind: "text", text: "npm test -- --watch=false --coverage" }, 12), "npm test --…", "长命令从右侧截断，保住动词");
+	assert.equal(targetText({ kind: "text", text: "echo hi" }, 0), undefined, "没有预算就不显示目标");
+});
+
+test("toolAccent / isCoreTool：内置工具族与注册工具族", () => {
+	for (const name of ["bash", "powershell", "read", "write", "edit", "grep", "find", "ls"]) {
+		assert.equal(isCoreTool(name), true, `${name} 是内置工具`);
+		assert.equal(toolAccent(name), PALETTE_TOOL_CORE, `${name} 用内置工具色`);
+	}
+	for (const name of ["codemode", "web_search", "web_fetch", "mcp__foo__bar", "subagent"]) {
+		assert.equal(isCoreTool(name), false, `${name} 是注册工具`);
+		assert.equal(toolAccent(name), PALETTE_TOOL_REGISTERED, `${name} 用注册工具色`);
+	}
+});
+
+test("layoutBlockHeader：降级顺序 行数 → 耗时 → 截短目标 → 去目标，1~200 列都不超宽", () => {
+	const spec = {
+		icon: "\uF489",
+		label: "Bash",
+		accent: PALETTE_TOOL_CORE,
+		target: { kind: "text" as const, text: "npm test -- --watch=false" },
+	};
+	const parts = { clock: "1.2s", lines: "20 行" };
+	const at = (width: number) =>
+		stripAnsi(blockHeaderLine(spec, layoutBlockHeader(width, spec, parts), { running: false }));
+	const layoutAt = (width: number) => layoutBlockHeader(width, spec, parts);
+
+	// 连「图标 + 工具名」都放不下（< 7 列）：这一档交给视图的截宽兜底，排版本身只返回空
+	for (let width = 1; width < 7; width++) {
+		assert.deepEqual(layoutBlockHeader(width, spec, parts), {}, `width=${width} 什么都不该留`);
+	}
+
+	let truncatedSeen = false;
+	let prev = { lines: false, clock: false, target: false };
+	for (let width = 7; width <= 200; width++) {
+		const line = at(width);
+		assert.ok(
+			visibleWidth(UI_INDENT + line) <= width,
+			`width=${width} 超宽 ${visibleWidth(UI_INDENT + line)}：${line}`,
+		);
+		const layout = layoutAt(width);
+		const now = {
+			lines: layout.lines !== undefined,
+			clock: layout.clock !== undefined,
+			target: layout.target !== undefined,
+		};
+		if (now.lines) assert.ok(now.clock && now.target, `width=${width} 行数在时耗时与目标都要在：${line}`);
+		if (now.clock) assert.ok(now.target, `width=${width} 耗时在时目标也要在：${line}`);
+		// 单调：宽度变大不会把已经留下的元数据丢掉（反之亦然）
+		if (prev.lines) assert.ok(now.lines, `width=${width} 行数不能丢：${line}`);
+		if (prev.clock) assert.ok(now.clock, `width=${width} 耗时不能丢：${line}`);
+		if (prev.target) assert.ok(now.target, `width=${width} 目标不能丢：${line}`);
+		if (now.target && (layout.target ?? "").endsWith("…")) truncatedSeen = true;
+		prev = now;
+	}
+	assert.ok(truncatedSeen, "中间宽度应出现「截短目标」这一档");
+	assert.equal(at(200).includes("npm test -- --watch=false"), true, "宽屏显示完整目标");
+
+	// 路径目标截短后保住文件名（左省略），命令目标截短后保住动词（右截断）
+	const pathSpec = { label: "Read", accent: PALETTE_TOOL_CORE, target: { kind: "path" as const, text: "/srv/app/src/very-long-name.ts" } };
+	const pathLine = stripAnsi(blockHeaderLine(pathSpec, layoutBlockHeader(30, pathSpec, {}), { running: false }));
+	assert.ok(pathLine.startsWith("Read …/"), `路径左省略：${pathLine}`);
+	assert.ok(pathLine.endsWith("very-long-name.ts"), `保住文件名：${pathLine}`);
+	const cmdLine = stripAnsi(blockHeaderLine(spec, layoutBlockHeader(20, spec, {}), { running: false }));
+	assert.ok(cmdLine.includes("Bash npm"), `命令保住动词：${cmdLine}`);
+	assert.ok(cmdLine.endsWith("…"), `命令右截断：${cmdLine}`);
+});
+
+test("blockHeaderLine：错误只追加 ✗，标题色不变（类别色）", () => {
+	const spec = { icon: "\uF489", label: "Bash", accent: PALETTE_TOOL_CORE, target: { kind: "text" as const, text: "make" } };
+	const plain = blockHeaderLine(spec, layoutBlockHeader(80, spec, {}), { running: false });
+	const failed = blockHeaderLine(spec, layoutBlockHeader(80, spec, {}), { running: false, error: true });
+	assert.ok(stripAnsi(failed).includes("Bash ✗ make"), `错误标记紧跟工具名：${stripAnsi(failed)}`);
+	assert.equal(stripAnsi(plain).includes("✗"), false);
+	const fg = (line: string) => line.match(/\x1b\[38;2;(\d+;\d+;\d+)m/u)?.[1];
+	assert.equal(fg(failed), fg(plain), "错误不改标题色");
+	assert.equal(fg(failed), PALETTE_TOOL_CORE.join(";"));
 });

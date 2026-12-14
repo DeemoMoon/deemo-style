@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 245 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 255 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -108,7 +108,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 |---|---|
 | 助手消息 | 悬挂缩进 + 去背景 + 思考块折叠预览（带耗时、尾部窗口） |
 | 用户消息 | 黄色加粗 + 图标 + 整体左移一列；`###` 以上的标题改写成 `▸` |
-| 工具面板 | bash / read / write / edit / grep / find / ls / powershell / codemode 统一视觉：图标 + 工具名 + `⏱ 耗时` + `· N 行`；运行中扫光，完成后定格显示尾部 3 行 |
+| 工具面板 | bash / read / write / edit / grep / find / ls / powershell / codemode 统一视觉：图标 + 工具名 + **目标**（路径 / 命令首行 / pattern）+ `⏱ 耗时` + `· N 行`；内置工具一色、注册工具另一色；窄了先丢行数、再丢耗时、最后才截短目标；运行中扫光，完成后定格显示尾部 3 行 |
 | `!` 命令 | 绿色圆角框整块包裹，同样有耗时与尾窗 |
 | 输入框 | 圆角边框（**边框色随思考等级**：off 终端默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红，即状态栏那套统一三色；bash 模式用 `bashMode`）+ `❯`/`⌘`/`»` 输入符号；工作中月相转圈 + 呼吸文案 |
 | 信息条（输入框上方） | 输入/输出 token、速度档图标（三档配色，不闪不动）、首字延迟、耗时 |
@@ -225,10 +225,12 @@ extensions/ui-style.modules/
   content-version.ts 内容版本号（缓存键用，有界 LRU + 内容哈希）
   tail.ts           CachedView / LiveTailView / IndentedPreviewView
   path-text.ts      路径显示（home 缩写、从左侧截断）
+  block-header.ts   共享块标题视图（目标 + 降级：行数 → 耗时 → 截短目标 → 去目标）
+  tool-target.ts    工具标题的目标取数（路径 / 命令首行 / pattern / 未知工具首参数）
   prototype-patch.ts 补丁槽位接缝（原型/共享对象字段 + 主题 token）
   compaction-state.ts 压缩原因（manual/threshold/overflow）与文案
   pi-shapes.ts      pi 外部契约的形状镜像（usage / 工具渲染上下文 / keyHint）
-  （无 barrel：共享层 13 个模块由消费者直接 import）
+  （无 barrel：共享层 15 个模块由消费者直接 import）
   levels.ts         思考档位（顺序 / 模型能力过滤）
   context-bar.ts    上下文色条 + 档位阈值
   context-breakdown.ts 上下文构成拆分（面板用：按来源估算 token）
@@ -280,7 +282,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         245 个用例（pure 125 + behavior 120）+ static-check.mjs + run.sh
+tests/                         255 个用例（pure 130 + behavior 125）+ static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载

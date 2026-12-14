@@ -12,20 +12,15 @@ import { type Component, visibleWidth, wrapTextWithAnsi } from "@earendil-works/
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
 	ACCENT_GREEN,
-	ICON_CLOCK,
 	RESET_FG,
 	sgr,
 	UI_INDENT,
 	UI_INDENT_WIDTH,
 } from "./theme.ts";
-import type { Rgb, ThemeLike } from "./theme.ts";
-import { shimmerFrame } from "./motion.ts";
+import type { ThemeLike } from "./theme.ts";
 import {
 	runningLine,
 } from "./connector-text.ts";
-import {
-	blockTitle,
-} from "./block-clock.ts";
 import type {
 	TimerState,
 } from "./block-clock.ts";
@@ -33,6 +28,9 @@ import type {
 	KeyHintFn,
 } from "./pi-shapes.ts";
 import { CachedView, IndentedPreviewView } from "./tail.ts";
+import { BlockHeaderView } from "./block-header.ts";
+import { toolAccent } from "./tool-target.ts";
+import type { ToolTarget } from "./tool-target.ts";
 
 /** 工具框的内容高度（行）：运行中看过程、完成后看尾部，都不超过这个数。 */
 export const LIVE_PANEL_LINES = 3;
@@ -55,38 +53,39 @@ export type PanelState = TimerState & {
  * 面板标题的规格：所有工具面板（bash / codemode / read / write / edit /
  * grep / find / ls / powershell）共用同一张表。
  *
- * 标题行只放「图标 + 工具名 + 时钟 + 耗时（+ 行数）」，**不再带摘要**：
- * 参数摘要（命令、路径、+N -M）都收起了，内容统一从第二行开始缩进显示。
+ * 标题行 = 共享块标题视图（`block-header.ts`）：`图标 + 工具名 + 目标 · 时钟 + 耗时
+ * · N 行`。目标与类别色都由 `tool-target.ts` 按工具名 + args 现算（本规格只带工具名
+ * 与显示名，避免同一件事写两遍）。
  */
 export interface PanelHeaderSpec {
+	/** 工具名（取目标与类别色用；与显示名分开，如 `ls` → `Ls`、`web_search` → `Search`）。 */
+	toolName: string;
 	icon: string;
 	label: string;
-	accent: Rgb;
 	showClock: boolean;
 }
 
 
-/** 面板标题视图：图标 + 着色工具名 + 时钟 + 耗时；running 时附“执行中”行。 */
-export class PanelHeaderView extends CachedView {
-	private readonly spec: PanelHeaderSpec;
-	/** 每次 render 调用：执行中直接算当前耗时，无需定时器推动。 */
-	private readonly getDuration: () => string | undefined;
-	/** 渲染状态：`startedAt`/`endedAt` 决定扫光与耗时，`resultLines` 给标题加 “· N 行”。 */
+/** 完成后的 “N 行”（运行中 / 无数据时不显示）。 */
+function lineCountText(state: PanelState, animating: boolean): string | undefined {
+	if (!SHOW_LINE_COUNT || animating) return undefined;
+	const count = state.resultLines;
+	return count !== undefined && count > 0 ? `${count} 行` : undefined;
+}
+
+/**
+ * 面板标题视图：共享块标题（图标 + 工具名 + 目标 · 时钟 + 耗时 · N 行）+
+ * running 时的“执行中”行。
+ *
+ * 扫光条件 = 时钟还活着（块已出现且尚未结束）。**不能**用
+ * `isPartial && executionStarted`：`executionStarted` 要等参数流式结束、工具真正
+ * 开跑才为 true（edit/write 的大参数要流几秒），那样扫光会比块出现晚两三秒才亮。
+ * 计时口径本来就是「从块出现算起」，扫光跟它一致。
+ */
+export class PanelHeaderView extends BlockHeaderView {
 	private readonly state: PanelState;
-	/**
-	 * 扫光条件 = 时钟还活着（块已出现且尚未结束）。
-	 *
-	 * **不能**用 `isPartial && executionStarted`：`executionStarted` 要等参数流式
-	 * 结束、工具真正开跑才为 true（edit/write 的大参数要流几秒），那样扫光会比块
-	 * 出现晚两三秒才亮。计时口径本来就是「从块出现算起」，扫光跟它一致。
-	 */
-	private readonly animating: boolean;
 	private readonly running: boolean;
-	private readonly error: boolean;
 	private readonly theme: ThemeLike;
-	/** cacheKey() 里现算、renderLines() 里复用，避免一帧内取两次时间。 */
-	private currentDuration?: string;
-	private currentFrame = 0;
 
 	constructor(
 		spec: PanelHeaderSpec,
@@ -95,91 +94,32 @@ export class PanelHeaderView extends CachedView {
 		running: boolean,
 		theme: ThemeLike,
 		error = false,
+		target?: ToolTarget,
 	) {
-		super();
-		this.spec = spec;
-		this.getDuration = getDuration;
+		const animating = state.startedAt !== undefined && state.endedAt === undefined;
+		super(
+			{ icon: spec.icon, label: spec.label, accent: toolAccent(spec.toolName), target },
+			() => ({
+				clock: spec.showClock ? getDuration() : undefined,
+				lines: lineCountText(state, animating),
+			}),
+			{ running: animating, startedAt: state.startedAt, error },
+		);
 		this.state = state;
-		this.animating = state.startedAt !== undefined && state.endedAt === undefined;
 		this.running = running;
-		this.error = error;
 		this.theme = theme;
 	}
 
-	/**
-	 * 缓存键：running 状态 + 当前耗时 + 扫光相位。
-	 *
-	 * 耗时与相位都在这里现算：pi 的 requestRender（working spinner / 信息条 tick /
-	 * 参数流式的 token 帧）会重新调用 render，因此数字跳动与标题扫光都靠已有帧带动，
-	 * 块本身不需要定时器。
-	 */
-	protected override cacheKey(now: number): string {
-		this.currentDuration = this.spec.showClock ? this.getDuration() : undefined;
-		this.currentFrame = this.animating ? shimmerFrame(this.state.startedAt, now) : 0;
-		return [
-			this.running ? 1 : 0,
-			this.running && this.state.liveOutput !== true ? 1 : 0,
-			this.animating ? 1 : 0,
-			this.error ? `${this.spec.label} ✗` : this.spec.label,
-			this.currentDuration ?? "",
-			this.currentFrame,
-			this.lineCountText() ?? "",
-		].join("\u0000");
+	/** “执行中”行的有无也算状态：否则缓存会把占位行留到有内容之后。 */
+	protected override extraCacheKey(): string {
+		return this.running && this.state.liveOutput !== true ? "1" : "0";
 	}
 
-
-	/** 完成后的 “N 行”（运行中/无数据时不显示）。 */
-	private lineCountText(): string | undefined {
-		if (!SHOW_LINE_COUNT || this.animating) return undefined;
-		const count = this.state.resultLines;
-		return count !== undefined && count > 0 ? `${count} 行` : undefined;
-	}
-
-	protected renderLines(width: number): string[] {
-		const duration = this.currentDuration;
-		// 标题行：图标 + 工具名 + 时钟 + 耗时（+ 行数），整行扫光；统一走 blockTitle（C1）。
-		// 降级由 layout() 负责（绝不输出超宽行），这里只负责组装与上色。
-		const { clock, lines } = this.layout(width, duration);
-		const line = blockTitle({
-			icon: this.spec.icon,
-			label: this.error ? `${this.spec.label} ✗` : this.spec.label,
-			accent: this.spec.accent,
-			running: this.animating,
-			startedAt: this.state.startedAt,
-			extras: [clock !== undefined ? `${ICON_CLOCK} ${clock}` : undefined, lines],
-		});
-		// 已经有实时内容时，标题下面不再重复一行“执行中...”
-		const showRunning = this.running && this.state.liveOutput !== true;
-		return showRunning ? [UI_INDENT + line, UI_INDENT + runningLine(this.theme)] : [UI_INDENT + line];
-	}
-
-	/**
-	 * 标题行的宽度分配：只分配「时钟 / 行数」这两个元数据。
-	 *
-	 * 降级顺序：耗时 + 行数 → 只耗时 → 都不要（只剩图标 + 工具名）。
-	 * 绝不输出超宽行（pi 遇到宽于终端的行会直接报错停掉 TUI）。
-	 */
-	private layout(
-		width: number,
-		duration: string | undefined,
-	): { clock: string | undefined; lines: string | undefined } {
-		const avail = Math.max(0, width - UI_INDENT_WIDTH);
-		const headWidth = visibleWidth(`${this.spec.icon} ${this.spec.label}`);
-		const lineCount = this.lineCountText();
-
-		const variants: Array<{ clock: string | undefined; lines: string | undefined }> = [
-			{ clock: duration, lines: lineCount },
-			{ clock: duration, lines: undefined },
-			{ clock: undefined, lines: undefined },
-		];
-		const metaWidth = (variant: { clock: string | undefined; lines: string | undefined }): number =>
-			(variant.clock !== undefined ? visibleWidth(` · ${ICON_CLOCK} ${variant.clock}`) : 0) +
-			(variant.lines !== undefined ? visibleWidth(` · ${variant.lines}`) : 0);
-
-		for (const variant of variants) {
-			if (avail >= headWidth + metaWidth(variant)) return variant;
-		}
-		return { clock: undefined, lines: undefined };
+	/** 已经有实时内容时，标题下面不再重复一行“执行中...”。 */
+	protected override extraLines(): string[] {
+		return this.running && this.state.liveOutput !== true
+			? [UI_INDENT + runningLine(this.theme)]
+			: [];
 	}
 }
 

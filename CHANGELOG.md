@@ -2,6 +2,26 @@
 
 ## [未发布]
 
+### 工具块标题：显示「目标」（路径 / 命令首行 / pattern）
+
+- 工具标题从 `图标 工具名 · ⏱ 耗时 · N 行` 变成 `图标 工具名 目标 · ⏱ 耗时 · N 行`：
+  `Read`/`Write`/`Edit`/`Ls` 显示路径，`Bash`/`PowerShell`/`Codemode` 显示命令首行，
+  `Grep`/`Find` 显示 pattern；未知工具（MCP / 其它扩展）回退到首个非空字符串参数，
+  没有可用参数就不显示目标（标题只剩图标 + 工具名）。
+- 长路径从左侧省略、保住末尾文件名（复用 `path-text.ts` 的 home 缩写 + 左砍）；长命令
+  折叠空白后从右侧截断、保住开头的动词。**长自由文本不进标题**：web 的 query/URL 与
+  子代理的任务仍在第二行 `⎿`。
+- 标题过窄时按 `N 行 → 耗时 → 截短目标 → 去掉目标` 降级，1~200 列都不输出超宽行。
+- 工具标题按类别上色：内置工具（bash/powershell/read/write/edit/grep/find/ls）用
+  `PALETTE_TOOL_CORE`，注册工具（codemode / web / MCP / 未知）用 `PALETTE_TOOL_REGISTERED`；
+  错误仍是「类别色 + 末尾 ✗」，文案不变。
+- 抽出共享块标题视图 `block-header.ts`（`BlockHeaderView` / `layoutBlockHeader` /
+  `blockHeaderLine`）与目标取数 `tool-target.ts`（`toolTarget` / `targetText` /
+  `toolAccent` / `isCoreTool`）：工具面板经它渲染，后续思考块与技能横幅直接复用。
+- 契约三、3 改写标题格式并新增「目标」「标题降级」两条；`GLOSSARY.md` 新增「目标（target）」，
+  「块标题」条目改为指向共享视图。
+- 用例 244 → **254**（pure 125 → 130、behavior 119 → 124）。
+
 ### 历史问答视图：`alt+h` / `/history`
 
 - 只读面板：把当前分支切成**轮**（一条 user 消息 + 它引出的所有助手正文），只排「问题 + 回复正文」；
