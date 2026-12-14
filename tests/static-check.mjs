@@ -220,6 +220,38 @@ for (const [literal, owners] of colorOwners) {
 	}
 }
 
+// 5) 旧色常量 / 旧名字不得再被引用（ticket 11 契约收缩）：唯一颜色来源只剩
+//    `PALETTE_*` 与主题层「装饰/图表色」的 Rgb 常量。按整词匹配，`PALETTE_MUTED` /
+//    `CARMINE_ON_DARK_RGB` 这类新名不会被误伤（下划线是词字符）。
+const OLD_COLOR_NAMES = [
+	"ACCENT_BLUE",
+	"ACCENT_CYAN",
+	"ACCENT_GREEN",
+	"ACCENT_VIOLET",
+	"OK_GREEN",
+	"WARN_YELLOW",
+	"BAD_RED",
+	"MUTED",
+	"DIM_GRAY",
+	"DIM_GRAY_RGB",
+	"SKY_BLUE",
+	"SKY_BLUE_RGB",
+	"CORAL",
+	"CARMINE_DARK",
+	"CARMINE_LIGHT",
+	"THINKING_YELLOW_RGB",
+];
+for (const file of files) {
+	const src = sources.get(file) ?? "";
+	for (const name of OLD_COLOR_NAMES) {
+		if (new RegExp(`\\b${name}\\b`, "u").test(src)) {
+			docsProblems.push(
+				`${file}: 仍引用旧色名 ${name}（应迁移到 PALETTE_* / 装饰色 Rgb 常量）`,
+			);
+		}
+	}
+}
+
 if (problems.length > 0 || unusedImports.length > 0 || cycles.length > 0 || docsProblems.length > 0) {
 	console.error("静态检查失败：");
 	for (const problem of problems) console.error("  " + problem);

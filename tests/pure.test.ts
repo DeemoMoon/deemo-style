@@ -3308,3 +3308,33 @@ test("diff 预览：增加行用成功色、删除行用错误色", async () => 
 	assert.ok(!colorizeDiffLine("+ 新增一行").includes("63;185;80"), "不再用旧 OK_GREEN");
 	assert.ok(!colorizeDiffLine("- 删除一行").includes("248;81;73"), "不再用旧 BAD_RED");
 });
+
+// ---- ticket 11：契约收缩（删除旧色常量） -----------------------------------
+
+test("主题契约：旧色常量不再导出，唯一颜色来源只剩色板 / 装饰色", async () => {
+	const theme = await import("../extensions/ui-style.modules/theme.ts");
+	const removed = [
+		"ACCENT_BLUE",
+		"ACCENT_CYAN",
+		"ACCENT_GREEN",
+		"ACCENT_VIOLET",
+		"OK_GREEN",
+		"WARN_YELLOW",
+		"BAD_RED",
+		"MUTED",
+		"DIM_GRAY",
+		"DIM_GRAY_RGB",
+		"SKY_BLUE",
+		"SKY_BLUE_RGB",
+		"CORAL",
+		"CARMINE_DARK",
+		"CARMINE_LIGHT",
+		"THINKING_YELLOW_RGB",
+	];
+	for (const name of removed) {
+		assert.ok(!(name in theme), `旧常量 ${name} 不应再导出`);
+	}
+	// 历史胭脂红改以 Rgb + sgr 保留深/浅两值，值不得丢。
+	assert.deepEqual(theme.CARMINE_ON_DARK_RGB, [226, 62, 87], "深色主题胭脂红 #E23E57");
+	assert.deepEqual(theme.CARMINE_ON_LIGHT_RGB, [166, 38, 57], "浅色主题胭脂红 #A62639");
+});

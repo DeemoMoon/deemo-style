@@ -17,7 +17,6 @@ import {
 	BashExecutionComponent,
 } from "@earendil-works/pi-coding-agent";
 import {
-	BAD_RED,
 	BOLD_OFF,
 	BOLD_ON,
 	EXEC_PREVIEW_LINES,
@@ -25,14 +24,14 @@ import {
 	fg24,
 	ICON_BASH,
 	ICON_CLOCK,
-	MUTED,
+	PALETTE_BAD,
 	PALETTE_MUTED,
 	PALETTE_TOOL_CORE,
+	PALETTE_WARN,
 	RESET_FG,
 	sgr,
 	UI_INDENT,
 	UI_INDENT_WIDTH,
-	WARN_YELLOW,
 } from "./theme.ts";
 import { hiddenLinesHint } from "./pi-shapes.ts";
 import {
@@ -137,7 +136,7 @@ interface BashExecPrototype extends BashExecLike {
  * （`!` 命令结束态把计时放在命令行行尾。）
  */
 function appendClockSuffix(text: string, clock: string, inner: number): string {
-	const suffix = `${MUTED} · ${ICON_CLOCK} ${clock}${RESET_FG}`;
+	const suffix = `${sgr(PALETTE_MUTED)} · ${ICON_CLOCK} ${clock}${RESET_FG}`;
 	const room = Math.max(0, inner - visibleWidth(suffix));
 	return `${truncateToWidth(text, room, "…")}${suffix}`;
 }
@@ -147,7 +146,7 @@ function appendClockSuffix(text: string, clock: string, inner: number): string {
  * 放不下时优先保住计时，截断左侧文案。
  */
 function composeLoaderLine(line: string, clock: string, inner: number): string {
-	const right = `${MUTED}${ICON_CLOCK} ${clock}${RESET_FG}`;
+	const right = `${sgr(PALETTE_MUTED)}${ICON_CLOCK} ${clock}${RESET_FG}`;
 	const rightWidth = visibleWidth(right);
 	const left = truncateToWidth(line, Math.max(0, inner - rightWidth - 1), "…");
 	const gap = Math.max(0, inner - visibleWidth(left) - rightWidth);
@@ -367,7 +366,7 @@ class ExecBoxView {
 		for (const line of display) {
 			const safeLine =
 				line.length > lineLimit ? `${cutAtCodePoint(line, lineLimit)}…` : line;
-			for (const wrapped of wrapTextWithAnsi(safeLine ? `${MUTED}${safeLine}${RESET_FG}` : "", inner)) {
+			for (const wrapped of wrapTextWithAnsi(safeLine ? `${sgr(PALETTE_MUTED)}${safeLine}${RESET_FG}` : "", inner)) {
 				segments.push(wrapped);
 			}
 		}
@@ -385,20 +384,20 @@ class ExecBoxView {
 			// 这里明确说是输出上限，而不是继续骗用户“展开”。
 			// 折叠态用与其它块同一条提示句式（提示行不占折叠的 20 行正文）。
 			if (this.inst.expanded) {
-				statusParts.push(`${MUTED}… ${hiddenCount} 行未显示（输出上限）${RESET_FG}`);
+				statusParts.push(`${sgr(PALETTE_MUTED)}… ${hiddenCount} 行未显示（输出上限）${RESET_FG}`);
 			} else {
-				statusParts.push(`${MUTED}${hiddenLinesHint(hiddenCount)}${RESET_FG}`);
+				statusParts.push(`${sgr(PALETTE_MUTED)}${hiddenLinesHint(hiddenCount)}${RESET_FG}`);
 			}
 		}
 		if (this.inst.status === "cancelled") {
-			statusParts.push(fg24(WARN_YELLOW, "(cancelled)"));
+			statusParts.push(fg24(PALETTE_WARN, "(cancelled)"));
 		} else if (this.inst.status === "error") {
-			statusParts.push(fg24(BAD_RED, `(exit ${this.inst.exitCode ?? "?"})`));
+			statusParts.push(fg24(PALETTE_BAD, `(exit ${this.inst.exitCode ?? "?"})`));
 		}
 		const wasTruncated = this.inst.truncationResult?.truncated;
 		if (wasTruncated && this.inst.fullOutputPath) {
 			statusParts.push(
-				fg24(WARN_YELLOW, `Output truncated. Full output: ${this.inst.fullOutputPath}`),
+				fg24(PALETTE_WARN, `Output truncated. Full output: ${this.inst.fullOutputPath}`),
 			);
 		}
 

@@ -11,7 +11,7 @@
 import { type Component, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
-	ACCENT_GREEN,
+	PALETTE_TOOL_CORE,
 	RESET_FG,
 	sgr,
 	UI_INDENT,
@@ -160,7 +160,7 @@ const MAX_LS_VISUAL_LINES = 800;
 
 /**
  * ls 结果的圆角虚线边框视图：╭╌╌╌╮ / ╎ 内容 ╎ / ╰╌╌╌╯，
- * 内容按预览行数折叠；出错时只把正文转红（边框保持绿色）。
+ * 内容按预览行数折叠；出错时只把正文转红（边框保持内置工具族色）。
  */
 export class LsBoxView extends CachedView {
 	/** 源行数组（**不** join 成字符串：目录大时每帧 join+split 是白跑一趟）。 */
@@ -177,7 +177,7 @@ export class LsBoxView extends CachedView {
 
 	protected override renderLines(outerWidth: number): string[] {
 		const width = outerWidth - UI_INDENT_WIDTH;
-		const borderColor = sgr(ACCENT_GREEN);
+		const borderColor = sgr(PALETTE_TOOL_CORE);
 		if (width < 4) {
 			// 窄到放不下边框：退化成一行纯文本。
 			// 注意不能直接按字符切 output——里面可能带换行，切出来会在行中嵌换行符，

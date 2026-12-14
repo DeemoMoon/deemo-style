@@ -48,8 +48,8 @@ import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import {
 	BOLD_OFF,
 	BOLD_ON,
-	DIM_GRAY_RGB,
 	PALETTE_BAD,
+	PALETTE_MUTED,
 	PALETTE_OK,
 	PALETTE_WARN,
 	PREVIEW_CONNECTOR_REST,
@@ -127,7 +127,7 @@ const DOT_HOLLOW = "○";
 /** 每个进度点占的列数（取最宽字形的宽度；当前两种字形都是 1 列）。 */
 const DOT_CELL_WIDTH = 1;
 /** 未开始点的颜色（暗灰，别和绿/黄抢视线）。 */
-const DOT_PENDING_RGB: Rgb = DIM_GRAY_RGB;
+const DOT_PENDING_RGB: Rgb = PALETTE_MUTED;
 
 /**
  * 固定窗口：一次最多显示几个子代理块，其余折叠成「还有 N 个」。

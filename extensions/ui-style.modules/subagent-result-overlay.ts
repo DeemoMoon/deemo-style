@@ -34,10 +34,10 @@ import { edgePads } from "./info-panel-view.ts";
 import {
 	BOLD_OFF,
 	BOLD_ON,
-	DIM_GRAY,
 	ICON_CLOCK,
-	MUTED,
+	PALETTE_MUTED,
 	RESET_FG,
+	sgr,
 } from "./theme.ts";
 import { fgToken, markdownThemeFor } from "./markdown-theme.ts";
 import {
@@ -123,7 +123,7 @@ export function childLastTextOutput(child: SubagentChildLike): string {
 
 /** 标题行：`\uF4BE 名称 · ⏱ 耗时 · ✓`（状态标记复用块标题那一套，颜色一致）。 */
 export function childResultTitle(child: SubagentChildLike, elapsed?: string): string {
-	const timer = elapsed === undefined ? "" : `${MUTED} · ${ICON_CLOCK} ${elapsed}${RESET_FG}`;
+	const timer = elapsed === undefined ? "" : `${sgr(PALETTE_MUTED)} · ${ICON_CLOCK} ${elapsed}${RESET_FG}`;
 	return (
 		`${ICON_SUBAGENT} ${BOLD_ON}${child.agent}${BOLD_OFF}${timer}` +
 		statusMarkText(statusMark([child], false))
@@ -299,7 +299,7 @@ export class ChildResultOverlay implements Component {
 		}
 		const total = Math.max(1, Math.min(width, this.preferredWidth()));
 		const inner = total - 4;
-		const border = DIM_GRAY;
+		const border = sgr(PALETTE_MUTED);
 		const body = this.bodyLines(total);
 		// 高度自适应：内容多少就多高（上限 rows-2，超出则滚动）。
 		const viewport = Math.min(Math.max(1, body.length), this.viewport());

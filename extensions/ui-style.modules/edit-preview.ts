@@ -16,10 +16,11 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	fg24,
-	MUTED,
 	PALETTE_BAD,
+	PALETTE_MUTED,
 	PALETTE_OK,
 	RESET_FG,
+	sgr,
 } from "./theme.ts";
 import {
 	normalizeNewlines,
@@ -171,7 +172,7 @@ export function applyPreviewEdits(
 export function colorizeDiffLine(line: string): string {
 	if (line.startsWith("+")) return fg24(PALETTE_OK, line);
 	if (line.startsWith("-")) return fg24(PALETTE_BAD, line);
-	if (line.startsWith("@@")) return `${MUTED}${line}${RESET_FG}`;
+	if (line.startsWith("@@")) return `${sgr(PALETTE_MUTED)}${line}${RESET_FG}`;
 	return line;
 }
 /** 把 edit 的路径参数变成绝对路径（与 pi 的 resolveToCwd 同口径）。 */
