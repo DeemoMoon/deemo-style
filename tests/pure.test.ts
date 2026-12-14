@@ -2452,6 +2452,18 @@ test("context panel：明细 Top 8 + 其余合计，渲染含三种字形且不�
 	assert.ok(text.some((line) => line.includes("⛶")));
 	assert.ok(text.some((line) => line.includes("压缩预留")));
 	assert.ok(text.some((line) => line.includes("剩余")));
+	// 排版：首行前 1 行、顶部汇总行与网格之间 1 行，网格/汇总各行之间不空行，明细区仍每行空一行。
+	const headerAt = text.findIndex((line) => line.includes("上下文窗口"));
+	assert.equal(headerAt, 1, "面板首行前留 1 行");
+	assert.equal(text[headerAt + 1], "", "顶部汇总行后留 1 行");
+	const firstGrid = headerAt + 2;
+	const detailAt = text.findIndex((line) => line.includes("明细"));
+	assert.ok(detailAt > firstGrid, "明细标题应在网格之后");
+	for (let i = firstGrid; i < detailAt - 1; i += 1) {
+		assert.notEqual(text[i], "", `上半部分第 ${i} 行不该是空行`);
+	}
+	assert.equal(text[detailAt - 1], "", "明细前留 1 行");
+	assert.equal(text[detailAt + 1], "", "明细区仍每行空一行");
 	for (const width of [40, 74]) {
 		for (const line of renderContextPanelLines(model, width, plainTheme)) {
 			assert.ok(visibleWidth(line) <= width, `超宽 ${visibleWidth(line)} > ${width}: ${line}`);

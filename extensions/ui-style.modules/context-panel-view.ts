@@ -303,23 +303,25 @@ export function renderContextPanelLines(model: ContextPanelModel, width: number,
 	const grid = gridLines(model, theme);
 	const summary = summaryLines(model, theme);
 	const header = `${model.estimated ? "估算 · " : ""}上下文窗口 ${formatTokens(model.windowTokens)} · 已用 ${formatTokens(model.baseTokens)} (${pct(model.percent)})`;
-	const lines: string[] = [centerLine(header, width), ""];
+	// 上半部分（顶部汇总行 + 网格/汇总）行间不空行：顶部汇总行与网格之间留 1 行。
+	const upper: string[] = [centerLine(header, width), ""];
 	// 顶部：先把面板左右平分，网格在左半区居中、汇总在右半区居中。
 	const leftHalf = Math.floor(width / 2);
 	const rightHalf = width - leftHalf;
 	const rowCount = Math.max(grid.length, summary.length);
 	for (let i = 0; i < rowCount; i += 1) {
-		lines.push(centerIn(`${grid[i] ?? ""}`, leftHalf) + centerIn(`${summary[i] ?? ""}`, rightHalf));
+		upper.push(centerIn(`${grid[i] ?? ""}`, leftHalf) + centerIn(`${summary[i] ?? ""}`, rightHalf));
 	}
-	lines.push("");
 	// 明细整块先水平居中，块内部仍左对齐（标题顶格、子项缩进）。
 	const details = detailLines(model, width, theme);
 	const blockWidth = details.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
 	const blockPad = Math.max(0, Math.floor((width - blockWidth) / 2));
-	for (const line of details) lines.push(`${" ".repeat(blockPad)}${line}`);
-	const fitted = lines.map((line) => (visibleWidth(line) > width ? truncateToWidth(line, width, "…") : line));
-	// 数据面板每行之间空一行（首行前/末行后也空一行）。
+	const fitted = [...upper, "", ...details.map((line) => `${" ".repeat(blockPad)}${line}`)].map((line) =>
+		visibleWidth(line) > width ? truncateToWidth(line, width, "…") : line,
+	);
+	// 面板首行前留 1 行；明细区仍按数据面板的"每行空一行"（末行后也空一行）。
 	const spaced: string[] = [""];
-	for (const line of fitted) spaced.push(line, "");
+	for (const line of fitted.slice(0, upper.length + 1)) spaced.push(line);
+	for (const line of fitted.slice(upper.length + 1)) spaced.push(line, "");
 	return spaced;
 }
