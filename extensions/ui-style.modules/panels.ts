@@ -5,7 +5,7 @@
  * 拆出去的三块：
  *   - `panel-views.ts`：视图（标题 / 组合视图 / ls 圆角框）与共用契约
  *   - `panel-kit.ts`：计时、状态结算、标题与结果区的通用装配
- *   - `web-tool-panel.ts`：web_search / web_fetch（窗口取头部，逻辑不同族）
+ *   - `web-tool-panel.ts`：web_search / web_fetch（query/URL 与结果共用统一窗口）
  *
  * 统一视觉：Nerd Font 图标 + 着色工具名 + ⎿ 连接的折叠预览（ctrl+o 展开）、
  * 无状态背景色、块左边缘与助手图标同列。仅显示层，不影响会话内容。
@@ -130,7 +130,7 @@ const PANEL_SPEC_BODIES: Record<string, PanelSpecBody> = {
 	find: { icon: ICON_SEARCH, label: "Find", showClock: true },
 	powershell: { icon: ICON_SEARCH, label: "PowerShell", showClock: true },
 	ls: { icon: ICON_SEARCH, label: "Ls", showClock: true },
-	// 网络工具是扩展注册的工具族：统一用注册工具色；query/URL 留在第二行，不进标题。
+	// 网络工具是扩展注册的工具族：统一用注册工具色；query/URL 进入正文窗口，不进标题。
 	web_search: {
 		icon: ICON_WEB,
 		label: "Search",

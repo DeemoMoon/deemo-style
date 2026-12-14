@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 294 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 296 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -108,9 +108,9 @@ pi install C:\Users\<你>\Downloads\deemo-style
 |---|---|
 | 助手消息 | 悬挂缩进 + 去背景 + 思考块折叠预览（带耗时、统一 4 行内容窗口 + 统一提示） |
 | 用户消息 | 黄色加粗 + 图标 + 整体左移一列；`###` 以上的标题改写成 `▸` |
-| 工具面板 | bash / read / write / edit / grep / find / ls / powershell / codemode 统一视觉：图标 + 工具名 + `⏱ 耗时` + `· N 行`；target（路径 / 命令首行 / pattern）进入 `⎿` 内容首部；内置工具一色、注册工具另一色；运行中取尾 4 个 visual rows，完成态提示置顶后取 3 个尾部 visual rows，展开全文；标准工具（含 `ls`）显示时钟 |
+| 工具面板 | bash / read / write / edit / grep / find / ls / powershell / codemode / web 统一视觉：图标 + 工具名 + `⏱ 耗时` + `· N 行`；target 或 query/URL 与结果合成同一个 `⎿` 内容窗口，不进标题、不另画参数行；内置工具一色、注册工具另一色；运行中取尾 4 个 visual rows，完成态提示置顶后取 3 个尾部 visual rows，展开全文；标准工具（含 `ls`）显示时钟 |
 | `!` 命令 | `Bash` 图标 + 内置工具族色圆角框整块包裹（`!!` 用唯一灰）；同样有耗时；折叠 20 行，隐藏内容另加 1 行统一提示 |
-| 技能横幅 | 标题 `图标 技能名 · N tok`（摘要色）；折叠优先显示技能 frontmatter 描述并复用统一 4 行窗口，缺失时回退正文前 3 行；展开保留同一个标题、显示技能全文（没有 `[skill]` 与重复的技能名） |
+| 技能横幅 | 标题 `图标 技能名 · N tok`（摘要色）；折叠优先显示技能 frontmatter 描述，正文最多 3 个 visual rows，有隐藏时为提示 + 3 行，缺失时回退正文前 3 行；展开保留同一个标题、显示技能全文（没有 `[skill]` 与重复的技能名） |
 | 摘要 / 子代理 / diff | 压缩块标题用压缩色 `#813C85`，分支摘要块 / 技能横幅标题用摘要色 `#AD6598`；子代理标题与状态点用注册工具色、任务行用警告色、完成 / 运行 / 失败标记用状态三色；diff 的 `+` / `-` 行用成功 / 错误色 |
 | 输入框 | 圆角边框（**边框色随思考等级**：off 终端默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红（思考档位专用 `THINKING_BORDER_*`，不与状态三色共用）；bash 模式用 `bashMode`）+ `❯`/`⌘`/`»` 输入符号；输入框上方的工作中、摘要生成中与三种压缩状态均为月相转圈 + 亮黄 ↔ 暗紫呼吸文案 |
 | 信息条（输入框上方） | 输入/输出 token、速度档图标（三档配色，不闪不动）、首字延迟、耗时 |
@@ -120,7 +120,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | 上下文占用面板 | `/context` 打开（命令上下文，精确分段）：16×9 占用网格（每格 ≈ 窗口的 1/144，7 类分类色；与右侧汇总隔 3 列）+ 7 类汇总（大小与占窗口百分比）+ **压缩预留/剩余** + 按类明细（每行三条，类内降序，技能/工具 Top 8） |
 | 技能 / 扩展 / MCP | `alt+r` 打开：技能按**已载/启用/未启用**三组全列（已载显示正文大小、启用显示描述大小）；扩展与 MCP 仅在贡献工具时带工具数与声明大小 |
 | 阅读辅助 | 长回复生成结束后，视口自动回到这条回复的开头（不再停在末尾） |
-| 历史问答 | `alt+h` 或 `/history` 打开：只把「我的问题 + 回复正文」按轮排成一篇可滚动文章；每轮用整宽**粗线** `━`（胭脂红单色、上下各留一空行；水平居中，垂直在「终端顶部 ~ 输入框上边框」之间居中）分隔：左组 `第 3 轮 · 共 12 轮 · 今天 14:05`、右组 `12.3s · ↑1.2k ↓350 tok · 2 次工具调用`（压缩摘要用虚线）；问题照搬用户消息样式（`U+E370` 图标 + 黄色加粗）、回复带 `U+E22C` 主色图标并悬挂缩进；思考与工具调用折成一行痕迹（只报次数），工具输出/思考正文不进视图；压缩摘要单独成条；轮数超 60 时先只渲染最近 60 轮，`a` 在全部/最近 60 轮之间切换 |
+| 历史问答 | `alt+h` 或 `/history` 打开：只把「我的问题 + 回复正文」按轮排成一篇可滚动文章；每轮用整宽**粗线** `━`（胭脂红单色、上下各留一空行；水平居中，垂直在「终端顶部 ~ 输入框上边框」之间居中）分隔：左组 `第 3 轮 · 共 12 轮 · 今天 14:05`、右组 `12.3s · ↑1.2k ↓350 tok · 2 次工具调用`（压缩摘要用虚线）；问题照搬用户消息样式（`U+E370` 图标 + 黄色加粗）、回复带 `U+E22C` 主色图标并悬挂缩进；思考与工具调用折成一行痕迹（只报次数），工具输出/思考正文不进视图；压缩摘要单独成条并保持 5 行折叠正文；轮数超 60 时先只渲染最近 60 轮，`a` 在全部/最近 60 轮之间切换 |
 | `/` 命令菜单 | 内置命令的**描述文字**换中文（命令名、参数提示、执行后的界面仍是英文）；输入命令名时按映射表替换，参数补全透传 |
 | 兼容性自检 | `alt+c` 打开：逐条列出扩展依赖的 pi 内部零件（包导出 / `pi` 实例 API / `ctx.*` / 7 个原型补丁的 12 个槽位）还在不在，升级 pi 后一眼看出哪块补丁的前提没了 |
 
@@ -246,10 +246,10 @@ extensions/ui-style.modules/
   context-panel-view.ts 上下文面板纯逻辑（7 类归并 / 格子分配 / 明细）
   resources-panel.ts 技能/扩展/MCP 面板（`alt+r`）+ 注册
   resources-panel-view.ts 资源面板纯逻辑（三态分组 / 大小 / 换行）
-  panel-views.ts    工具面板的视图层（标题/组合视图/ls 圆角框/web 参数行与结果窗口）
+  panel-views.ts    工具面板的视图层（标题/组合视图/ls 圆角框/结果窗口）
   panel-kit.ts      面板工具集（计时、状态结算、标题/正文装配、结果区前置）
   panels.ts         本地工具面板（read/write/edit/grep/find/ls/bash/codemode/powershell）+ 注册
-  web-tool-panel.ts web_search / web_fetch 的面板（标题 + 参数行 + 统一 4 行窗口）
+  web-tool-panel.ts web_search / web_fetch 的面板（标题 + query/URL 与结果共用统一 4 行窗口）
   edit-preview.ts   edit 工具的执行中 diff 预览（与 pi edit 语义对齐）
   render-stats.ts   助手消息的渲染行数统计（reading.ts 跳回开头时读）
   thinking-preview.ts 思考块：计时 / 折叠预览 / 标题
@@ -288,7 +288,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         294 个用例（pure 149 + behavior 145）+ static-check.mjs + run.sh
+tests/                         296 个用例（pure 150 + behavior 146）+ static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载

@@ -212,7 +212,7 @@ interface SkillBannerViewOptions {
 }
 
 /**
- * 技能横幅视图：块标题（`图标 技能名 · 已载`，摘要色）+ 正文。
+ * 技能横幅视图：块标题（`图标 技能名 · N tok`，摘要色）+ 正文。
  *
  * 折叠正文 = 描述优先，统一窗口最多 3 个正文 visual rows；没有描述时 = 正文前 3 行；
  * 展开正文 = 技能全文（Markdown）。标题在两种状态下是同一个（走 `BlockHeaderView`）。
@@ -257,6 +257,7 @@ export class SkillBannerView extends BlockHeaderView {
 		const window = contentWindowRows(previewText, contentWidth, {
 			running: false,
 			maxRows: SKILL_PREVIEW_LINES + 1,
+			previewRows: SKILL_PREVIEW_LINES,
 			direction: "head",
 			hint: (hidden) => hiddenLinesHint(hidden),
 		});

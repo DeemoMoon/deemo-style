@@ -1,5 +1,5 @@
 /**
- * 工具面板的视图层：标题视图、组合视图、ls 圆角框、web 的参数行与结果窗口。
+ * 工具面板的视图层：标题视图、组合视图、ls 圆角框与统一结果窗口。
  *
  * 这里只放「怎么画」，不放「什么时候画」——计时/状态结算/正文取法在 `panels.ts`
  * 的工具集里，`CachedView` 与连接符格式化在 `tail.ts` / `text.ts`。
@@ -30,6 +30,7 @@ import type {
 import { CachedView, IndentedPreviewView } from "./tail.ts";
 import { BlockHeaderView } from "./block-header.ts";
 import { toolAccent } from "./tool-target.ts";
+import type { ToolTarget } from "./tool-target.ts";
 
 /** 工具框的内容高度（行）：运行中看过程、完成后看尾部，都不超过这个数。 */
 /** 统一块内容窗口：运行中 4 尾行，完成态提示 + 3 尾行。 */
@@ -250,7 +251,12 @@ export type ResultView = (
 	expanded: boolean,
 	isError: boolean,
 	theme: Theme,
-	extra: { emptyLabel?: string; colorize?: (line: string) => string; keyHint?: KeyHintFn },
+	extra: {
+		emptyLabel?: string;
+		colorize?: (line: string) => string;
+		keyHint?: KeyHintFn;
+		target?: ToolTarget;
+	},
 ) => Component;
 
 export const previewView: ResultView = (lines, expanded, isError, theme, extra) =>

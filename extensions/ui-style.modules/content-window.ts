@@ -23,6 +23,8 @@ export interface ContentWindowOptions {
 	expanded?: boolean;
 	/** 总窗口高度；统一块默认 4。 */
 	maxRows?: number;
+	/** 折叠态正文最多显示的 visual rows；有隐藏内容时另加一行提示。 */
+	previewRows?: number;
 	/** web 结果等语义块可以选择不让空行占窗口。 */
 	skipEmptyLines?: boolean;
 	/** 默认取尾部；技能回退预览可取正文前部。 */
@@ -34,7 +36,7 @@ export interface ContentWindowOptions {
 }
 
 export interface ContentWindowResult {
-	/** 正文可视行，不含提示。折叠隐藏时最多 maxRows - 1 行。 */
+	/** 正文可视行，不含提示；折叠隐藏时按 maxRows/previewRows 的正文预算。 */
 	rows: string[];
 	/** 完整文本折行后的可视行数。 */
 	totalRows: number;
@@ -78,11 +80,16 @@ export function contentWindowRows(
 			hiddenRows: 0,
 		};
 	}
-	if (all.length <= maxRows) {
+	const previewRows = options.previewRows === undefined
+		? undefined
+		: Math.max(0, options.previewRows);
+	const bodyRows = previewRows ?? Math.max(0, maxRows - 1);
+	if (all.length <= (previewRows === undefined ? maxRows : bodyRows)) {
 		return { rows: all, totalRows: all.length, hiddenRows: 0 };
 	}
 
-	const bodyRows = Math.max(0, maxRows - 1);
+	// 有隐藏内容时，提示行占总高度中的一行；previewRows 是显式的正文预算，
+	// 供技能等“无隐藏时也不能超过 N 行”的专用窗口使用。
 	const hiddenRows = Math.max(0, all.length - bodyRows);
 	const hintText = options.hint?.(hiddenRows) ?? `… 还有 ${hiddenRows} 行（展开）`;
 	const visible = options.direction === "head" ? all.slice(0, bodyRows) : all.slice(-bodyRows);

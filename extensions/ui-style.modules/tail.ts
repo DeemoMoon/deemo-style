@@ -248,7 +248,7 @@ export function visualRowCount(
 /**
  * 隐藏的可视行数 = max(0, 正文总可视行 - 窗口正文行数)。
  *
- * **唯一出处**：实时尾窗（`LiveTailView`）、思考块、web 头部窗口都调这里；
+ * **唯一出处**：实时尾窗（`LiveTailView`）、思考块、web 统一窗口都调这里；
  * `skipEmptyLines` 参数化「空行不占窗口」（web 结果把段落空行压掉，其余块不过滤）。
  */
 export function hiddenRowCount(
@@ -298,10 +298,8 @@ interface LiveTailOptions {
 	colorize?: (line: string, index: number, total: number) => string;
 	/** 使用统一块窗口：完成态总高 4（提示 + 3 尾行），运行态尾 4。 */
 	unifiedWindow?: boolean;
-	/** 工具目标固定在 `⎿` 内容首部；不计入结果尾窗，避免命令/路径被尾窗吃掉。 */
-	pinnedHead?: string;
-	/** 带语义的目标，路径可从左截断保住文件名。 */
-	pinnedTarget?: ToolTarget;
+	/** 带语义的目标，作为统一内容窗口的首部输入。 */
+	target?: ToolTarget;
 	/** 空行不占窗口（web 正文/结果清单）。 */
 	skipEmptyLines?: boolean;
 }
@@ -399,7 +397,11 @@ export class LiveTailView extends CachedView {
 	private renderUnifiedLines(width: number, text: string, finished: boolean, indent: string): string[] {
 		const reserveCursor = !finished && this.options.cursor !== false ? 1 : 0;
 		const contentWidth = contentWidthOf(width, { nest: indent, extra: reserveCursor });
-		const window = contentWindowRows(text, contentWidth, {
+		const target = this.options.target === undefined
+			? undefined
+			: targetText(this.options.target, contentWidth);
+		const content = target === undefined || text === "" ? (target ?? text) : `${target}\n${text}`;
+		const window = contentWindowRows(content, contentWidth, {
 			running: !finished,
 			maxRows: this.options.maxLines,
 			skipEmptyLines: this.options.skipEmptyLines,
@@ -415,14 +417,6 @@ export class LiveTailView extends CachedView {
 			out.push(UI_INDENT + indent + prefix + line);
 		};
 		if (window.hint !== undefined) emit(this.theme.fg("muted", window.hint), out.length === 0);
-		const pinned = this.options.pinnedTarget
-			? targetText(this.options.pinnedTarget, contentWidth)
-			: this.options.pinnedHead?.trim();
-		if (pinned) {
-			for (const headLine of wrapTextWithAnsi(pinned, contentWidth)) {
-				emit(this.theme.fg("text", headLine), out.length === 0);
-			}
-		}
 		window.rows.forEach((row, index) => {
 			const styled = this.options.colorize
 				? this.options.colorize(row, index, window.rows.length)
@@ -455,6 +449,7 @@ export class IndentedPreviewView extends CachedView {
 		emptyLabel?: string;
 		colorize?: (line: string) => string;
 		keyHint?: KeyHintFn;
+		target?: ToolTarget;
 	};
 
 	constructor(
@@ -477,8 +472,12 @@ export class IndentedPreviewView extends CachedView {
 	}
 
 	protected renderLines(width: number): string[] {
+		const target = this.options.target === undefined
+			? undefined
+			: targetText(this.options.target, contentWidthOf(width));
+		const sourceLines = target === undefined ? this.sourceLines : [target, ...this.sourceLines];
 		return formatIndentedPreview(
-			this.sourceLines,
+			sourceLines,
 			this.expanded,
 			this.isError,
 			this.theme,
