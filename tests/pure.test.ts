@@ -366,6 +366,8 @@ test("applyThemePalette：写入统一色板 token，restoreThemePalette 全部�
 	assert.equal(theme.fgAnsi.get("muted"), sgr(PALETTE_MUTED));
 	assert.equal(theme.fgAnsi.get("dim"), sgr(PALETTE_MUTED), "dim 与 muted 必须是同一个唯一灰");
 	assert.equal(theme.fgAnsi.get("borderMuted"), sgr(PALETTE_MUTED));
+	// 思考正文用唯一灰（标题才用思考色，见 thinking-preview.ts 的 PALETTE_THINK）。
+	assert.equal(theme.fgAnsi.get("thinkingText"), sgr(PALETTE_MUTED), "思考正文必须映射到唯一灰");
 	assert.equal(theme.fgAnsi.get("error"), sgr(PALETTE_BAD));
 	assert.equal(theme.fgAnsi.get("warning"), sgr(PALETTE_WARN));
 	assert.equal(theme.fgAnsi.get("userMessageText"), sgr(PALETTE_USER));
