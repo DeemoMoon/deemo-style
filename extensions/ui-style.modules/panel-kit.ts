@@ -167,16 +167,16 @@ export interface PanelHeaderOptions {
  */
 export function panelHeader(options: PanelHeaderOptions): PanelHeaderView {
 	const { spec, context, theme, getDuration, state } = options;
-	return new PanelHeaderView(
+	return new PanelHeaderView({
 		spec,
 		getDuration,
 		state,
 		// 执行期间显示“执行中…”，所有面板一致。
-		context.isPartial && context.executionStarted,
+		running: context.isPartial && context.executionStarted,
 		theme,
-		context.isError === true,
-		toolTarget(spec.toolName, context.args),
-	);
+		error: context.isError === true,
+		target: toolTarget(spec.toolName, context.args),
+	});
 }
 
 /**

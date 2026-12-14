@@ -1526,7 +1526,7 @@ test("输入框边框按思考档位上色（off 默认 / low 青 / high 黄 / m
 		const promptLine = bashLines.find((line) => line.includes("»")) ?? "";
 		assert.ok(promptLine.includes("38;2;186;207;101"), `» 应使用内置工具族色：${JSON.stringify(promptLine)}`);
 
-		// 输入符号：`❯` 用用户色（PALETTE_USER），`/`（⌘）用主色（PALETTE_ACCENT）
+		// 输入符号：`❯` 用用户色（深色外观 PALETTE_USER_DARK），`/`（⌘）用主色（PALETTE_ACCENT）
 		level = "off";
 		const normal = factory(tui, theme, { matches: () => false });
 		normal.setText?.("hello");
@@ -5390,15 +5390,18 @@ test("web 失败：标题仍是 Search / Fetch（末尾 ✗），正文红，不
 		`失败正文应用错误色：${body.map(strip).join("\n")}`,
 	);
 
-	// 空正文的失败态：仍是正文红（标题不变）
+	// 空正文的失败态：正文仍是错误色，但文案是中性的「(无结果)」，不写「搜索失败」
+	// （标题已经是 `Search ✗`，正文再报工具名就与「标题不换」冲突）。
 	tokens.length = 0;
 	const emptyBody = panel
 		.renderResult({ content: [{ type: "text", text: "  " }] }, { expanded: false, isPartial: false }, tokenTheme, ctx)
 		.render(80)
 		.map(strip)
 		.join("\n");
+	assert.match(emptyBody, /\(无结果\)/u, `空正文的失败占位应是中性空态：${emptyBody}`);
+	assert.ok(!emptyBody.includes("搜索失败"), `正文不再报工具名：${emptyBody}`);
 	assert.ok(
-		tokens.some(([token, text]) => token === "error" && text.includes("搜索失败")),
+		tokens.some(([token, text]) => token === "error" && text.includes("(无结果)")),
 		`空正文的失败占位也应是错误色：${emptyBody}`,
 	);
 });
@@ -5609,7 +5612,7 @@ test("主题调色板独立注入：session_start 写入新色板，session_shut
 	const { setupThemePalette, themePaletteFgTokens, themePaletteBgTokens } = await import(
 		"../extensions/ui-style.modules/theme-palette.ts"
 	);
-	const { sgr, PALETTE_ACCENT, PALETTE_MUTED, PALETTE_BAD, PALETTE_WARN, PALETTE_USER, FEATURES } = await import(
+	const { sgr, PALETTE_ACCENT, PALETTE_MUTED, PALETTE_BAD, PALETTE_WARN, PALETTE_USER_DARK, FEATURES } = await import(
 		"../extensions/ui-style.modules/theme.ts"
 	);
 	assert.equal(FEATURES.themePalette, true, "应有独立的 themePalette 开关");
@@ -5644,7 +5647,7 @@ test("主题调色板独立注入：session_start 写入新色板，session_shut
 	for (const ui of [{ theme: first }, { theme: second }, { theme: bare }]) {
 		startHandlers[0]({ type: "session_start" }, { mode: "tui", ui });
 	}
-	assert.equal(first.fgAnsi.get("userMessageText"), sgr(PALETTE_USER), "用户消息用用户金色");
+	assert.equal(first.fgAnsi.get("userMessageText"), sgr(PALETTE_USER_DARK), "用户消息用用户金色（深色外观）");
 	assert.equal(first.fgAnsi.get("accent"), sgr(PALETTE_ACCENT), "主色注入 accent");
 	assert.equal(first.fgAnsi.get("muted"), sgr(PALETTE_MUTED));
 	assert.equal(first.fgAnsi.get("dim"), sgr(PALETTE_MUTED), "dim 与 muted 同一唯一灰");
@@ -5678,7 +5681,7 @@ test("关闭用户消息样式不改变全站配色：还原用户消息补丁�
 	const { patchUserMessagePad, unpatchUserMessagePad } = await import(
 		"../extensions/ui-style.modules/user-message.ts"
 	);
-	const { sgr, PALETTE_ACCENT, PALETTE_USER } = await import("../extensions/ui-style.modules/theme.ts");
+	const { sgr, PALETTE_ACCENT, PALETTE_USER_DARK } = await import("../extensions/ui-style.modules/theme.ts");
 
 	const startHandlers = [];
 	setupThemePalette({
@@ -5694,12 +5697,12 @@ test("关闭用户消息样式不改变全站配色：还原用户消息补丁�
 		appearance: "dark",
 	};
 	for (const handler of startHandlers) handler({ type: "session_start" }, { mode: "tui", ui: { theme } });
-	assert.equal(theme.fgAnsi.get("userMessageText"), sgr(PALETTE_USER));
+	assert.equal(theme.fgAnsi.get("userMessageText"), sgr(PALETTE_USER_DARK));
 
 	try {
 		// 关闭「用户消息样式」= 还原用户消息原型补丁；不得连带还原全站配色。
 		unpatchUserMessagePad();
-		assert.equal(theme.fgAnsi.get("userMessageText"), sgr(PALETTE_USER), "关用户消息样式后用户金色仍保留");
+		assert.equal(theme.fgAnsi.get("userMessageText"), sgr(PALETTE_USER_DARK), "关用户消息样式后用户金色仍保留");
 		assert.equal(theme.fgAnsi.get("accent"), sgr(PALETTE_ACCENT), "关用户消息样式后主色仍保留");
 	} finally {
 		// 复原原型补丁与调色板，避免影响后续用例。

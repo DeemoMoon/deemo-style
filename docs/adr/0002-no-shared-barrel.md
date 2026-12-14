@@ -2,6 +2,8 @@
 
 删掉 `core.ts`（18 行、6 行 `export *`、148 个名字、0 行实现），所有模块改为直接从共享层 6 个平级文件 import：`theme.ts`（token 与 `FEATURES`）、`text.ts`（格式化 / 预览 / 节拍）、`content-version.ts`（缓存键）、`tail.ts`（按宽度缓存与尾窗）、`path-text.ts`（路径显示）、`prototype-patch.ts`（补丁槽位接缝）。
 
+删 barrel 后共享层继续按职能拆分（`block-clock.ts`、`block-header.ts`、`tool-target.ts`、`theme-palette.ts` 等）：**完整枚举与计数以 `extensions/ui-style.modules/README.md` 的「共享层」段为准，并由 `tests/static-check.mjs` 校验**；上面列的 6 个是当次删 barrel 的集合。原则不变：仍是没有 barrel 的平级模块，消费者直接 import。
+
 原因：barrel 把「我要哪一层」这件事从 import 语句里抹掉了——`import { ACCENT_GREEN, sgr, formatTokens } from "./core.ts"` 分不出哪个是配色、哪个是格式化；同时 27/148 个导出没有任何外部消费者（其中 2 个完全没人用），却和真正在用的名字共享一个裸命名空间；`export *` 一旦出现同名导出是**静默**丢弃，报错点会离改动点几十个文件远。
 
 ## Considered Options

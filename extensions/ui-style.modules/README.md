@@ -6,7 +6,8 @@
 
 ## 结构
 
-共享层是 15 个**平级模块**：`ansi.ts`（控制序列）、`motion.ts`（扫光 + 节拍）、`theme.ts`（视觉原料 + 开关）、
+共享层是 16 个**平级模块**：`ansi.ts`（控制序列）、`motion.ts`（扫光 + 节拍）、`theme.ts`（视觉原料 + 开关）、
+`theme-palette.ts`（统一色板注入）、
 `block-clock.ts`（块时钟）、`block-header.ts`（共享块标题视图）、`tool-target.ts`（标题目标取数）、
 `text-preview.ts`（预览与取尾）、`connector-text.ts`（连接符拼行）、
 `text.ts`（格式化 / 预览 / 文本归一）、`content-version.ts`（缓存键）、`tail.ts`（按宽度缓存与尾窗）、
@@ -18,7 +19,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 |---|---|
 | `ansi.ts` | **ANSI / 控制字符层**：`stripAnsi`（只剥 ESC 序列）/ `cleanText`（剥完再归一换行、展开制表符、删 C0 控制字符）/ `hasVisibleText`（剥后是否还有非空白）/ `stripBom`。拼这些正则的**源码片段**（`OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `CONTROL_CHARS`）是模块私有的，全仓只此一份；`LEADING_CONTROL` / `LEADING_SPACES` 仍导出，因为两个渲染模块要按同一个口径切「行首控制序列 + 缩进」。纯字符串、零依赖 |
 | `theme.ts` | `FEATURES` 开关、对齐系统、配色/图标常量、`⎿` 连接符、颜色基元（`sgr` / `fg24` / `mixRgb` / `perCharGradient`）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（`prototype-patch.ts`）与扫光/节拍（`motion.ts`）；把 pi `Theme` 拼成 Markdown 主题的渲染适配在 `markdown-theme.ts` |
-| `theme-palette.ts` | **统一色板注入**：`applyThemePalette(theme)` / `restoreThemePalette()` 把新色板写进/还原 pi `Theme` 的 `fgAnsi`/`bgAnsi` token（主色、唯一灰、状态三色、`md*`、`userMessageText/Bg`）；`setupThemePalette(pi)` 把它接到 `session_start` 注入 / `session_shutdown` 还原，由独立 `FEATURES.themePalette` 控制（与用户消息样式解耦）。复用 `patchMapSlots` 槽位记账、多个 Theme 实例逐个还原；token 清单由 `themePaletteFgTokens` / `themePaletteBgTokens` 的键派生，`refreshThemePalette` 只在实例变化时重写（同一实例不每帧刷） |
+| `theme-palette.ts` | **统一色板注入**：`applyThemePalette(theme)` / `restoreThemePalette()` 把新色板写进/还原 pi `Theme` 的 `fgAnsi`/`bgAnsi` token（主色、唯一灰、状态三色、`md*`、`userMessageText/Bg`）；`setupThemePalette(pi)` 把它接到 `session_start` 注入 / `session_shutdown` 还原，由独立 `FEATURES.themePalette` 控制（与用户消息样式解耦）。用户金是唯一深/浅双值色（`userColorFor(theme.appearance)`；其余 token 单值）；复用 `patchMapSlots` 槽位记账、多个 Theme 实例逐个还原；token 清单由 `themePaletteFgTokens` / `themePaletteBgTokens` 的键派生，`refreshThemePalette` 只在实例变化时重写（同一实例不每帧刷） |
 | `block-clock.ts` | **块时钟**：`BlockClock` / `TimerState` / `getTimerState`（只存时间戳，耗时渲染时现算）、`touchClock`（幂等打点）、`clockElapsedMs` / `clockText` / `execClockText` / `liveClockText`（首帧阈值 + 定格）、`liveTitle` / `blockTitle`（统一块标题） |
 | `block-header.ts` | **共享块标题视图**：`BlockHeaderView`（带缓存，每帧现取耗时/行数，running 时整行扫光）、`layoutBlockHeader`（按宽度降级：`N 行` → 耗时 → 截短目标 → 去目标，错误态的 ` ✗` 也计入预算，任何宽度都不超宽）、`blockHeaderLine`（拼行，错误只追加 ` ✗`、不改类别色）。工具 / 思考 / 技能横幅经它渲染；摘要 / 子代理标题直接走 `blockTitle()` 原语 |
 | `tool-target.ts` | **标题的「目标」取数（纯逻辑）**：`toolTarget`（按工具名 + args 取路径 / 命令首行 / pattern，未知工具回退首个非空字符串参数，web 显式不给目标）、`targetText`（路径 home 缩写 + 左省略保末尾、自由文本折叠空白 + 右截断）、`toolAccent` / `isCoreTool`（内置工具族 vs 注册工具族） |
@@ -26,7 +27,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `connector-text.ts` | **⎿ 连接符拼行**：`connectorLines`（按宽度换行/截断 + 缩进 + 连接符 + 可选 hang 前缀）、`runningLine`（执行中…）、`formatIndentedPreview`（整段折叠预览 + 统一提示，keyHint 跟用户键位） |
 | `text.ts` | 数字/时长格式化（`formatDuration` / `formatPanelDuration` / `formatTokens` / `trimZero`）、上下文占用缓存（`contextUsageCached`）、`promptTokens` / `cacheHitRateFromTotals`、工具输出取文本（`resultOutput` + 按对象缓存）、宽度与 LRU 工具（`fitToWidth` / `lruGet` / `lruSet` / `truncateBold`）、`setText`。**不含**预览/取尾、块时钟、连接符拼行（已拆） |
 | `content-version.ts` | 内容版本号（缓存键用）：`textVersion()` 用 (长度 + 64 位内容哈希) 做键的**有界 LRU**，任意位置等长改写都换号、不依赖字符串对象身份、不存全文；`newContentVersion()` 与子代理 activity 版本共用自增源 |
-| `tail.ts` | `CachedView`（按宽度缓存 + 统一截宽，**一帧只取一次钟**：`renderNow` 交给 `cacheKey(now)`，按节拍变号用 `tick(now, tickMs)`）、`WidthKeyCache`（宽度+签名→行 的通用缓存）、`LiveTailView`（运行中的 tail -f 窗口；完成后有隐藏内容时另加 1 行统一提示，不占正文额度）、`IndentedPreviewView`、`visualRowCount`（按宽度折行后的可视行数，尾窗提示的「还有 N 行」口径） |
+| `tail.ts` | `CachedView`（按宽度缓存 + 统一截宽，**一帧只取一次钟**：`renderNow` 交给 `cacheKey(now)`，按节拍变号用 `tick(now, tickMs)`）、`WidthKeyCache`（宽度+签名→行 的通用缓存）、`LiveTailView`（运行中的 tail -f 窗口；完成后有隐藏内容时另加 1 行统一提示，不占正文额度）、`IndentedPreviewView`、`visualRowCount` / `hiddenRowCount`（按宽度折行后的可视行数与隐藏行数，尾窗提示的「还有 N 行」唯一出处；`skipEmptyLines` 参数化 web 结果跳过空行） |
 | `path-text.ts` | 路径显示（`shortenPathLine` 等）：目录太长时从左侧砍、保住末尾项目名；原本就单独成模块 |
 | `prototype-patch.ts` | **补丁槽位接缝**：`patchPrototypeSlots`/`unpatchPrototypeSlots`/`prototypeOriginal`（原型方法或共享对象上的字段，如 `theme.selectList.selectedText`）与 `patchMapSlots`/`unpatchMapSlots`（Map 条目，如主题 `fgAnsi`/`bgAnsi` 的 token）。幂等、只恢复仍归我们所有的、任何路径都清账；原值对 Map 记在模块级 WeakMap（不污染 token 表）。时序仍由 `lifecycle.ts` 管 |
 | `compaction-state.ts` | **压缩原因**（`manual` / `threshold` / `overflow`）这个会话级可变状态 + 按原因区分的文案：压缩摘要块在事件里写、输入框 Loader 指示器补丁读（Loader 拿不到结构化 reason）。以前住在 `text.ts` 的「统一动画节拍」一节下面，与节拍无关 |
@@ -35,7 +36,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `panels.ts` | **工具配置与注册**：标题规格表（bash / codemode / read / write / edit / grep / find / ls / powershell / web_search / web_fetch）、各工具的面板工厂、工具名 → 工厂的查表。收起态统一 3 行尾窗，展开态 ls 用圆角框 |
 | `panel-views.ts` | 工具面板的**视图层**（只回答「怎么画」）：`PanelHeaderView`（继承共享块标题视图：图标 + 着色工具名 + 目标 + 时钟 + 耗时 + 行数，外加“执行中”行）、`HeaderBodyView`（标题 + 可选取参数行）、`LsBoxView`（圆角虚线框，500/800 行封顶）、`previewView` / `lsView`，以及共用契约 `PanelHeaderSpec` / `PanelState` / `ResultView` |
 | `panel-kit.ts` | 工具面板的**工具集**（回答「什么时候画什么」）：`usePanelClock`（从块出现计到结果返回）、`settlePanelState`（收尾定格）、`panelHeader` / `panelResultBody` / `panelRenderCall`（通用装配；`panelHeader` 的具名 options，按 `context.args` 现算标题目标）、`emptyResult`、`liveOutputText` / `cleanedTailText`（partial 只取尾部 8KB 再清洗）；完成后折叠尾窗补 1 行统一提示 |
-| `web-tool-panel.ts` | `web_search` / `web_fetch` 的面板：标题 + 参数行（`query` / URL）+ **3 行头部窗口**（搜索结果是清单、网页正文从头读，与其它工具的尾窗相反）+ 完成后可选 1 行统一提示；失败时标题仍是 `Search` / `Fetch`（末尾 ✗）、正文红 |
+| `web-tool-panel.ts` | `web_search` / `web_fetch` 的面板：标题 + 参数行（`query` / URL）+ **3 行头部窗口**（搜索结果是清单、网页正文从头读，与其它工具的尾窗相反）+ 完成后可选 1 行统一提示；失败时标题仍是 `Search` / `Fetch`（末尾 ✗）、正文红，空输出只写中性空态 `(无结果)` / `(无内容)` |
 | `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 过程摘要），可单测；块缓存签名收 `now`（不读墙钟）（结论取头 `conclusionHead` 已移回 `text.ts`） |
 | `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 摘要色标题 + `⎿` 固定 5 行窗口 + 可选 1 行统一提示（折叠）/ 全文（展开）；另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」，提示用警告色） |
 | `subagent-block.ts` | **子代理块渲染**：`AgentBlockView`（块标题（注册工具色）→ 警告色「任务」→ 滚动输出 / 结论头 4 行 + 可选 1 行统一提示 → 过程摘要 → 底行）与行拼装助手；单个/并行/链式共用 |

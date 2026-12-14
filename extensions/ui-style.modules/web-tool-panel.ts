@@ -25,7 +25,7 @@ import type {
 	ToolResultLike,
 } from "./pi-shapes.ts";
 import { hiddenLinesHint } from "./pi-shapes.ts";
-import { CachedView, IndentedPreviewView, visualRowCount } from "./tail.ts";
+import { CachedView, IndentedPreviewView, hiddenRowCount } from "./tail.ts";
 import { HeaderBodyView } from "./panel-views.ts";
 import {
 	emptyResult,
@@ -93,8 +93,6 @@ export class SearchWindowView extends CachedView {
 	private readonly theme: ThemeLike;
 	/** 折叠提示的键位跟随用户的 keybindings.json。 */
 	private readonly keyHint?: KeyHintFn;
-	/** 全文可视行数（仅完成态用）：按 contentWidth 缓存，宽度不变就不重扫全文。 */
-	private totalRowsCache: { contentWidth: number; rows: number } | undefined;
 
 	constructor(
 		sourceLines: readonly string[],
@@ -145,7 +143,9 @@ export class SearchWindowView extends CachedView {
 		// 运行中不打：内容还在增长，一个跳动的数字每帧都会闪。
 		if (!this.tail) {
 			const visibleRows = window.length;
-			const hidden = this.totalRows(contentWidth) - visibleRows;
+			const hidden = hiddenRowCount(this.sourceLines.join("\n"), visibleRows, contentWidth, {
+				skipEmptyLines: true,
+			});
 			if (hidden > 0) {
 				lines.push(
 					...connectorLines(hiddenLinesHint(hidden, this.keyHint), {
@@ -160,17 +160,6 @@ export class SearchWindowView extends CachedView {
 		}
 		return lines;
 	}
-
-	/** 全文按当前宽度折行后的可视行数（源行固定，同一宽度只算一次）。 */
-	private totalRows(contentWidth: number): number {
-		if (this.totalRowsCache?.contentWidth === contentWidth) return this.totalRowsCache.rows;
-		const rows = visualRowCount(
-			this.sourceLines.filter((line) => line.trim() !== "").join("\n"),
-			contentWidth,
-		);
-		this.totalRowsCache = { contentWidth, rows };
-		return rows;
-	}
 }
 
 /**
@@ -183,10 +172,8 @@ export function webToolPanel(
 	config: {
 		/** 从工具参数里取哪一项显示在第二行（web_search → query，web_fetch → url）。 */
 		argField: "query" | "url";
-		/** 没内容时的占位文案（搜索是"无结果"，抓取是"无内容"）。 */
+		/** 没内容时的占位文案（搜索是"无结果"，抓取是"无内容"；失败也用它，不换标题文案）。 */
 		emptyLabel: string;
-		/** 失败时的标题文案（搜索失败 / 抓取失败）。 */
-		failureLabel: string;
 	},
 ): ToolPanelRenderer {
 	return {
@@ -220,8 +207,9 @@ export function webToolPanel(
 			if (text.trim() === "") {
 				state.liveOutput = false;
 				if (options.isPartial) return setText(context, "");
-				const label = context.isError ? config.failureLabel : config.emptyLabel;
-				return emptyResult(context, theme, label);
+				// 失败且空输出：正文用中性空态文案（错误色由 `emptyResult` 按 isError 取）——
+				// 不换写「搜索失败 / 抓取失败」：标题仍是 `Search` / `Fetch` + `✗`，正文只报空。
+				return emptyResult(context, theme, config.emptyLabel);
 			}
 
 			state.liveOutput = true;

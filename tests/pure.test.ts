@@ -23,7 +23,9 @@ import {
 	PALETTE_MUTED,
 	UI_INDENT,
 	PALETTE_ACCENT,
-	PALETTE_USER,
+	PALETTE_USER_DARK,
+	PALETTE_USER_LIGHT,
+	userColorFor,
 	PALETTE_OK,
 	PALETTE_WARN,
 	PALETTE_BAD,
@@ -83,7 +85,7 @@ import {
 	LEADING_SPACES,
 } from "../extensions/ui-style.modules/ansi.ts";
 import { textVersion } from "../extensions/ui-style.modules/content-version.ts";
-import { tailVisualRows, tailWindow, visualRowCount } from "../extensions/ui-style.modules/tail.ts";
+import { hiddenRowCount, tailVisualRows, tailWindow, visualRowCount } from "../extensions/ui-style.modules/tail.ts";
 import { hiddenLinesHint } from "../extensions/ui-style.modules/pi-shapes.ts";
 import {
 	shortenHome,
@@ -337,7 +339,11 @@ test("主题统一色板：角色 → 唯一 RGB 值", () => {
 	// 期望值来自 spec.md 的十六进制（独立真源），不是从常量反算。
 	assert.deepEqual(PALETTE_MUTED, [178, 187, 206]); // #B2BBCE 唯一灰
 	assert.deepEqual(PALETTE_ACCENT, [47, 144, 185]); // #2F90B9 主色
-	assert.deepEqual(PALETTE_USER, [235, 177, 13]); // #EBB10D 用户
+	assert.deepEqual(PALETTE_USER_DARK, [235, 177, 13]); // #EBB10D 用户（深色）
+	assert.deepEqual(PALETTE_USER_LIGHT, [154, 107, 0]); // #9A6B00 用户（浅色）
+	assert.deepEqual(userColorFor("dark"), PALETTE_USER_DARK);
+	assert.deepEqual(userColorFor(undefined), PALETTE_USER_DARK, "无外观信息按深色");
+	assert.deepEqual(userColorFor("light"), PALETTE_USER_LIGHT);
 	assert.deepEqual(PALETTE_OK, [150, 194, 78]); // #96C24E
 	assert.deepEqual(PALETTE_WARN, [240, 148, 93]); // #F0945D
 	assert.deepEqual(PALETTE_BAD, [240, 90, 70]); // #F05A46
@@ -380,7 +386,7 @@ test("applyThemePalette：写入统一色板 token，restoreThemePalette 全部�
 	assert.equal(theme.fgAnsi.get("thinkingText"), sgr(PALETTE_MUTED), "思考正文必须映射到唯一灰");
 	assert.equal(theme.fgAnsi.get("error"), sgr(PALETTE_BAD));
 	assert.equal(theme.fgAnsi.get("warning"), sgr(PALETTE_WARN));
-	assert.equal(theme.fgAnsi.get("userMessageText"), sgr(PALETTE_USER));
+	assert.equal(theme.fgAnsi.get("userMessageText"), sgr(PALETTE_USER_DARK));
 	// Markdown：链接 / 行内代码主色；列表/引用/分隔/代码块边框唯一灰。
 	assert.equal(theme.fgAnsi.get("mdLink"), sgr(PALETTE_ACCENT));
 	assert.equal(theme.fgAnsi.get("mdCode"), sgr(PALETTE_ACCENT));
@@ -391,6 +397,29 @@ test("applyThemePalette：写入统一色板 token，restoreThemePalette 全部�
 	restoreThemePalette();
 	assert.equal(theme.fgAnsi.size, 0, "restore 后 fg token 必须全部还原");
 	assert.equal(theme.bgAnsi.size, 0, "restore 后 bg token 必须全部还原");
+});
+
+test("主题调色板：用户金按 Theme.appearance 选深/浅两版（其余单值）", () => {
+	const light = {
+		fgAnsi: new Map<string, string>(),
+		bgAnsi: new Map<string, string>(),
+		getColorMode: () => "truecolor" as const,
+		appearance: "light" as const,
+	};
+	applyThemePalette(light);
+	assert.equal(light.fgAnsi.get("userMessageText"), sgr(PALETTE_USER_LIGHT), "浅色外观用深金 #9A6B00");
+	assert.equal(light.fgAnsi.get("accent"), sgr(PALETTE_ACCENT), "其余颜色仍单值");
+	restoreThemePalette();
+
+	const dark = {
+		fgAnsi: new Map<string, string>(),
+		bgAnsi: new Map<string, string>(),
+		getColorMode: () => "truecolor" as const,
+		appearance: "dark" as const,
+	};
+	applyThemePalette(dark);
+	assert.equal(dark.fgAnsi.get("userMessageText"), sgr(PALETTE_USER_DARK), "深色外观用亮金 #EBB10D");
+	restoreThemePalette();
 });
 
 test("shimmerPosition：三角波左右往返（0 → 1 → 0）", () => {
@@ -493,6 +522,15 @@ test("visualRowCount / tailWindow：尾窗的「还有 N 行」按可视行计�
 	const fits = tailWindow("a\nb", 5, 40);
 	assert.equal(fits.more, false);
 	assert.deepEqual(fits.rows, ["a", "b"]);
+});
+
+test("hiddenRowCount：隐藏行数的唯一口径（web 结果跳过段落空行）", () => {
+	const text = "a\n\nb\n\nc";
+	assert.equal(visualRowCount(text, 40), 5, "空行各算 1 个可视行");
+	assert.equal(visualRowCount(text, 40, { skipEmptyLines: true }), 3, "跳空行后只剩 3 行");
+	assert.equal(hiddenRowCount(text, 3, 40), 2);
+	assert.equal(hiddenRowCount(text, 3, 40, { skipEmptyLines: true }), 0);
+	assert.equal(hiddenRowCount("a", 5, 40), 0, "内容不足窗口时不出负数");
 });
 
 test("hiddenLinesHint：唯一的折叠提示句式「… 还有 N 行（键位 展开）」", () => {
@@ -3326,7 +3364,7 @@ test("历史问答视图：助手图标用主色，用户消息仍为用户色�
 	const themed = {
 		appearance: "dark",
 		fg: (token: string, text: string): string =>
-			token === "userMessageText" ? `${sgr(PALETTE_USER)}${text}\x1b[39m` : text,
+			token === "userMessageText" ? `${sgr(PALETTE_USER_DARK)}${text}\x1b[39m` : text,
 	};
 	const history = buildHistoryItems(historyBranch());
 	const view = renderHistoryItems(history.items, {
@@ -3342,8 +3380,8 @@ test("历史问答视图：助手图标用主色，用户消息仍为用户色�
 		"助手图标应用主色 PALETTE_ACCENT",
 	);
 	assert.ok(
-		text.includes(`${sgr(PALETTE_USER)}${ICON_USER_MESSAGE}`),
-		"用户图标仍为用户色 PALETTE_USER",
+		text.includes(`${sgr(PALETTE_USER_DARK)}${ICON_USER_MESSAGE}`),
+		"用户图标仍为用户色 PALETTE_USER_DARK（深色外观）",
 	);
 	assert.ok(!text.includes("\x1b[38;2;125;211;252m"), "不再用旧天蓝 SKY_BLUE");
 });
