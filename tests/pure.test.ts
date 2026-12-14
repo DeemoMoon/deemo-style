@@ -19,7 +19,28 @@ import {
 	BOLD_OFF,
 	BOLD_ON,
 	CHROME_PAD,
+	sgr,
+	PALETTE_MUTED,
+	PALETTE_ACCENT,
+	PALETTE_USER,
+	PALETTE_OK,
+	PALETTE_WARN,
+	PALETTE_BAD,
+	PALETTE_THINK,
+	PALETTE_TOOL_CORE,
+	PALETTE_TOOL_REGISTERED,
+	PALETTE_SUMMARY,
+	STARTUP_GOLD_RGB,
+	STARTUP_LOGO_BLUE_RGB,
+	SHIMMER_HIGHLIGHT_RGB,
+	BREATH_YELLOW_RGB,
+	BREATH_PURPLE_RGB,
+	CONTEXT_CHART_COLORS,
 } from "../extensions/ui-style.modules/theme.ts";
+import {
+	applyThemePalette,
+	restoreThemePalette,
+} from "../extensions/ui-style.modules/theme-palette.ts";
 import {
 	shimmerFrame,
 	shimmerPosition,
@@ -289,6 +310,57 @@ test("mixRgb：按比例混合并钳制越界值", () => {
 	assert.deepEqual(mixRgb([0, 0, 0], [100, 100, 100], 0.5), [50, 50, 50]);
 	assert.deepEqual(mixRgb([10, 10, 10], [20, 20, 20], 5), [20, 20, 20]);
 	assert.deepEqual(mixRgb([10, 10, 10], [20, 20, 20], -5), [10, 10, 10]);
+});
+
+test("主题统一色板：角色 → 唯一 RGB 值", () => {
+	// 期望值来自 spec.md 的十六进制（独立真源），不是从常量反算。
+	assert.deepEqual(PALETTE_MUTED, [178, 187, 206]); // #B2BBCE 唯一灰
+	assert.deepEqual(PALETTE_ACCENT, [47, 144, 185]); // #2F90B9 主色
+	assert.deepEqual(PALETTE_USER, [235, 177, 13]); // #EBB10D 用户
+	assert.deepEqual(PALETTE_OK, [150, 194, 78]); // #96C24E
+	assert.deepEqual(PALETTE_WARN, [240, 148, 93]); // #F0945D
+	assert.deepEqual(PALETTE_BAD, [240, 90, 70]); // #F05A46
+	assert.deepEqual(PALETTE_THINK, [244, 206, 105]); // #F4CE69 思考
+	assert.deepEqual(PALETTE_TOOL_CORE, [186, 207, 101]); // #BACF65 内置工具
+	assert.deepEqual(PALETTE_TOOL_REGISTERED, [34, 162, 195]); // #22A2C3 注册工具
+	assert.deepEqual(PALETTE_SUMMARY, [173, 101, 152]); // #AD6598 摘要
+});
+
+test("装饰/图表色已上收到主题层，值保持原样", () => {
+	// 启动页 logo（原来散在 startup-view.ts 的预烘焙字符串，改为 Rgb）
+	assert.deepEqual(STARTUP_GOLD_RGB, [234, 182, 93]);
+	assert.deepEqual(STARTUP_LOGO_BLUE_RGB, [79, 142, 179]);
+	// 扫光白（原 motion.ts）
+	assert.deepEqual(SHIMMER_HIGHLIGHT_RGB, [255, 255, 255]);
+	// 呼吸两极（原 editor.ts）
+	assert.deepEqual(BREATH_YELLOW_RGB, [255, 214, 64]);
+	assert.deepEqual(BREATH_PURPLE_RGB, [96, 62, 156]);
+	// /context 十二色（原 context-breakdown.ts），键与值都不变
+	assert.equal(Object.keys(CONTEXT_CHART_COLORS).length, 12);
+	assert.deepEqual(CONTEXT_CHART_COLORS.system, [129, 129, 207]);
+	assert.deepEqual(CONTEXT_CHART_COLORS.toolResult, [129, 207, 129]);
+	assert.deepEqual(CONTEXT_CHART_COLORS.other, [138, 138, 138]);
+});
+
+test("applyThemePalette：写入统一色板 token，restoreThemePalette 全部还原", () => {
+	const theme = {
+		fgAnsi: new Map<string, string>(),
+		bgAnsi: new Map<string, string>(),
+		getColorMode: () => "truecolor" as const,
+		appearance: "dark" as const,
+	};
+	applyThemePalette(theme);
+	// 主色 / 唯一灰 / 状态三色都从新色板来；ANSI 由 theme.sgr 生成（同一出口）。
+	assert.equal(theme.fgAnsi.get("accent"), sgr(PALETTE_ACCENT));
+	assert.equal(theme.fgAnsi.get("muted"), sgr(PALETTE_MUTED));
+	assert.equal(theme.fgAnsi.get("borderMuted"), sgr(PALETTE_MUTED));
+	assert.equal(theme.fgAnsi.get("error"), sgr(PALETTE_BAD));
+	assert.equal(theme.fgAnsi.get("warning"), sgr(PALETTE_WARN));
+	assert.equal(theme.fgAnsi.get("userMessageText"), sgr(PALETTE_USER));
+	assert.equal(theme.bgAnsi.get("userMessageBg"), "\x1b[49m");
+	restoreThemePalette();
+	assert.equal(theme.fgAnsi.size, 0, "restore 后 fg token 必须全部还原");
+	assert.equal(theme.bgAnsi.size, 0, "restore 后 bg token 必须全部还原");
 });
 
 test("shimmerPosition：三角波左右往返（0 → 1 → 0）", () => {

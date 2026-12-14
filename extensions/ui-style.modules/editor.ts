@@ -22,6 +22,8 @@ import {
 	BOLD_OFF,
 	BOLD_ON,
 	ACCENT_VIOLET,
+	BREATH_PURPLE_RGB,
+	BREATH_YELLOW_RGB,
 	CORAL,
 	mixRgb,
 	MUTED,
@@ -76,10 +78,7 @@ const WORKING_TEXT = "工作中";
  *
  * 采样节拍与周期都在 `motion.ts`：节拍 `ANIMATION_TICK_MS`、周期 `BREATH_PERIOD_MS`。
  */
-/** 亮黄（呼吸的一极）。 */
-const BREATH_YELLOW: Rgb = [255, 214, 64];
-/** 暗紫（另一极；不要太亮，否则与亮黄的对比不够活泼）。 */
-const BREATH_PURPLE: Rgb = [96, 62, 156];
+
 /** 整行跨度上的色带数：0.5 = 行首与行尾恰好是两极，看着最像“滚”。 */
 const BREATH_TURNS = 0.5;
 
@@ -96,7 +95,7 @@ export function workingMessage(elapsedMs: number, text = WORKING_TEXT): string {
 	const span = Math.max(1, chars.length - 1);
 	const body = perCharGradient(chars, (index) => {
 		const phase = roll + (index / span) * BREATH_TURNS;
-		return sgr(mixRgb(BREATH_YELLOW, BREATH_PURPLE, cosWave(phase)));
+		return sgr(mixRgb(BREATH_YELLOW_RGB, BREATH_PURPLE_RGB, cosWave(phase)));
 	});
 	return `${BOLD_ON}${body}${BOLD_OFF}${RESET_FG}`;
 }

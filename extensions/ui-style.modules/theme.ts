@@ -184,6 +184,63 @@ const CARMINE_ON_LIGHT_RGB: Rgb = [166, 38, 57];
 export const CARMINE_DARK = sgr(CARMINE_ON_DARK_RGB);
 export const CARMINE_LIGHT = sgr(CARMINE_ON_LIGHT_RGB);
 
+// ---- 统一色板（新语义；全部 Rgb 元组，供后续票接线） ---------------------
+//
+// 与上面的「旧工具色 / 旧状态色 / 旧灰阶」并存：旧常量一律保留、调用点不改，
+// 新色板是后续把颜色收敛成「唯一灰 + 身份色 + 状态三色 + 类别色」的唯一来源。
+// 值见 `.scratch/ui-consistency/spec.md`（文档写十六进制，代码写 Rgb）。
+//
+// ⚠ 本票只是 prefactor：这里只声明常量，不接任何消费者；注入逻辑见 `theme-palette.ts`。
+
+/** 唯一灰：次要文字 / 提示 / 边框 / 只读工具 / 禁用项；`muted` 与 `dim` token 都映射到它。 */
+export const PALETTE_MUTED: Rgb = [178, 187, 206];
+/** 主色：助手图标 / 面板焦点·标题 / Markdown 链接与行内代码 / `/` 输入符号。 */
+export const PALETTE_ACCENT: Rgb = [47, 144, 185];
+/** 用户身份色：用户消息 / `❯` 输入符号。 */
+export const PALETTE_USER: Rgb = [235, 177, 13];
+/** 状态三色：成功 / 警告 / 错误（diff、错误、阈值、速度、缓存、技能已载…）。 */
+export const PALETTE_OK: Rgb = [150, 194, 78];
+export const PALETTE_WARN: Rgb = [240, 148, 93];
+export const PALETTE_BAD: Rgb = [240, 90, 70];
+/** 思考块标题色（正文用唯一灰斜体）。 */
+export const PALETTE_THINK: Rgb = [244, 206, 105];
+/** 内置工具族（read/write/edit/grep/find/ls/bash/powershell、`!`）。 */
+export const PALETTE_TOOL_CORE: Rgb = [186, 207, 101];
+/** 注册工具族（web / codemode / MCP / 未知工具 / 子代理）。 */
+export const PALETTE_TOOL_REGISTERED: Rgb = [34, 162, 195];
+/** 摘要族（压缩摘要 / 分支摘要 / 技能横幅）。 */
+export const PALETTE_SUMMARY: Rgb = [173, 101, 152];
+
+// ---- 装饰 / 图表色（上收到主题层；值保持原样，不算语义色） -------------------
+//
+// 这些颜色只服务品牌 / 辨识，不承载「颜色 = 含义」。原先散落在 startup-view、
+// motion、editor、context-breakdown 各写一份私有常量，这里统一收口、值分毫不动。
+
+/** 启动页暖金色（logo 边框 / 标题 / 版本号；原 startup-view.ts 的 GOLD）。 */
+export const STARTUP_GOLD_RGB: Rgb = [234, 182, 93];
+/** 启动页 logo 的蓝色（前景与背景同色；原 startup-view.ts 的 LOGO_BLUE/BG）。 */
+export const STARTUP_LOGO_BLUE_RGB: Rgb = [79, 142, 179];
+/** 标题扫光的最高光色（原 motion.ts 的 SHIMMER_HIGHLIGHT）。 */
+export const SHIMMER_HIGHLIGHT_RGB: Rgb = [255, 255, 255];
+/** 输入框呼吸的两极：亮黄 ↔ 暗紫（原 editor.ts 的 BREATH_YELLOW/PURPLE）。 */
+export const BREATH_YELLOW_RGB: Rgb = [255, 214, 64];
+export const BREATH_PURPLE_RGB: Rgb = [96, 62, 156];
+/** `/context` 占用网格 12 个分项的分类色（原 context-breakdown.ts，键与值都不变）。 */
+export const CONTEXT_CHART_COLORS = {
+	system: [129, 129, 207],
+	tools: [129, 207, 207],
+	project: [168, 207, 129],
+	skills: [168, 129, 207],
+	extensions: [207, 129, 207],
+	images: [207, 129, 168],
+	user: [207, 168, 129],
+	assistant: [129, 168, 207],
+	thinking: [207, 207, 129],
+	toolCall: [129, 207, 168],
+	toolResult: [129, 207, 129],
+	other: [138, 138, 138],
+} as const;
+
 /** 组装「信息条 / 状态栏」那种整行：统一缩进 + 整行加粗（两处共用）。 */
 export function chromeLine(content: string): string {
 	return `${CHROME_PAD}${BOLD_ON}${content}${BOLD_OFF}`;

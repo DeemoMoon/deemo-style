@@ -17,6 +17,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 |---|---|
 | `ansi.ts` | **ANSI / 控制字符层**：`stripAnsi`（只剥 ESC 序列）/ `cleanText`（剥完再归一换行、展开制表符、删 C0 控制字符）/ `hasVisibleText`（剥后是否还有非空白）/ `stripBom`。拼这些正则的**源码片段**（`OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `CONTROL_CHARS`）是模块私有的，全仓只此一份；`LEADING_CONTROL` / `LEADING_SPACES` 仍导出，因为两个渲染模块要按同一个口径切「行首控制序列 + 缩进」。纯字符串、零依赖 |
 | `theme.ts` | `FEATURES` 开关、对齐系统、配色/图标常量、`⎿` 连接符、颜色基元（`sgr` / `fg24` / `mixRgb` / `perCharGradient`）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（`prototype-patch.ts`）与扫光/节拍（`motion.ts`）；把 pi `Theme` 拼成 Markdown 主题的渲染适配在 `markdown-theme.ts` |
+| `theme-palette.ts` | **统一色板注入（prefactor）**：`applyThemePalette(theme)` / `restoreThemePalette()` 把新色板写进/还原 pi `Theme` 的 `fgAnsi`/`bgAnsi` token（主色、唯一灰、状态三色、`md*`、`userMessageText/Bg`）。复用 `patchMapSlots` 槽位记账、多个 Theme 实例逐个还原；**本票不注册到扩展生命周期**（外观与旧用例不变） |
 | `block-clock.ts` | **块时钟**：`BlockClock` / `TimerState` / `getTimerState`（只存时间戳，耗时渲染时现算）、`touchClock`（幂等打点）、`clockElapsedMs` / `clockText` / `execClockText` / `liveClockText`（首帧阈值 + 定格）、`liveTitle` / `blockTitle`（统一块标题） |
 | `text-preview.ts` | **预览与取尾**（纯字符串）：`collapsePreviewLines`（折叠预览：取头 N 行 + 还有 N 行）、`headLinesOfTexts` / `conclusionHead`、`takeTail`（字符/字节、按行/按 SGR/代理对对齐）、`normalizeNewlines` / `shortenTail` / `countTextLines` |
 | `connector-text.ts` | **⎿ 连接符拼行**：`connectorLines`（按宽度换行/截断 + 缩进 + 连接符 + 可选 hang 前缀）、`runningLine`（执行中）、`formatIndentedPreview`（整段折叠预览，keyHint 跟用户键位） |

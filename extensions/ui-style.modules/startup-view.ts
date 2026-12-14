@@ -6,7 +6,7 @@
 
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { BOLD_OFF, BOLD_ON, CORAL, RESET_FG } from "./theme.ts";
+import { BOLD_OFF, BOLD_ON, CORAL, RESET_FG, sgr, STARTUP_GOLD_RGB, STARTUP_LOGO_BLUE_RGB } from "./theme.ts";
 import type { ThemeLike } from "./theme.ts";
 import { shortenHome } from "./path-text.ts";
 import {
@@ -17,12 +17,12 @@ import type { StartupData } from "./resource-scan.ts";
 
 // ---- 常量与数据结构 --------------------------------------------------------
 
-/** 与图片一致的暖金色（pi 主题里的 YELLOW2），用于边框、标题与版本号。 */
-const GOLD = "\x1b[38;2;234;182;93m";
+/** 启动页暖金色（值上收到 theme.ts 的装饰色区，这里只负责转成 SGR）。 */
+const GOLD = sgr(STARTUP_GOLD_RGB);
 /** pi 默认 logo 的珊瑚色：与主题里的 `CORAL` 是同一个颜色，复用同一份常量。 */
 const LOGO_CORAL = CORAL;
-const LOGO_BLUE = "\x1b[38;2;79;142;179m";
-const LOGO_BLUE_BG = "\x1b[48;2;79;142;179m";
+const LOGO_BLUE = sgr(STARTUP_LOGO_BLUE_RGB);
+const LOGO_BLUE_BG = `\x1b[48;2;${STARTUP_LOGO_BLUE_RGB[0]};${STARTUP_LOGO_BLUE_RGB[1]};${STARTUP_LOGO_BLUE_RGB[2]}m`;
 /** logo 的黄色就是 GOLD，不再写第二份同值常量。 */
 const LOGO_YELLOW = GOLD;
 const RESET = "\x1b[0m";

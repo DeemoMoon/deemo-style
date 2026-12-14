@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 241 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 244 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -216,6 +216,7 @@ extensions/ui-style.ts                入口（22 行）
 extensions/ui-style.modules/
   ansi.ts           ANSI / 控制字符清洗（stripAnsi / cleanText / hasVisibleText / stripBom）
   theme.ts          FEATURES 开关 / 对齐 / 配色 / 图标 / 连接符 / 颜色基元
+  theme-palette.ts  统一色板注入（apply/restore，prefactor：未接线）
   motion.ts         动画层：节拍 / 缓存粒度 / 观感参数 + 标题扫光
   block-clock.ts    块时钟（计时状态 + 耗时/标题展示口径）
   text.ts           数字/时长格式化、上下文缓存、工具输出、宽度与 LRU 工具
@@ -279,7 +280,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         241 个用例（pure 122 + behavior 119）+ static-check.mjs + run.sh
+tests/                         244 个用例（pure 125 + behavior 119）+ static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载
