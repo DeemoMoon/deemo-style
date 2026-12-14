@@ -4766,7 +4766,7 @@ test("输入框指示：工作中、摘要与所有压缩文案共用亮黄↔�
 	// 普通生成与两种元事件都只经同一个两参数 workingMessage 生成呼吸文案。
 	assertStandardBreath(workingMessage(0), "工作中");
 	assertStandardBreath(workingMessage(0, "摘要生成中"), "摘要生成中");
-	for (const text of ["手动压缩中", "自动压缩中", "溢出恢复中"]) {
+	for (const text of ["手动压缩中", "自动压缩中", "溢出压缩中"]) {
 		assertStandardBreath(workingMessage(0, text), text);
 	}
 
@@ -4788,7 +4788,7 @@ test("输入框指示：工作中、摘要与所有压缩文案共用亮黄↔�
 		for (const [reason, label] of [
 			[undefined, "手动压缩中"],
 			["threshold", "自动压缩中"],
-			["overflow", "溢出恢复中"],
+			["overflow", "溢出压缩中"],
 		]) {
 			setActiveCompactionReason(reason);
 			assertStandardBreath(renderKind("compaction"), `输入框${label}`);
@@ -4800,7 +4800,7 @@ test("输入框指示：工作中、摘要与所有压缩文案共用亮黄↔�
 	}
 });
 
-test("压缩文案按原因区分：手动 / 自动（阈值）/ 溢出恢复", async () => {
+test("压缩文案按原因区分：手动 / 自动（阈值）/ 溢出压缩", async () => {
 	const { compactionLabel, setActiveCompactionReason } = await import("../extensions/ui-style.modules/compaction-state.ts");
 	const { CompactionIndicatorView } = await import("../extensions/ui-style.modules/summary-blocks.ts");
 	const { compactionTitle } = await import("../extensions/ui-style.modules/summary-blocks.ts");
@@ -4812,24 +4812,24 @@ test("压缩文案按原因区分：手动 / 自动（阈值）/ 溢出恢复", 
 	assert.equal(compactionLabel(undefined, "running"), "手动压缩中");
 	assert.equal(compactionLabel("manual", "running"), "手动压缩中");
 	assert.equal(compactionLabel("threshold", "running"), "自动压缩中");
-	assert.equal(compactionLabel("overflow", "running"), "溢出恢复中");
+	assert.equal(compactionLabel("overflow", "running"), "溢出压缩中");
 	assert.equal(compactionLabel(undefined, "done"), "手动压缩完成");
 	assert.equal(compactionLabel("threshold", "done"), "自动压缩完成");
-	assert.equal(compactionLabel("overflow", "done"), "溢出恢复完成");
+	assert.equal(compactionLabel("overflow", "done"), "溢出压缩完成");
 
 	// ② 块标题：记录里带 reason 就体现在标题上
 	const done = (reason) =>
 		strip(compactionTitle({ tokensBefore: 12345 }, { elapsedMs: 1800, tokensAfter: 4000, reason }));
 	assert.match(done("manual"), /手动压缩完成/);
 	assert.match(done("threshold"), /自动压缩完成/);
-	assert.match(done("overflow"), /溢出恢复完成/);
+	assert.match(done("overflow"), /溢出压缩完成/);
 	assert.match(done("threshold"), /12k → 4k tok（减少 68%）/, "对比信息仍在");
 
 	// ③ 压缩中视图：不同 reason 的标题不同
 	for (const [reason, expect] of [
 		["manual", /手动压缩中/],
 		["threshold", /自动压缩中/],
-		["overflow", /溢出恢复中/],
+		["overflow", /溢出压缩中/],
 	]) {
 		const text = strip(
 			new CompactionIndicatorView({ startedAt: Date.now() - 1200 }, "原文", reason)
@@ -4857,7 +4857,7 @@ test("压缩文案按原因区分：手动 / 自动（阈值）/ 溢出恢复", 
 		for (const [reason, expect] of [
 			[undefined, /手动压缩中/],
 			["threshold", /自动压缩中/],
-			["overflow", /溢出恢复中/],
+			["overflow", /溢出压缩中/],
 		]) {
 			assert.match(indicator(reason), expect, `${reason} 的输入框指示文案不对`);
 		}

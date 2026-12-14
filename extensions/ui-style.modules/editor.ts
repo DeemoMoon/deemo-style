@@ -136,7 +136,7 @@ export const BRANCH_SUMMARY_TEXT = "摘要生成中";
  * 指示器文案。
  *
  * - 分支摘要：固定 `摘要生成中`
- * - 上下文压缩：按共享的 `reason` 区分「压缩上下文中 / 自动压缩中 / 溢出恢复中」
+ * - 上下文压缩：按共享的 `reason` 区分「压缩上下文中 / 自动压缩中 / 溢出压缩中」
  *   （Loader 补丁拿不到结构化 reason，只能读 summary-blocks 写入的共享状态）
  */
 function statusTextFor(kind: string | undefined): string | undefined {

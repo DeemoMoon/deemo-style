@@ -139,7 +139,7 @@ interface SummaryMessageLike {
  */
 interface CompactionRecord {
 	elapsedMs: number;
-	/** 触发原因：手动 / 阈值自动 / 溢出恢复。 */
+	/** 触发原因：手动 / 阈值自动 / 溢出压缩。 */
 	reason?: CompactionReason;
 	/** 压缩后的上下文估算（pi 同一套 estimateTokens）。 */
 	tokensAfter?: number;
