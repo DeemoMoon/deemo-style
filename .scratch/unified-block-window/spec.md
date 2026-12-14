@@ -1,6 +1,6 @@
 # 统一块内容窗口
 
-Status: ready-for-agent
+Status: done
 Category: enhancement
 
 ## 目标
@@ -24,8 +24,8 @@ Category: enhancement
 - [x] 压缩/分支摘要统一 4 行窗口与标题统计。
 - [x] 技能标题 token、描述/正文前 3 行预览与展开全文。
 - [x] 压缩百分比 `50k → 32k = 36%`，`before <= 0` 不算百分比。
-- [ ] 子代理窗口保持现状，`!`/`!!` 命令框保持现状。
-- [ ] `bash tests/run.sh` 与 `bash scripts/smoke.sh` 全绿。
+- [x] 子代理窗口保持现状，`!`/`!!` 命令框保持现状。
+- [x] `bash tests/run.sh` 与 `bash scripts/smoke.sh` 全绿。
 
 ## 取舍
 
@@ -33,4 +33,6 @@ Category: enhancement
 
 ## Comments
 
-- 2026-02-14：实现先从共享窗口纯函数与 Bash/工具垂直切片开始，再扩展思考、摘要、技能。
+- 2026-12-14：实现先从共享窗口纯函数与 Bash/工具垂直切片开始，再扩展思考、摘要、技能。
+
+**Done:** 2026-12-14 · 7c48c85

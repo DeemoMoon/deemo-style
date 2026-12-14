@@ -1,6 +1,6 @@
 # 统一块内容窗口第一批
 
-Status: in-progress
+Status: done
 Owner: agent
 
 ## Scope
@@ -14,10 +14,12 @@ Owner: agent
 - [x] 思考、摘要、技能接入共享窗口。
 - [x] 更新压缩统计、技能 token 标题。
 - [x] 更新测试与模块文档。
-- [ ] 更新根契约、词汇表、CHANGELOG。
-- [ ] 最终 smoke、提交并记录 hash。
+- [x] 更新根契约、词汇表、CHANGELOG。
+- [x] 最终 smoke、提交并记录 hash。
 
 ## Verification
 
-- `bash tests/run.sh`: 当前 294 tests / 294 pass。
-- `bash scripts/smoke.sh`: 待运行。
+- `bash tests/run.sh`: 294 tests / 294 pass。
+- `bash scripts/smoke.sh`: 通过（包安装、发现、真实加载链路）。
+
+**Done:** 2026-12-14 · 7c48c85
