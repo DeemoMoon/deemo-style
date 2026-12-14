@@ -305,7 +305,7 @@ class StatusLineFooter implements Component {
 	}
 
 	/**
-	 * 重算第二行的技能计数（扫到的三态清单 + 已加载集合 → 已载/启用/总）。
+	 * 重算第二行的技能计数（扫到的三态清单 + 已载集合 → 已载/启用/总）。
 	 *
 	 * 清单还没拿到时只知 loaded、另两位未知（由 formatSkillCounts 写成 `-`）；真零由
 	 * formatSkillCounts 返回空串隐藏整段。“未知”只在这里判断：扫描是否完成是组件自身状态。
