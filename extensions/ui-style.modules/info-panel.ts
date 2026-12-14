@@ -36,11 +36,11 @@ import { execFile } from "node:child_process";
 import { SelectList, truncateToWidth, visibleWidth, isKeyRelease, matchesKey, type Component, type SelectItem, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { getSelectListTheme, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import {
-	BAD_RED,
 	fg24,
-	OK_GREEN,
+	PALETTE_BAD,
+	PALETTE_OK,
+	PALETTE_WARN,
 	RESET_FG,
-	WARN_YELLOW,
 } from "./theme.ts";
 import {
 	fitToWidth,
@@ -334,7 +334,7 @@ class SessionInfoPanel implements Component {
 			try {
 				this.refresh();
 			} catch (error) {
-				this.message = `${fg24(BAD_RED, `× ${String(error)}`)}${RESET_FG}`;
+				this.message = `${fg24(PALETTE_BAD, `× ${String(error)}`)}${RESET_FG}`;
 				this.requestRender();
 			}
 			return;
@@ -356,13 +356,13 @@ class SessionInfoPanel implements Component {
 	private openDropdown(field: EditableField): void {
 		if (field === "name") return;
 		if (!this.isIdle()) {
-			this.message = fg24(WARN_YELLOW, "⚠ 正在生成，等这一轮结束再切换");
+			this.message = fg24(PALETTE_WARN, "⚠ 正在生成，等这一轮结束再切换");
 			this.requestRender();
 			return;
 		}
 		const all = dropdownItemsFor(this.view, field);
 		if (all.length === 0) {
-			this.message = fg24(WARN_YELLOW, "⚠ 没有可选项");
+			this.message = fg24(PALETTE_WARN, "⚠ 没有可选项");
 			this.requestRender();
 			return;
 		}
@@ -483,7 +483,7 @@ class SessionInfoPanel implements Component {
 		try {
 			this.message = await run();
 		} catch (error) {
-			this.message = `${fg24(BAD_RED, `× ${String(error)}`)}${RESET_FG}`;
+			this.message = `${fg24(PALETTE_BAD, `× ${String(error)}`)}${RESET_FG}`;
 		}
 		this.busy = false;
 		if (this.closed) return;
@@ -492,7 +492,7 @@ class SessionInfoPanel implements Component {
 		try {
 			this.refresh(false);
 		} catch (error) {
-			this.message = `${fg24(BAD_RED, `× ${String(error)}`)}${RESET_FG}`;
+			this.message = `${fg24(PALETTE_BAD, `× ${String(error)}`)}${RESET_FG}`;
 			this.requestRender();
 		}
 	}
@@ -515,8 +515,8 @@ class SessionInfoPanel implements Component {
 				// ctx.model 追上前用本地权威值（副作用必须留在 run 里）
 				if (ok) this.modelOverride = target;
 				return ok
-					? `${fg24(OK_GREEN, `✓ 已切换到 ${target.id}`)}${RESET_FG}`
-					: `${fg24(BAD_RED, `× ${target.provider} 未配置凭据，模型未切换`)}${RESET_FG}`;
+					? `${fg24(PALETTE_OK, `✓ 已切换到 ${target.id}`)}${RESET_FG}`
+					: `${fg24(PALETTE_BAD, `× ${target.provider} 未配置凭据，模型未切换`)}${RESET_FG}`;
 			});
 			return;
 		}
@@ -524,7 +524,7 @@ class SessionInfoPanel implements Component {
 		// 思考分支是同步的，但 onSelect 已置 busy，经 withBusy 走一遍正好复位
 		await this.withBusy(() => {
 			this.pi.setThinkingLevel(value as Parameters<ExtensionAPI["setThinkingLevel"]>[0]);
-			return `${fg24(OK_GREEN, `✓ 思考强度 → ${value}`)}${RESET_FG}`;
+			return `${fg24(PALETTE_OK, `✓ 思考强度 → ${value}`)}${RESET_FG}`;
 		});
 	}
 
@@ -705,7 +705,7 @@ class SessionInfoPanel implements Component {
 		// 会话名从此带上非法字符。
 		const name = Array.from(this.draft.replace(/\s+/g, " ").trim()).slice(0, 80).join("");
 		if (!name) {
-			this.message = fg24(WARN_YELLOW, "⚠ 名称不能为空");
+			this.message = fg24(PALETTE_WARN, "⚠ 名称不能为空");
 			this.editing = false;
 			this.requestRender();
 			return;
@@ -715,7 +715,7 @@ class SessionInfoPanel implements Component {
 		this.selectAll = false;
 		await this.withBusy(() => {
 			this.pi.setSessionName(name);
-			return `${fg24(OK_GREEN, "✓ 已更新会话名")}${RESET_FG}`;
+			return `${fg24(PALETTE_OK, "✓ 已更新会话名")}${RESET_FG}`;
 		});
 	}
 
@@ -730,7 +730,7 @@ class SessionInfoPanel implements Component {
 		if (field === "name") return;
 
 		if (!this.isIdle()) {
-			this.message = fg24(WARN_YELLOW, "⚠ 正在生成，等这一轮结束再切换");
+			this.message = fg24(PALETTE_WARN, "⚠ 正在生成，等这一轮结束再切换");
 			this.requestRender();
 			return;
 		}
@@ -738,7 +738,7 @@ class SessionInfoPanel implements Component {
 		if (field === "model") {
 			const models = this.view.models;
 			if (models.length === 0) {
-				this.message = fg24(WARN_YELLOW, "⚠ 没有可用模型");
+				this.message = fg24(PALETTE_WARN, "⚠ 没有可用模型");
 				this.requestRender();
 				return;
 			}
@@ -757,8 +757,8 @@ class SessionInfoPanel implements Component {
 				);
 				if (ok) this.modelOverride = target;
 				return ok
-					? `${fg24(OK_GREEN, `✓ 已切换到 ${target.id}`)}${RESET_FG}`
-					: `${fg24(BAD_RED, `× ${target.provider} 未配置凭据，模型未切换`)}${RESET_FG}`;
+					? `${fg24(PALETTE_OK, `✓ 已切换到 ${target.id}`)}${RESET_FG}`
+					: `${fg24(PALETTE_BAD, `× ${target.provider} 未配置凭据，模型未切换`)}${RESET_FG}`;
 			});
 			return;
 		}
@@ -773,7 +773,7 @@ class SessionInfoPanel implements Component {
 		const next = levels[(Math.max(0, current) + direction + levels.length) % levels.length]!;
 		await this.withBusy(() => {
 			this.pi.setThinkingLevel(next as Parameters<ExtensionAPI["setThinkingLevel"]>[0]);
-			return `${fg24(OK_GREEN, `✓ 思考强度 → ${next}`)}${RESET_FG}`;
+			return `${fg24(PALETTE_OK, `✓ 思考强度 → ${next}`)}${RESET_FG}`;
 		});
 	}
 

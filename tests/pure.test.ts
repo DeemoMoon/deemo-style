@@ -1256,6 +1256,20 @@ test("信息面板：颜色全部走主题 token（不再硬编码灰阶），�
 	assert.ok(!frameOnly.includes("38;2;125;211;252"), `边框/标题不该再硬编码天蓝：\n${frameOnly}`);
 });
 
+test("所有 openOverlay 浮窗共用 framePanel：边框唯一灰 / 标题主色 / 提示唯一灰", async () => {
+	const { OverlayPanelView } = await import("../extensions/ui-style.modules/overlay.ts");
+	// 用零宽 OSC 标记替代真实颜色，断言用的是哪个主题 token（不影响行宽）。
+	const themed = { fg: (token: string, text: string) => `\u001b]777;${token}\u0007${text}` };
+	const tui = { requestRender() {}, terminal: { rows: 40, columns: 100 } };
+	const spec = { title: "上下文", lines: ["行一", "行二"] };
+	const view = new OverlayPanelView(tui as never, themed as never, spec as never, () => {});
+	view.setBoxCap(20);
+	const out = view.render(60).join("\n");
+	assert.ok(out.includes("]777;borderMuted\u0007"), "边框应用 borderMuted（→唯一灰）");
+	assert.ok(out.includes("]777;accent\u0007"), "标题应用 accent（→主色）");
+	assert.ok(out.includes("]777;muted\u0007"), "底部提示应用 muted（→唯一灰）");
+});
+
 test("panelInnerWidth：夹在上下限之间，且受终端宽度约束（窄终端允许小于 MIN_INNER）", async () => {
 	const { terminalInnerWidth } = await import("../extensions/ui-style.modules/info-panel-view.ts");
 	assert.equal(terminalInnerWidth(120), 112, "内宽 = 终端 − 边框 4 − 边距 4");
@@ -2449,7 +2463,7 @@ test("resources panel：扩展/MCP 仅在贡献工具时带工具数与大小；
 	assert.match(noToolsText, /MCP 0\s+--/);
 });
 
-test("resources panel：渲染不超宽、已载取绿、未启用取灰", async () => {
+test("resources panel：渲染不超宽、已载取成功色、未启用取唯一灰", async () => {
 	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import(
 		"../extensions/ui-style.modules/resources-panel-view.ts"
 	);
@@ -2471,8 +2485,11 @@ test("resources panel：渲染不超宽、已载取绿、未启用取灰", async
 		}
 	}
 	const raw = renderResourcesPanelLines(model, 74, plainTheme).join("\n");
-	assert.ok(raw.includes("\x1b[38;2;95;191;127m"), "已载应为绿色");
-	assert.ok(raw.includes("\x1b[38;2;128;128;128m"), "未启用应为灰色");
+	// 已载 = 状态成功色；未启用 = 唯一灰（都从统一色板取，不写字面色）。
+	assert.ok(raw.includes(sgr(PALETTE_OK)), "已载应为成功色 PALETTE_OK");
+	assert.ok(raw.includes(sgr(PALETTE_MUTED)), "未启用应为唯一灰 PALETTE_MUTED");
+	assert.ok(!raw.includes("\x1b[38;2;95;191;127m"), "已载不再用旧工具绿 ACCENT_GREEN");
+	assert.ok(!raw.includes("\x1b[38;2;128;128;128m"), "未启用不再用旧灰 MUTED");
 });
 
 test("context panel：7 类汇总占窗口、格子按最大余数分配、预留与剩余闭合", async () => {
@@ -2583,6 +2600,37 @@ test("context panel：未知总量按估算标注；明细按类降序、类内�
 	assert.match(header, /估算/);
 	assert.deepEqual(model.categories.map((c) => c.key), ["messages", "system"], "类按大小降序");
 	assert.deepEqual(model.categories[1]!.items.map((i) => i.label), ["基础说明", "规则"], "类内按大小降序");
+});
+
+test("context panel：图表十二色取自主题层，值与原来一致", async () => {
+	const { buildContextPanelModel, renderContextPanelLines } = await import(
+		"../extensions/ui-style.modules/context-panel-view.ts"
+	);
+	const model = buildContextPanelModel({
+		categories: [
+			{ key: "system" as const, label: "系统提示词", chars: 400, items: [] },
+			{ key: "project" as const, label: "项目上下文", chars: 400, items: [] },
+		],
+		windowTokens: 100_000,
+		usedTokens: 5000,
+		reserveTokens: null,
+	});
+	const raw = renderContextPanelLines(model, 74, plainTheme).join("\n");
+	// 图表格/汇总色直接取 `theme.ts` 的 `CONTEXT_CHART_COLORS`（不再各写私有常量）。
+	assert.ok(raw.includes(sgr(CONTEXT_CHART_COLORS.system)), "system 类应用主题层图表色");
+	assert.ok(raw.includes(sgr(CONTEXT_CHART_COLORS.project)), "project 类应用主题层图表色");
+	// 值保持不变（回归）：system 原色 #8181CF、project 原色 #A8CF81。
+	assert.equal(CONTEXT_CHART_COLORS.system.join(";"), "129;129;207");
+	assert.equal(CONTEXT_CHART_COLORS.project.join(";"), "168;207;129");
+});
+
+test("startup：logo 取主题层装饰色，值不变", async () => {
+	const { renderStartup } = await import("../extensions/ui-style.modules/startup-view.ts");
+	const raw = renderStartup(undefined, 60, plainTheme).join("\n");
+	// logo 与边框暖金均从 `theme.ts` 的装饰色区取；值与原实现一致。
+	assert.ok(raw.includes(sgr(STARTUP_GOLD_RGB)), "启动页暖金来自主题层");
+	assert.ok(raw.includes(sgr(STARTUP_LOGO_BLUE_RGB)), "logo 蓝来自主题层");
+	assert.equal(STARTUP_LOGO_BLUE_RGB.join(";"), "79;142;179");
 });
 
 // ---- 历史问答视图（history-view） -------------------------------------------

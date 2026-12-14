@@ -23,7 +23,7 @@ const extension = await jiti.import(fileURLToPath(new URL("../extensions/ui-styl
 });
 
 const { SHIMMER_PERIOD_MS } = await jiti.import("../extensions/ui-style.modules/motion.ts");
-const { PALETTE_TOOL_CORE, PALETTE_TOOL_REGISTERED } = await jiti.import("../extensions/ui-style.modules/theme.ts");
+const { PALETTE_TOOL_CORE, PALETTE_TOOL_REGISTERED, PALETTE_OK, PALETTE_WARN, PALETTE_BAD, sgr } = await jiti.import("../extensions/ui-style.modules/theme.ts");
 
 const handlers = new Map();
 const toolRenderers = [];
@@ -1983,6 +1983,47 @@ async function openPanelForTest(options = {}) {
 	return { ctx, panel, renders, lines, plain, find, mouse };
 }
 
+test("会话信息面板：成功 / 警告 / 错误提示分别用 PALETTE_OK/WARN/BAD", async () => {
+	const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+	// 成功：切换模型成功 → 绿色 ✓ 提示
+	piStub.reset();
+	{
+		const { panel, lines } = await openPanelForTest();
+		panel.handleInput("\t"); // → 模型
+		panel.handleInput("\x1b[C"); // 切下一个
+		await tick();
+		const raw = lines().join("\n");
+		assert.ok(raw.includes(sgr(PALETTE_OK)), `成功提示应用 PALETTE_OK：\n${raw}`);
+		assert.ok(raw.includes("已切换到"), raw);
+	}
+
+	// 警告：生成中拒绝切换 → 橙色 ⚠ 提示
+	piStub.reset();
+	{
+		const { panel, lines } = await openPanelForTest({ idle: false });
+		panel.handleInput("\t");
+		panel.handleInput("\x1b[C");
+		await tick();
+		const raw = lines().join("\n");
+		assert.ok(raw.includes(sgr(PALETTE_WARN)), `警告提示应用 PALETTE_WARN：\n${raw}`);
+		assert.ok(raw.includes("正在生成"), raw);
+	}
+
+	// 错误：模型未配置凭据 → 红色 × 提示
+	piStub.reset();
+	piStub.authOk = false;
+	{
+		const { panel, lines } = await openPanelForTest();
+		panel.handleInput("\t");
+		panel.handleInput("\x1b[C");
+		await tick();
+		const raw = lines().join("\n");
+		assert.ok(raw.includes(sgr(PALETTE_BAD)), `错误提示应用 PALETTE_BAD：\n${raw}`);
+		assert.ok(raw.includes("未配置凭据"), raw);
+	}
+});
+
 test("信息面板下拉：Enter 打开、↓ 移动、Enter 应用模型", async () => {
 	piStub.reset();
 	piStub.thinkingLevel = "medium";
@@ -2064,7 +2105,7 @@ function assertNoRawRgb(out: string, what: string): void {
 }
 
 test("信息面板警告：不把 Rgb 元组拼进文本", async () => {
-	const { sgr, WARN_YELLOW } = await import("../extensions/ui-style.modules/theme.ts");
+	const { sgr, PALETTE_WARN } = await import("../extensions/ui-style.modules/theme.ts");
 	piStub.reset();
 
 	// ① 没有可切换的模型：打开下拉 → 「没有可选项」；循环 → 「没有可用模型」
@@ -2076,7 +2117,7 @@ test("信息面板警告：不把 Rgb 元组拼进文本", async () => {
 	assertNoRawRgb(noOptions, "没有可选项");
 	// 仍是警告色包住整条提示（不是无色的裸文本）
 	assert.ok(
-		empty.lines().join("\n").includes(`${sgr(WARN_YELLOW)}⚠ 没有可选项`),
+		empty.lines().join("\n").includes(`${sgr(PALETTE_WARN)}⚠ 没有可选项`),
 		"警告应使用 WARN 色",
 	);
 

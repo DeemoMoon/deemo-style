@@ -8,7 +8,7 @@
 
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { ACCENT_GREEN, fg24, MUTED, RESET_FG } from "./theme.ts";
+import { fg24, PALETTE_MUTED, PALETTE_OK } from "./theme.ts";
 import { tokText } from "./text.ts";
 import { isMcpTool, mcpServerName, toolDeclChars, type ToolLike } from "./pi-shapes.ts";
 
@@ -233,9 +233,9 @@ export function renderResourcesPanelLines(model: ResourcePanelModel, width: numb
 		});
 		lines.push(...wrapItems(items, first, " ".repeat(visibleWidth(first)), width));
 	};
-	groupLine("已载", model.loaded, (text) => fg24(ACCENT_GREEN, text));
+	groupLine("已载", model.loaded, (text) => fg24(PALETTE_OK, text));
 	groupLine("启用", model.enabled, (text) => text);
-	groupLine("未启用", model.disabled, (text) => `${MUTED}${text}${RESET_FG}`);
+	groupLine("未启用", model.disabled, (text) => fg24(PALETTE_MUTED, text));
 
 	const extItems = model.extensions.map((row) =>
 		row.toolCount && row.toolCount > 0
