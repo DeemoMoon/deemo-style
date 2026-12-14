@@ -5,8 +5,9 @@
  * FEATURES 开关可单独启停每个功能块（比 settings.json 按文件排除更细）：
  *
  *   ┌ assistant.ts    助手消息：\uE22C 悬挂缩进 + 去背景 + 思考块折叠预览（原型补丁）
- *   ├ user-message.ts 用户消息：黄色加粗 + \uE370 图标（theme token 覆盖 + markdown 变换）
- *   │                 + 整体左移一列（USER_PAD_SHIFT）；h3~h6 标题改写也在这里
+ *   ├ user-message.ts 用户消息：\uE370 图标 + 加粗 + 整体左移（markdown 变换 + 原型补丁）；
+ *   │                 h3~h6 标题改写也在这里
+ *   ├ theme-palette.ts 统一色板注入（独立 `themePalette` 开关）：把色板写进 pi Theme 的 token
  *   ├ editor.ts       圆角输入框 + ❯/⌘/» 输入符号 + 工作中呼吸动画
  *   ├ infobar.ts      输入框上方信息条：tokens/速度/首字延迟/耗时
  *   ├ statusline.ts   输入框下方状态栏：模型(供应商)/缓存/费用/▣❑ 上下文色条
@@ -69,6 +70,7 @@ import {
 	unpatchUserMessagePad,
 } from "./user-message.ts";
 import { setupRoundedEditor } from "./editor.ts";
+import { setupThemePalette } from "./theme-palette.ts";
 import { setupInfoBar } from "./infobar.ts";
 import { setupStatusline } from "./statusline.ts";
 import { setupStartupHeader } from "./startup.ts";
@@ -105,10 +107,11 @@ export default function (pi: ExtensionAPI): void {
 		withPrototypePatch(pi, patchSummaryBlocks, unpatchSummaryBlocks, resetCompactionTiming);
 		setupCompactionIndicator(pi);
 	}
+	if (FEATURES.themePalette) setupThemePalette(pi);
 	if (FEATURES.userMessage) {
 		withPrototypePatch(pi, patchUserMessagePad, unpatchUserMessagePad);
 	}
-	if (FEATURES.userMessage || FEATURES.headingRewrite) setupMarkdownTransforms(pi);
+	if (FEATURES.userMessage || FEATURES.headingRewrite || FEATURES.themePalette) setupMarkdownTransforms(pi);
 	if (FEATURES.roundedEditor) setupRoundedEditor(pi);
 	if (FEATURES.infoBar) setupInfoBar(pi);
 	if (FEATURES.statusline) setupStatusline(pi);

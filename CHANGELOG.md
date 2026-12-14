@@ -2,6 +2,20 @@
 
 ## [未发布]
 
+### 身份色与主题调色板（ticket 07）
+
+- 新增独立 `FEATURES.themePalette` 开关：`setupThemePalette` 把统一色板注入 pi `Theme` 的
+  `fgAnsi`/`bgAnsi`（`session_start` 注入、`session_shutdown` 还原）。注入从「用户消息样式」
+  拆出：关闭用户消息样式不再连带改全站配色。
+- token 取值：`userMessageText` 用户金 `#EBB10D`；`mdLink`/`mdCode` 主色 `#2F90B9`；
+  `mdListBullet`/`mdQuote`/`mdQuoteBorder`/`mdHr`/`mdCodeBlockBorder` 唯一灰 `#B2BBCE`；
+  `accent` 主色、`muted`/`dim`/`borderMuted` 唯一灰（`muted` 与 `dim` 同值）、`error` `#F05A46`、
+  `warning` `#F0945D`；`userMessageBg` 无背景。Markdown 标题保持默认加粗。
+- 助手消息图标改用主色 `PALETTE_ACCENT`（原天蓝 `SKY_BLUE`）。
+- `user-message.ts` 只保留字形与缩进（图标/加粗/左移）与 markdown 变换，不再直接改主题 token。
+- 用例 244 → **246**（behavior +2：调色板独立注入/还原、关闭用户消息样式不动配色、助手图标主色；
+  pure 扩强 `applyThemePalette` 的 `md*`/`muted`/`dim` 断言）。
+
 ### 历史问答视图：`alt+h` / `/history`
 
 - 只读面板：把当前分支切成**轮**（一条 user 消息 + 它引出的所有助手正文），只排「问题 + 回复正文」；

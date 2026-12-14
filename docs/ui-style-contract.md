@@ -35,6 +35,7 @@
 7. **错误态**：标题保持原色，正文用红色，标题末尾统一 `✗`；不再出现「红标题 / 红边框 / 只红正文」三套。
 8. **边框**：只有三类容器有框——`!` 内联命令（圆角实线）、`ls` 展开（圆角虚线）、弹窗（圆角实线）；工具/思考/摘要/技能块无框。
 9. **块间空行**：消息块不自行加空行，块间距由 pi 容器决定（移除 `!` 块前的 `Spacer`）。
+10. **身份色与调色板注入**：用户消息正文/标题用用户金色（`PALETTE_USER`），助手图标用主色（`PALETTE_ACCENT`）；`muted` / `dim` 是同一个唯一灰（`PALETTE_MUTED`）；`error` / `warning` / `accent` / `borderMuted` 使用状态三色与主色新值。Markdown 链接与行内代码用主色，列表 / 引用 / 分隔 / 代码块边框用唯一灰，标题保持默认加粗。主题调色板注入由**独立开关**（`FEATURES.themePalette`）控制，与「用户消息样式」解耦：关闭用户消息样式不再改变全站配色；会话结束/卸载时还原。
 
 ## 四、历史问答视图（`alt+h` / `/history`）
 
@@ -67,6 +68,6 @@
 
 ## 六、统一范围外的已知例外
 
-- Markdown 的代码块/链接/引用颜色统一走全局 `md*` token（`mdCode` / `mdCodeBlockBorder` / `mdLink` / `mdQuote` / `mdQuoteBorder` / `mdHr` / `mdListBullet`），由主题补丁实现。
+- Markdown 的代码块/链接/引用颜色统一走全局 `md*` token（`mdCode` / `mdCodeBlockBorder` / `mdLink` / `mdQuote` / `mdQuoteBorder` / `mdHr` / `mdListBullet`），由主题补丁实现：链接与行内代码用主色，列表/引用/分隔/代码块边框用唯一灰。
 - 未识别工具（MCP、其他扩展工具）由兜底工具面板渲染：工具原名 + 来源图标 + 计时/行数 + 3 行尾窗 + 展开键。
 - 其他扩展的 `CustomMessage` 不做原型补丁，由所属扩展负责。
