@@ -877,14 +877,14 @@ test("信息条图标：沙漏 4 帧轮转（不上色）+ 速度档字形，宽
 		// 2) 整行宽度全程不变（字形都是 1 列，不会左右抖）
 		assert.equal(new Set(widths).size, 1, `宽度抖动: ${[...new Set(widths)].join(",")}`);
 
-		// 3) 沙漏不再单独上色：整行唯一的 24-bit 前景色是速度图标的三档色（这里落到最低档 = 错误红）
+		// 3) 沙漏不再单独上色：整行唯一的 24-bit 前景色是速度图标的三档色（这里落到最低档 = 警告橙）
 		assert.deepEqual(
 			[...new Set(colors)],
-			["\x1b[38;2;240;90;70m"],
+			["\x1b[38;2;240;148;93m"],
 			`整行应只有速度图标带色，实际 ${[...new Set(colors)].join(" | ")}`,
 		);
 
-		// 4) 速度图标：本测试里没有真实速度 → 固定落在最低档（天青速度表），
+		// 4) 速度图标：本测试里没有真实速度 → 固定落在最低档（慢 = 警告橙），
 		//    且动画只改亮度不改字形（所以整段采样里只应出现这一个速度字形）
 		const speedGlyphs = new Set();
 		for (const text of plains) {
@@ -909,7 +909,7 @@ test("信息条图标：沙漏 4 帧轮转（不上色）+ 速度档字形，宽
 	}
 });
 
-test("速度图标：3 档字形各配一色（≤60 红 / 61~150 橙 / ≥151 绿，颜色=风险），不做亮度呼吸", async () => {
+test("速度图标：3 档字形各配一色（≤60 慢 = 橙 / 61~150 正常 = 绿 / ≥151 过快 = 红），不做亮度呼吸", async () => {
 	const infobar = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/infobar.ts", import.meta.url)));
 	const { speedIcon, speedTier } = infobar;
 
@@ -928,18 +928,18 @@ test("速度图标：3 档字形各配一色（≤60 红 / 61~150 橙 / ≥151 �
 	}
 	assert.equal(speedIcon(undefined).glyph, "\udb83\udf86", "无速度数据落到最低档");
 
-	// 2) 一个档位一个颜色（速度表的"热"隐喻），固定色、不做亮度动画
+	// 2) 一个档位一个颜色（正常绿 = 好、慢橙 = 偏低、过快红 = 差），固定色、不做亮度动画
 	const rgbOf = (icon) => {
 		const m = /38;2;(\d+);(\d+);(\d+)/.exec(icon.color);
 		return [Number(m[1]), Number(m[2]), Number(m[3])];
 	};
-	assert.deepEqual(rgbOf(speedIcon(0)), [240, 90, 70], "慢档 = 错误红（速度越低越糟）");
-	assert.deepEqual(rgbOf(speedIcon(60)), [240, 90, 70], "60 仍是慢档");
-	assert.deepEqual(rgbOf(speedIcon(61)), [240, 148, 93], "61 进入中档 = 警告橙");
-	assert.deepEqual(rgbOf(speedIcon(150)), [240, 148, 93], "150 仍在中档");
-	assert.deepEqual(rgbOf(speedIcon(151)), [150, 194, 78], "151 进入快档 = 成功绿");
-	assert.deepEqual(rgbOf(speedIcon(300)), [150, 194, 78], "更快仍是快档");
-	assert.deepEqual(rgbOf(speedIcon(undefined)), [240, 90, 70], "无数据落到最低档");
+	assert.deepEqual(rgbOf(speedIcon(0)), [240, 148, 93], "慢档 = 警告橙（偏慢，提醒但不算错）");
+	assert.deepEqual(rgbOf(speedIcon(60)), [240, 148, 93], "60 仍是慢档");
+	assert.deepEqual(rgbOf(speedIcon(61)), [150, 194, 78], "61 进入正常档 = 成功绿");
+	assert.deepEqual(rgbOf(speedIcon(150)), [150, 194, 78], "150 仍在正常档");
+	assert.deepEqual(rgbOf(speedIcon(151)), [240, 90, 70], "151 进入过快档 = 错误红");
+	assert.deepEqual(rgbOf(speedIcon(300)), [240, 90, 70], "更快仍是过快档");
+	assert.deepEqual(rgbOf(speedIcon(undefined)), [240, 148, 93], "无数据落到最低档");
 
 	// 3) 没有任何时间参数：同一速度永远同一颜色（这就是"不做动画"）
 	assert.equal(speedIcon.length, 1, "speedIcon 不应再接受时间参数");

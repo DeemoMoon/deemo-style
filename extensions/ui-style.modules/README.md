@@ -47,7 +47,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `user-message.ts` | 用户消息样式 + markdown 变换（加粗/图标/h3~h6 改写）；主题 token 的改写走 `patchMapSlots`（可逆，且 pi 换外观产生的多个 Theme 实例逐个还原） |
 | `editor.ts` | 圆角输入框 + 输入符号 + 工作中呼吸文案；圆角框的 `borderColor` 由自己按档位算（`thinkingBorderRgb()`：off 默认 / low 青 / high 黄 / max 红），pi 写入的 7 档 ramp 被忽略；输入符号 `❯`/`⌘`(`/`)/`»`(`!`) 分别用用户色/主色/内置工具色（边框色与符号色互不影响，`!` 边框仍走 `bashMode`）；命令菜单选中箭头的 `selectList.selectedText` 是槽位补丁，`session_shutdown` 时还原 |
 | `tps-estimator.ts` | **速度估算**（纯状态机）：流式中按 `已输出字符 × tokensPerChar` 估 tok/s、provider 给了真实 output 就取大；消息结束时用真实 output 算平均速度并校准 tokens/char（样本 <40 字符或没真实 output 不动，比例夹在 [0.12, 1.4]）；首字延迟**只记第一份**；实时速度跑够 0.5s 才显示，太快（<0.2s）不给平均速度。另有 `estimateContentChars`（文本/思考/工具参数，带总量闸门） |
-| `infobar.ts` | 输入框上方信息条；速度图标 3 档字形**各配一色**（≤60 慢 = 错误红 / 61~150 中 = 警告橙 / ≥151 快 = 成功绿，与上下文阈值同一语言：绿好红差）；沙漏不上色 |
+| `infobar.ts` | 输入框上方信息条；速度图标 3 档字形**各配一色**（≤60 慢 = 警告橙 / 61~150 正常 = 成功绿 / ≥151 过快 = 错误红，与上下文阈值同一语言：绿正常、橙偏低、红过快/错误）；沙漏不上色 |
 | `statusline.ts` | 输入框下方状态栏；**第一行左右两块等宽对称**（以左侧元信息宽度为标准）：左 = 模型/思考/缓存（贴左），右 = 上下文百分比 + 色条（贴右），中间留空；第二行会话名/git/目录 + `Skill(已载/启用/总)`（原第三行并入，技能只报计数不铺名字）。档位文字不上色，命中率只在 ≥90% 高亮，上下文百分比与色条同色 |
 | `skill-status.ts` | **技能三态 + 状态栏计数**（纯逻辑 + 着色）：`disabled` 未启用 / `enabled` 启用（仅名+述）/ `loaded` 完全加载；`buildSkillStatuses()`（扫描清单 + 已加载集合 → 三态，含「清单未到」与「清单外仍加载」两条兑底）/ `countSkillStates()`（三态 → `{loaded, enabled, total}`，`enabled` **不含已载**）/ `formatSkillCounts()`（`Skill(1/2/3)`，只给 loaded 上绿，未知写 `-`、真零回空串）/ `extractLoadedSkillNames()`（从 `<skill>` 块认出已加载技能） |
 | `context-panel.ts` | **上下文占用面板**（`/context` 命令，只读浮层，内宽默认 90、窄终端按列宽收缩）：16×9 占用网格（非零类至少占 1 格；与右侧汇总隔 3 列，行数与汇总齐平）+ 7 类汇总 + 压缩预留/剩余 + 按类明细；把细分来源归并成 7 类（`collectContextCategories`），精确取数：系统提示选项（分段/文件/技能）+ 工具清单 + 压缩设置；快捷键拿不到系统提示选项，故只开命令 |
