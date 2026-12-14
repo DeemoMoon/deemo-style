@@ -23,7 +23,15 @@ const extension = await jiti.import(fileURLToPath(new URL("../extensions/ui-styl
 });
 
 const { SHIMMER_PERIOD_MS } = await jiti.import("../extensions/ui-style.modules/motion.ts");
-const { PALETTE_TOOL_CORE, PALETTE_TOOL_REGISTERED } = await jiti.import("../extensions/ui-style.modules/theme.ts");
+const {
+	PALETTE_MUTED,
+	PALETTE_THINK,
+	PALETTE_TOOL_CORE,
+	PALETTE_TOOL_REGISTERED,
+	ICON_CLOCK,
+	ICON_THINKING,
+	sgr,
+} = await jiti.import("../extensions/ui-style.modules/theme.ts");
 
 const handlers = new Map();
 const toolRenderers = [];
@@ -212,11 +220,107 @@ test("B11 thinking：窗口 12 行，运行中/完成后都定格尾巴", () => 
 		Date.now = realNow;
 	}
 
-	// 用户点开：pi 自己渲染完整 Markdown
+	// 用户点开：完整 Markdown 正文 + 同一个标题（图标 / 思考 / 耗时都还在）
+	comp.setHideThinkingBlock(true);
+	const collapsedAgain = comp.render(80).map(strip).filter((line) => line.trim() !== "");
 	comp.setHideThinkingBlock(false);
-	const expanded = strip(comp.render(80).join("\n"));
-	assert.ok(!expanded.includes("思考中"), "展开后不应再有折叠标题");
+	const expandedLines = comp.render(80).map(strip).filter((line) => line.trim() !== "");
+	const expanded = expandedLines.join("\n");
 	assert.ok(expanded.includes("第 1 步"), "展开后能看到完整思考链");
+	assert.ok(!expanded.includes("上面还有内容"), "展开后不该再有折叠提示");
+	assert.equal(expandedLines[0], collapsedAgain[0], "折叠与展开必须是同一个标题（含同一份耗时）");
+	assert.ok(expandedLines[0].includes("思考"), `展开态标题仍应有「思考」：${expandedLines[0]}`);
+});
+
+test("思考块：折叠与展开共用同一个标题（图标 + 思考 + 耗时），展开正文仍是 Markdown", () => {
+	const realNow = Date.now;
+	let now = 1_000_000;
+	Date.now = () => now;
+	try {
+		const timestamp = 42;
+		const thinking = "第 1 步：先看契约\n\n**重点**：[链接](https://example.com) 与 `inline`";
+		const comp = new piMain.AssistantMessageComponent(undefined, true);
+		comp.updateContent({ content: [{ type: "thinking", thinking }], timestamp }, true);
+		now += 1200;
+		comp.render(80);
+		comp.updateContent({ content: [{ type: "thinking", thinking }], timestamp }, false);
+
+		const collapsed = comp.render(80).map(strip).filter((line) => line.trim() !== "");
+		const collapsedTitle = collapsed[0] ?? "";
+		assert.ok(collapsedTitle.includes(ICON_THINKING), `折叠标题应带思考图标：${collapsedTitle}`);
+		assert.ok(collapsedTitle.includes("思考"), `折叠标题应有「思考」：${collapsedTitle}`);
+		assert.ok(collapsedTitle.includes(ICON_CLOCK), `折叠标题应带耗时：${collapsedTitle}`);
+		assert.ok(collapsedTitle.includes("1.2s"), `折叠标题显示同一份耗时：${collapsedTitle}`);
+
+		comp.setHideThinkingBlock(false);
+		const expanded = comp.render(80).map(strip).filter((line) => line.trim() !== "");
+		assert.equal(expanded[0], collapsedTitle, "展开态必须复用折叠态的同一个标题");
+		assert.ok(expanded.join("\n").includes("第 1 步"), `展开正文仍在：\n${expanded.join("\n")}`);
+		// 正文仍是 pi 的 Markdown：加粗/链接/行内代码的文字都还在（没有被拍平成纯文本）。
+		for (const text of ["重点", "链接", "inline"]) {
+			assert.ok(expanded.join("\n").includes(text), `展开正文丢了 Markdown 的「${text}」：\n${expanded.join("\n")}`);
+		}
+		assert.ok(!expanded.join("\n").includes("上面还有内容"), "展开态不该有折叠提示");
+	} finally {
+		Date.now = realNow;
+	}
+});
+
+test("思考块：标题用思考色，正文唯一灰斜体（不再用旧灰）", () => {
+	const timestamp = 43;
+	const thinking = "第一行思考\n第二行思考";
+	const comp = new piMain.AssistantMessageComponent(undefined, true);
+	// 先观测到一个流式瞬间（建立计时），再结束，标题才会落下平色（扫光期间是逐字渐变）。
+	comp.updateContent({ content: [{ type: "thinking", thinking }], timestamp }, true);
+	comp.updateContent({ content: [{ type: "thinking", thinking }], timestamp }, false);
+	const collapsedRaw = comp.render(80);
+	const collapsed = collapsedRaw.map(strip);
+	const titleLine = collapsedRaw.find((line) => strip(line).includes("思考")) ?? "";
+	assert.ok(titleLine.includes(sgr(PALETTE_THINK)), `标题应用思考色：${JSON.stringify(titleLine)}`);
+	const bodyLine = collapsedRaw.find((line) => strip(line).includes("第一行思考")) ?? "";
+	assert.ok(bodyLine.includes(sgr(PALETTE_MUTED)), `正文应用唯一灰：${JSON.stringify(bodyLine)}`);
+	assert.ok(bodyLine.includes("\x1b[3m"), `正文应为斜体：${JSON.stringify(bodyLine)}`);
+	assert.ok(
+		!collapsed.join("\n").includes("\x1b[38;2;128;128;128m"),
+		"不再使用旧的 128 灰阶",
+	);
+
+	// 展开态：标题仍是同一个东西，正文是 pi 的 Markdown（斜体保留）
+	comp.setHideThinkingBlock(false);
+	const expandedRaw = comp.render(80);
+	const expanded = expandedRaw.map(strip);
+	const expandedTitle = expandedRaw.find((line) => strip(line).includes("思考")) ?? "";
+	assert.ok(expandedTitle.includes(sgr(PALETTE_THINK)), `展开态标题仍是思考色：${JSON.stringify(expandedTitle)}`);
+	assert.ok(expanded.join("\n").includes("第一行思考"), "展开态仍是 Markdown 正文");
+});
+
+test("思考块：展开后点击标题或正文都能收起", () => {
+	const thinking = Array.from({ length: 20 }, (_, i) => `第 ${i + 1} 步：继续推理`).join("\n");
+	const comp = new piMain.AssistantMessageComponent({ content: [{ type: "thinking", thinking }], timestamp: 44 });
+	comp.render(80);
+
+	const click = (y, height) =>
+		comp.handleMouse({ type: "click", button: "left", x: 4, y, width: 80, height, screenX: 4, screenY: y });
+	const plain = () => comp.render(80).map(strip);
+
+	// ① 展开态点标题 → 收起
+	comp.setHideThinkingBlock(false);
+	const expanded = plain();
+	const headerY = expanded.findIndex((line) => line.includes("思考"));
+	assert.ok(headerY >= 0, `展开态应有标题：\n${expanded.join("\n")}`);
+	click(headerY, expanded.length);
+	const afterTitleClick = plain().join("\n");
+	assert.ok(afterTitleClick.includes("上面还有内容"), `点标题应收起：\n${afterTitleClick}`);
+	assert.ok(!afterTitleClick.includes("第 1 步"), `收起后不该再有完整正文：\n${afterTitleClick}`);
+
+	// ② 再展开，点正文 → 也收起
+	comp.setHideThinkingBlock(false);
+	const expanded2 = plain();
+	const bodyY = expanded2.findIndex((line) => line.includes("第 1 步"));
+	assert.ok(bodyY >= 0, `展开态应有正文：\n${expanded2.join("\n")}`);
+	click(bodyY, expanded2.length);
+	const afterBodyClick = plain().join("\n");
+	assert.ok(afterBodyClick.includes("上面还有内容"), `点正文应收起：\n${afterBodyClick}`);
 });
 
 test("思考块：多个连续 thinking 段都必须进预览（cacheKey 不能污染快照）", () => {

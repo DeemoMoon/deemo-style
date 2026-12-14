@@ -56,6 +56,7 @@ const FG_TOKENS = [
 	"error",
 	"warning",
 	"borderMuted",
+	"thinkingText",
 ] as const;
 /** 本模块会写入 bg 的 token 名。 */
 const BG_TOKENS = ["userMessageBg"] as const;
@@ -82,6 +83,8 @@ export function themePaletteFgTokens(mode: ColorMode): Record<string, string> {
 		error: fg(PALETTE_BAD),
 		warning: fg(PALETTE_WARN),
 		borderMuted: fg(PALETTE_MUTED),
+		// 思考正文：唯一灰（斜体由调用方加；标题才用思考色 PALETTE_THINK）。
+		thinkingText: fg(PALETTE_MUTED),
 	};
 }
 
