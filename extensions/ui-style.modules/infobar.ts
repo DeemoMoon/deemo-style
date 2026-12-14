@@ -18,9 +18,9 @@ import type {
 import {
 	CHROME_LEFT_PAD,
 	chromeLine,
-	LEVEL_CYAN,
-	LEVEL_RED,
-	LEVEL_YELLOW,
+	PALETTE_BAD,
+	PALETTE_OK,
+	PALETTE_WARN,
 	RESET_FG,
 	sgr,
 } from "./theme.ts";
@@ -74,10 +74,12 @@ const INFO_ICON_TIME = "\udb81\udd1f"; // U+F051F
 /**
  * 速度图标：按 tok/s 分三档（字形 + 固定颜色）。
  *
- * 三档字形各配一个颜色（速度表的"热"隐喻）：
- *   ≤60 青 → 61~150 黄 → ≥151 红
- * 这里的红表示"很快"，不是"坏"（和上下文占用的红不同语境：一个在信息条、
- * 一个在状态栏）。不做亮度呼吸/闪烁：同一档的颜色固定（见 `speedIcon()`）。
+ * 颜色用统一状态三色，与上下文阈值**同一语言**（绿 = 正常、橙 = 警告、红 = 错误）：
+ *   ≤60 慢 → 警告橙（偏低，提醒但不算错） → 61~150 正常 → 成功绿 → ≥151 过快 → 错误红。
+ * 同一档的颜色固定，不做亮度呼吸/闪烁（见 `speedIcon()`）。
+ *
+ * 注：「正常档 = 绿、过快档 = 红」：统一后红色只表达"糟/错误"，
+ * 速度过快和上下文超限一样是红灯；「慢」只是偏慢（橙），不再是红。
  */
 export interface SpeedTier {
 	/** 该档的速度上限（tok/s）。 */
@@ -88,9 +90,9 @@ export interface SpeedTier {
 }
 
 const SPEED_TIERS: readonly SpeedTier[] = [
-	{ max: 60, glyph: "\udb83\udf86", rgb: LEVEL_CYAN }, // U+F0F86 速度表(慢)
-	{ max: 150, glyph: "\udb83\udf85", rgb: LEVEL_YELLOW }, // U+F0F85 速度表(中)
-	{ max: Number.POSITIVE_INFINITY, glyph: "\udb81\udcc5", rgb: LEVEL_RED }, // U+F04C5 速度表(快)
+	{ max: 60, glyph: "\udb83\udf86", rgb: PALETTE_WARN }, // U+F0F86 速度表(慢) = 警告橙
+	{ max: 150, glyph: "\udb83\udf85", rgb: PALETTE_OK }, // U+F0F85 速度表(中) = 成功绿
+	{ max: Number.POSITIVE_INFINITY, glyph: "\udb81\udcc5", rgb: PALETTE_BAD }, // U+F04C5 速度表(快) = 错误红
 ];
 
 /**
@@ -131,7 +133,7 @@ interface TurnStats {
 	hasUsage: boolean;
 }
 
-/** 速度档：≤60 天青 / 61~150 黄 / ≥151 红（未知速度也算最低档）。 */
+/** 速度档：≤60 警告橙 / 61~150 成功绿 / ≥151 错误红（未知速度也算最低档）。 */
 export function speedTier(speed: number | undefined): SpeedTier {
 	const value = speed !== undefined && Number.isFinite(speed) ? speed : 0;
 	for (const tier of SPEED_TIERS) if (value <= tier.max) return tier;

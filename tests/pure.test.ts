@@ -530,24 +530,24 @@ test("computeSessionStats：assistant 收尾后不补尾；user/toolResult 收�
 	assert.equal(live.activeMs, 20_000 + 110_000);
 });
 
-test("配色 A 方案：上下文 <70 青 / <90 黄 / ≥90 红；命中率只在 ≥90 用青色高亮", () => {
-	// 上下文占用（越高越糟）：<70 青、70~89 黄、≥90 红
-	assert.deepEqual(contextPercentRgb(10), [99, 187, 208]);
-	assert.deepEqual(contextPercentRgb(69.9), [99, 187, 208]);
-	assert.deepEqual(contextPercentRgb(70), [227, 179, 65]);
-	assert.deepEqual(contextPercentRgb(89.9), [227, 179, 65]);
-	assert.deepEqual(contextPercentRgb(90), [240, 63, 36]);
-	assert.deepEqual(contextPercentRgb(100), [240, 63, 36]);
+test("配色 A 方案：上下文 <70 成功绿 / <90 警告橙 / ≥90 错误红；命中率只在 ≥90 用成功绿高亮", () => {
+	// 上下文占用（越高越糟）：<70 绿、70~89 橙、≥90 红（统一色板 PALETTE_OK/WARN/BAD）
+	assert.deepEqual(contextPercentRgb(10), [150, 194, 78]);
+	assert.deepEqual(contextPercentRgb(69.9), [150, 194, 78]);
+	assert.deepEqual(contextPercentRgb(70), [240, 148, 93]);
+	assert.deepEqual(contextPercentRgb(89.9), [240, 148, 93]);
+	assert.deepEqual(contextPercentRgb(90), [240, 90, 70]);
+	assert.deepEqual(contextPercentRgb(100), [240, 90, 70]);
 
-	// 缓存命中率：<90 一律中性（不上色），≥90 才有青色高亮；永远不给红/黄
+	// 缓存命中率：<90 一律中性（不上色），≥90 才有成功绿高亮；永远不给红/橙
 	assert.equal(hitRateAccent(40), undefined);
 	assert.equal(hitRateAccent(89.9), undefined);
-	assert.deepEqual(hitRateAccent(90), [99, 187, 208]);
-	assert.deepEqual(hitRateAccent(99.2), [99, 187, 208]);
+	assert.deepEqual(hitRateAccent(90), [150, 194, 78]);
+	assert.deepEqual(hitRateAccent(99.2), [150, 194, 78]);
 
 	// 文案：没有高亮时不带任何颜色序列
 	assert.equal(hitRateText(60.5), "60.5%");
-	assert.ok(hitRateText(95).includes("38;2;99;187;208"));
+	assert.ok(hitRateText(95).includes("38;2;150;194;78"));
 	assert.equal(hitRateText(undefined), "--");
 });
 
@@ -572,8 +572,8 @@ test("renderContextBar：格子数正确、整条一色、档位阈值 <70/<90",
 	assert.equal((full.match(/\x1b\[38;2;/g) ?? []).length, 1, "实心格应只用一段 SGR");
 	assert.equal((full.match(/\x1b\[39m/g) ?? []).length, 1, "整条只需一次前景复位");
 
-	// 整条一个颜色：不逐格渐变（95% 全红、30% 全青，各自只出现一种前景色）
-	for (const [percent, rgb] of [[95, "240;63;36"], [30, "99;187;208"]] as const) {
+	// 整条一个颜色：不逐格渐变（95% 全红、30% 全绿，各自只出现一种前景色）
+	for (const [percent, rgb] of [[95, "240;90;70"], [30, "150;194;78"]] as const) {
 		const colors = new Set(
 			[...renderContextBar(percent, 8).matchAll(/\x1b\[38;2;(\d+;\d+;\d+)m/g)].map((m) => m[1]),
 		);
@@ -1746,9 +1746,13 @@ test("命中率与占用率的语义不能混：命中率不给红黄，占用�
 	assert.equal(levelOf(12), "ok");
 	assert.equal(levelOf(70), "warn");
 	assert.equal(levelOf(99.2), "bad");
+	assert.deepEqual(levelRgb(12), [150, 194, 78]);
+	assert.deepEqual(levelRgb(75), [240, 148, 93]);
+	assert.deepEqual(levelRgb(99.2), [240, 90, 70]);
 	assert.deepEqual(levelRgb(99.2), LEVEL_COLORS.bad);
 
 	// 命中率（越高越好，但只有"高"才高亮；低命中保持中性，不报警）
+	assert.deepEqual(hitRateAccent(99.2), [150, 194, 78]);
 	assert.deepEqual(hitRateAccent(99.2), LEVEL_COLORS.ok);
 	assert.equal(hitRateAccent(70), undefined);
 	assert.equal(hitRateAccent(12), undefined);
@@ -2228,7 +2232,7 @@ test("countSkillStates：已载/启用（不含已载）/总数（含未启用�
 });
 
 test("formatSkillCounts：Skill(已载/启用/总)，只给 loaded 上绿；未知写 -、真零隐藏", () => {
-	const GREEN = "\x1b[38;2;95;191;127m";
+	const GREEN = "\x1b[38;2;150;194;78m";
 
 	// 三个数都知道：只有 loaded 那一位带绿，其余不包 SGR。
 	const known = formatSkillCounts({ loaded: 1, enabled: 2, total: 3 });

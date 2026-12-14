@@ -878,14 +878,14 @@ test("信息条图标：沙漏 4 帧轮转（不上色）+ 速度档字形，宽
 		// 2) 整行宽度全程不变（字形都是 1 列，不会左右抖）
 		assert.equal(new Set(widths).size, 1, `宽度抖动: ${[...new Set(widths)].join(",")}`);
 
-		// 3) 沙漏不再单独上色：整行唯一的 24-bit 前景色是速度图标的三档色（这里落到最低档 = 青）
+		// 3) 沙漏不再单独上色：整行唯一的 24-bit 前景色是速度图标的三档色（这里落到最低档 = 警告橙）
 		assert.deepEqual(
 			[...new Set(colors)],
-			["\x1b[38;2;99;187;208m"],
+			["\x1b[38;2;240;148;93m"],
 			`整行应只有速度图标带色，实际 ${[...new Set(colors)].join(" | ")}`,
 		);
 
-		// 4) 速度图标：本测试里没有真实速度 → 固定落在最低档（天青速度表），
+		// 4) 速度图标：本测试里没有真实速度 → 固定落在最低档（慢 = 警告橙），
 		//    且动画只改亮度不改字形（所以整段采样里只应出现这一个速度字形）
 		const speedGlyphs = new Set();
 		for (const text of plains) {
@@ -910,7 +910,7 @@ test("信息条图标：沙漏 4 帧轮转（不上色）+ 速度档字形，宽
 	}
 });
 
-test("速度图标：3 档字形各配一色（≤60 青 / 61~150 黄 / ≥151 红），不做亮度呼吸", async () => {
+test("速度图标：3 档字形各配一色（≤60 慢 = 橙 / 61~150 正常 = 绿 / ≥151 过快 = 红），不做亮度呼吸", async () => {
 	const infobar = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/infobar.ts", import.meta.url)));
 	const { speedIcon, speedTier } = infobar;
 
@@ -929,18 +929,18 @@ test("速度图标：3 档字形各配一色（≤60 青 / 61~150 黄 / ≥151 �
 	}
 	assert.equal(speedIcon(undefined).glyph, "\udb83\udf86", "无速度数据落到最低档");
 
-	// 2) 一个档位一个颜色（速度表的"热"隐喻），固定色、不做亮度动画
+	// 2) 一个档位一个颜色（正常绿 = 好、慢橙 = 偏低、过快红 = 差），固定色、不做亮度动画
 	const rgbOf = (icon) => {
 		const m = /38;2;(\d+);(\d+);(\d+)/.exec(icon.color);
 		return [Number(m[1]), Number(m[2]), Number(m[3])];
 	};
-	assert.deepEqual(rgbOf(speedIcon(0)), [99, 187, 208], "慢档 = 青");
-	assert.deepEqual(rgbOf(speedIcon(60)), [99, 187, 208], "60 仍是青");
-	assert.deepEqual(rgbOf(speedIcon(61)), [227, 179, 65], "61 进入中档 = 黄");
-	assert.deepEqual(rgbOf(speedIcon(150)), [227, 179, 65], "150 仍在中档");
-	assert.deepEqual(rgbOf(speedIcon(151)), [240, 63, 36], "151 进入快档 = 红");
-	assert.deepEqual(rgbOf(speedIcon(300)), [240, 63, 36], "更快仍是红");
-	assert.deepEqual(rgbOf(speedIcon(undefined)), [99, 187, 208], "无数据落到最低档");
+	assert.deepEqual(rgbOf(speedIcon(0)), [240, 148, 93], "慢档 = 警告橙（偏慢，提醒但不算错）");
+	assert.deepEqual(rgbOf(speedIcon(60)), [240, 148, 93], "60 仍是慢档");
+	assert.deepEqual(rgbOf(speedIcon(61)), [150, 194, 78], "61 进入正常档 = 成功绿");
+	assert.deepEqual(rgbOf(speedIcon(150)), [150, 194, 78], "150 仍在正常档");
+	assert.deepEqual(rgbOf(speedIcon(151)), [240, 90, 70], "151 进入过快档 = 错误红");
+	assert.deepEqual(rgbOf(speedIcon(300)), [240, 90, 70], "更快仍是过快档");
+	assert.deepEqual(rgbOf(speedIcon(undefined)), [240, 148, 93], "无数据落到最低档");
 
 	// 3) 没有任何时间参数：同一速度永远同一颜色（这就是"不做动画"）
 	assert.equal(speedIcon.length, 1, "speedIcon 不应再接受时间参数");
@@ -1139,7 +1139,7 @@ test("状态栏第二行：技能只显示 Skill(已载/启用/总)，不再铺�
 		assert.equal(Number(afterMatch[3]), Number(total0) + 1, after);
 		// loaded 数取绿。
 		const rawAfter = footer.render(120)[1] ?? "";
-		assert.ok(rawAfter.includes("\x1b[38;2;95;191;127m1\x1b[39m"), "loaded 数应取绿");
+		assert.ok(rawAfter.includes("\x1b[38;2;150;194;78m1\x1b[39m"), "loaded 数应取成功绿");
 		noNames(after);
 
 		for (const width of [40, 80, 120]) {
@@ -1212,7 +1212,7 @@ test("输入框边框按思考档位上色（off 默认 / low 青 / high 黄 / m
 		assert.ok(frame.includes("38;2;99;187;208"), `仍应是 low 的青：${JSON.stringify(frame)}`);
 		assert.ok(!frame.includes("38;2;9;9;9"), "不该采用 pi 写入的 ramp 色");
 
-		// bash 模式（! 开头）：边框与 `»` 都用 bashMode（测试主题 → 100,100,100）
+		// bash 模式（! 开头）：边框仍走 bashMode（测试主题 → 100,100,100），但 `»` 用内置工具族色
 		level = "max";
 		const bash = factory(tui, theme, { matches: () => false });
 		bash.setText?.("!ls");
@@ -1220,7 +1220,19 @@ test("输入框边框按思考档位上色（off 默认 / low 青 / high 黄 / m
 		const bashFrame = bashLines[0] ?? "";
 		assert.ok(bashFrame.includes("38;2;100;100;100"), `bash 边框应走 bashMode：${JSON.stringify(bashFrame)}`);
 		const promptLine = bashLines.find((line) => line.includes("»")) ?? "";
-		assert.ok(promptLine.includes("38;2;100;100;100"), `» 应仍用 bashMode 色：${JSON.stringify(promptLine)}`);
+		assert.ok(promptLine.includes("38;2;186;207;101"), `» 应使用内置工具族色：${JSON.stringify(promptLine)}`);
+
+		// 输入符号：`❯` 用用户色（PALETTE_USER），`/`（⌘）用主色（PALETTE_ACCENT）
+		level = "off";
+		const normal = factory(tui, theme, { matches: () => false });
+		normal.setText?.("hello");
+		const normalPrompt = normal.render(40).find((line) => line.includes("❯")) ?? "";
+		assert.ok(normalPrompt.includes("38;2;235;177;13"), `❯ 应使用用户色：${JSON.stringify(normalPrompt)}`);
+
+		const cmd = factory(tui, theme, { matches: () => false });
+		cmd.setText?.("/help");
+		const cmdPrompt = cmd.render(40).find((line) => line.includes("⌘")) ?? "";
+		assert.ok(cmdPrompt.includes("38;2;47;144;185"), `⌘ 应使用主色：${JSON.stringify(cmdPrompt)}`);
 	} finally {
 		for (const handler of localHandlers.get("session_shutdown") ?? []) {
 			await handler({ type: "session_shutdown" });
@@ -2482,7 +2494,7 @@ test("资源面板：alt+r 打开后各宽度渲染合法，计数与技能名�
 	}
 });
 
-test("状态栏缓存命中率：有缓存数据时必须渲染成功，≥90% 才用青色高亮（回归：hitRateText 漏导入）", async () => {
+test("状态栏缓存命中率：有缓存数据时必须渲染成功，≥90% 才用成功绿高亮（回归：hitRateText 漏导入）", async () => {
 	const usage = { input: 1000, output: 500, cacheRead: 9000, cacheWrite: 0, cost: { total: 0.1 } };
 	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const footerData = {
@@ -2541,10 +2553,10 @@ test("状态栏缓存命中率：有缓存数据时必须渲染成功，≥90% �
 	}, "有缓存数据时渲染不能崩（hitRateMuted 必须已导入）");
 	const text = strip(lines.join("\n"));
 	assert.match(text, /Cache\s+90\.0%/, `应显示 90.0%：\n${text}`);
-	// 命中率只有"高"才高亮：90% 命中用青色（99;187;208），不出现黄/红
-	assert.ok(lines.join("").includes("38;2;99;187;208"), "90% 命中应着青色");
-	assert.ok(!lines.join("").includes("38;2;227;179;65"), "命中率不该用黄");
-	assert.ok(!lines.join("").includes("38;2;240;63;36"), "命中率不该用红");
+	// 命中率只有"高"才高亮：90% 命中用成功绿（150;194;78），不出现橙/红
+	assert.ok(lines.join("").includes("38;2;150;194;78"), "90% 命中应着成功绿");
+	assert.ok(!lines.join("").includes("38;2;240;148;93"), "命中率不该用橙");
+	assert.ok(!lines.join("").includes("38;2;240;90;70"), "命中率不该用红");
 });
 
 test("状态栏：上下文色条在第一行右侧、与左侧元信息等宽对称（未占用格子默认色）", async () => {

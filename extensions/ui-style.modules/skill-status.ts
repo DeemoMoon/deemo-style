@@ -17,7 +17,7 @@
  * 由 resource-scan.ts 的扫描负责（经 resource-cache.ts 的 `collectSkillEntries` 取）。
  */
 
-import { ACCENT_GREEN, fg24 } from "./theme.ts";
+import { fg24, PALETTE_OK } from "./theme.ts";
 
 /** 技能加载三态。 */
 export type SkillLoadState = "loaded" | "enabled" | "disabled";
@@ -113,7 +113,7 @@ export function countSkillStates(statuses: readonly SkillStatus[]): KnownSkillCo
  * - 真零（已载与总数都是 0）返回空串，调用方连分隔符一起不拼。
  */
 export function formatSkillCounts(counts: SkillCounts): string {
-	const loadedText = counts.loaded > 0 ? fg24(ACCENT_GREEN, String(counts.loaded)) : String(counts.loaded);
+	const loadedText = counts.loaded > 0 ? fg24(PALETTE_OK, String(counts.loaded)) : String(counts.loaded);
 	if (counts.total === undefined) return `Skill(${loadedText}/-/-)`;
 	const enabled = Math.max(counts.loaded, counts.enabled);
 	const total = Math.max(enabled, counts.total);

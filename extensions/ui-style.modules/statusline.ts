@@ -106,7 +106,7 @@ function ctxSegment(
 	// ▣ / ❑ 都是单列宽（当前字体实测；换字体时留意歧义宽度/墨迹大小）。
 	// 百分比已知时按档位上色（降饱和柔色）；未知（"?"）保持普通文字色。
 	const known = typeof percent === "number" && Number.isFinite(percent);
-	// 百分比文字的颜色：warn 档用更亮的琥珀色（见 contextPercentRgb）
+	// 百分比文字的颜色：按占用档位取统一色板（成功绿/警告橙/错误红，见 contextPercentRgb）
 	const pctText = known
 		? fg24(contextPercentRgb(Math.max(0, Math.min(100, percent))), percentText)
 		: percentText;
