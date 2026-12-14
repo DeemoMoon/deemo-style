@@ -596,9 +596,13 @@ export function framePanel(
 			: "";
 	// 提示过长时先截提示，否则会把底边撑宽。hint 可能自带成功/失败色；
 	// position 单独用 muted，避免主题颜色一直延伸到右侧。
-	const hintText = truncateToWidth(`${hint}${muted(position)}`, Math.max(0, total - 5), "…");
-	const bottomFill = Math.max(0, total - 5 - visibleWidth(hintText));
-	const bottomLine = `${border("╰─")} ${muted(hintText)}${border(` ${"─".repeat(bottomFill)}╯`)}`;
+	const hintText = truncateToWidth(`${hint}${muted(position)}`, Math.max(0, total - 4), "…");
+	const bottomFill = Math.max(0, total - 4 - visibleWidth(hintText));
+	const leftFill = Math.floor(bottomFill / 2);
+	const rightFill = bottomFill - leftFill;
+	const bottomLine = `${border("╰")}${border("─".repeat(leftFill))} ${muted(hintText)} ${border(
+		"─".repeat(rightFill),
+	)}${border("╯")}`;
 
 	const body = rows
 		.slice(top, top + viewport)

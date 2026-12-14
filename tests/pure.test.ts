@@ -1102,6 +1102,11 @@ test("framePanel：边框与所有行等宽，过长的行被截断", () => {
 		for (const line of lines) {
 			assert.equal(visibleWidth(line), inner + 4, `宽度不一致：${visibleWidth(line)}`);
 		}
+		// 底边提示水平居中：左右填充差不超过 1
+		const bottom = lines[lines.length - 1]!;
+		const matched = /^╰(─*) (.*?) (─*)╯$/u.exec(bottom);
+		assert.ok(matched, `底边格式不对：${bottom}`);
+		assert.ok(Math.abs(matched![1]!.length - matched![3]!.length) <= 1, `提示未居中：${bottom}`);
 	}
 });
 

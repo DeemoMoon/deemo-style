@@ -320,11 +320,15 @@ export class ChildResultOverlay implements Component {
 				: "";
 		const hint = truncateToWidth(
 			`${theme.fg("muted", `↑↓ 滚动 · Esc 关闭${position}`)}`,
-			Math.max(0, total - 5),
+			Math.max(0, total - 4),
 			"…",
 		);
-		const bottomFill = Math.max(0, total - 5 - visibleWidth(hint));
-		lines.push(`${border}╰─ ${hint}${border} ${"─".repeat(bottomFill)}╯${RESET_FG}`);
+		const bottomFill = Math.max(0, total - 4 - visibleWidth(hint));
+		const leftFill = Math.floor(bottomFill / 2);
+		const rightFill = bottomFill - leftFill;
+		lines.push(
+			`${border}╰${"─".repeat(leftFill)} ${hint} ${"─".repeat(rightFill)}╯${RESET_FG}`,
+		);
 		return lines;
 	}
 }
