@@ -76,7 +76,7 @@ function firstStringArg(args: unknown): string | undefined {
 /**
  * 参数值 → 标题可用的单行纯文本：只留首行（扫描量有上限），剥掉控制序列。
  *
- * 剥 ANSI 有两个原因：目标是要塞进标题的，参数里带的颜色会打断标题的类别色；
+ * 剥 ANSI 有两个原因：目标要进入 `⎿` 内容窗口，参数里带的颜色会打断统一正文色；
  * 而且 `shortenPathLine` / `truncateToWidth` 的兜底分支会插 `\x1b[0m` 复位。
  */
 function cleanValue(raw: string): string {
@@ -92,7 +92,7 @@ function looksLikePath(text: string): boolean {
 }
 
 /**
- * 一次工具调用的目标；没有可用目标时返回 undefined（标题就只剩工具名）。
+ * 一次工具调用的目标；没有可用目标时返回 undefined（标题与正文都不追加目标）。
  *
  * web 工具显式返回 undefined：`site:… lang:…` 这类 query 和 URL 可能很长，
  * 它们仍在第二行 `⎿`，不进标题（见契约三、3）。

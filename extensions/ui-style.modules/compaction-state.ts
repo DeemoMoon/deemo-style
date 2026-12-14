@@ -31,5 +31,5 @@ export function getActiveCompactionReason(): CompactionReason | undefined {
 export function compactionLabel(reason: CompactionReason | undefined, phase: "running" | "done"): string {
 	if (reason === "overflow") return phase === "running" ? "溢出恢复中" : "溢出恢复完成";
 	if (reason === "threshold") return phase === "running" ? "自动压缩中" : "自动压缩完成";
-	return phase === "running" ? "压缩上下文中" : "压缩完成";
+	return phase === "running" ? "手动压缩中" : "手动压缩完成";
 }

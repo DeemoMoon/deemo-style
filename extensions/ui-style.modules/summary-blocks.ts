@@ -6,7 +6,7 @@
  *
  *   \uF0CFF 压缩完成 · 压缩前 12.3k tok · ⏱ 1.8s
  *     ⎿  摘要第一行…
- *         …（固定 5 行窗口）
+ *         …（统一 4 行内容窗口）
  *         … 还有 N 行（键位 展开）
  *
  *   \uF4CA 分支摘要 · from a1b2c3d4
@@ -61,12 +61,12 @@ import {
 import {
 	connectorLines,
 } from "./connector-text.ts";
+import { contentWindowRows } from "./content-window.ts";
 import {
 	liveTitle,
 	blockTitle,
 } from "./block-clock.ts";
 import {
-	conclusionHead,
 	normalizeNewlines,
 } from "./text-preview.ts";
 import { hiddenLinesHint } from "./pi-shapes.ts";
@@ -93,7 +93,8 @@ export const ICON_COMPACTION = "\uDB83\uDCFF";
 export const ICON_BRANCH = "\uDB85\uDCCA";
 
 /** 摘要块折叠态窗口行数（固定高度，不随摘要长度变化）。 */
-export const SUMMARY_WINDOW_LINES = 5;
+/** 统一块内容窗口总高 4：提示在顶部 + 3 尾部正文。 */
+export const SUMMARY_WINDOW_LINES = 4;
 /**
  * 压缩中"原文窗口"的滚动节拍（毫秒/行）。
  *
@@ -185,6 +186,7 @@ export function summaryTitle(options: {
 	accent: Rgb;
 	meta?: string;
 	elapsedMs?: number;
+	lines?: number;
 	/** 是否显示时钟耗时（分支摘要没有可信计时，改成显示摘要大小）。 */
 	withTimer?: boolean;
 }): string {
@@ -198,13 +200,14 @@ export function summaryTitle(options: {
 			options.meta,
 			options.withTimer === false
 				? undefined
-				: `${ICON_CLOCK} ${options.elapsedMs === undefined ? "--" : formatPanelDuration(options.elapsedMs)}`,
+				: options.elapsedMs === undefined ? undefined : `${ICON_CLOCK} ${formatPanelDuration(options.elapsedMs)}`,
+			options.lines === undefined || options.lines <= 0 ? undefined : `${options.lines} 行`,
 		],
 	});
 }
 
 /**
- * 摘要块视图：标题 + 固定 5 行窗口（折叠）/ 全文（展开）。
+ * 摘要块视图：标题 + 统一 4 行内容窗口（折叠）/ 全文（展开）。
  *
  * 与其它块同一套纪律：本视图只管折行与缩进，超宽由 `CachedView` 统一硬切。
  */
@@ -255,11 +258,23 @@ export class SummaryBlockView extends CachedView {
 			return lines;
 		}
 
-		// 折叠态：固定 5 行正文（看头部）+ 1 行统一提示（提示不占正文额度）。
-		const head = conclusionHead(text, SUMMARY_WINDOW_LINES);
-		lines.push(...wrap(head.lines.join("\n"), true, "text"));
-		if (head.remaining > 0) {
-			lines.push(...wrap(hiddenLinesHint(head.remaining), false, "muted"));
+		// 折叠态统一为「顶部提示 + 3 尾行」；不再使用摘要专属 5 行头部窗口。
+		const window = contentWindowRows(text, contentWidth, {
+			running: false,
+			maxRows: SUMMARY_WINDOW_LINES,
+			hint: (hidden) => hiddenLinesHint(hidden),
+		});
+		if (window.hint !== undefined) {
+			lines.push(...wrap(window.hint, true, "muted"));
+			lines.push(...connectorLines(window.rows.join("\n"), {
+				width,
+				indent: UI_INDENT,
+				useFirst: false,
+				contentWidth,
+				style: (line) => theme.fg("text", line),
+			}));
+		} else {
+			lines.push(...wrap(window.rows.join("\n"), true, "text"));
 		}
 		return lines;
 	}
@@ -286,7 +301,7 @@ interface SummaryPrototype {
 // 每个块的 paddingX/bgFn 只在它自己 render 时被改写，/reload 时 pi 会从消息重建
 // 整个 transcript（实例随之重建），所以 unpatch 无需逐个恢复——放弃恢复，避免泄漏。
 
-/** 给「标题 + 5 行窗口」的组件打补丁（两个块共用）。 */
+/** 给「标题 + 统一 4 行窗口」的组件打补丁（两个块共用）。 */
 function patchSummaryComponent(
 	proto: SummaryPrototype,
 	prefix: string,
@@ -333,6 +348,16 @@ function patchSummaryComponent(
  * 有本地记录时显示「压缩前 → 压缩后（降幅）」，没有就只写压缩前大小
  * （`tokensBefore` 是 pi 落盘的，历史回放也有）。
  */
+function summaryLineCount(summary: unknown): number | undefined {
+	if (typeof summary !== "string" || summary.trim() === "") return undefined;
+	return normalizeNewlines(summary).trim().split("\n").length;
+}
+
+export function compressionPercent(before: number, after: number): number | undefined {
+	if (!Number.isFinite(before) || !Number.isFinite(after) || before <= 0) return undefined;
+	return Math.round(((before - after) / before) * 100);
+}
+
 export function compactionTitle(
 	message: SummaryMessageLike,
 	record: CompactionRecord | undefined = lastCompaction,
@@ -345,9 +370,8 @@ export function compactionTitle(
 	} else if (after === undefined) {
 		meta = `压缩前 ${tokText(before)}`;
 	} else {
-		const saved = before - after;
-		const percent = before > 0 ? Math.round((saved / before) * 100) : 0;
-		meta = `${formatTokens(before)} → ${formatTokens(after)} tok（-${percent}%）`;
+		const percent = compressionPercent(before, after);
+		meta = `${formatTokens(before)} → ${formatTokens(after)} tok${percent === undefined ? "" : `（减少 ${percent}%）`}`;
 	}
 	return summaryTitle({
 		icon: ICON_COMPACTION,
@@ -355,6 +379,7 @@ export function compactionTitle(
 		accent: COMPACTION_ACCENT,
 		meta,
 		elapsedMs: record?.elapsedMs,
+		lines: summaryLineCount(message.summary),
 	});
 }
 
@@ -404,6 +429,7 @@ export function branchTitle(message: SummaryMessageLike): string {
 		accent: BRANCH_ACCENT,
 		meta: parts.length > 0 ? parts.join(" · ") : undefined,
 		withTimer: false,
+		lines: summaryLineCount(summary),
 	});
 }
 
@@ -435,7 +461,7 @@ export function unpatchSummaryBlocks(): void {
 	);
 }
 
-// ---- 压缩中：同款标题 + 5 行窗口（显示"正在被压缩的原文"） ------------------
+// ---- 压缩中：同款标题 + 4 行自动滚动窗口（显示"正在被压缩的原文"） ------------
 
 const INDICATOR_WIDGET_KEY = "ui-style-compaction-indicator";
 
@@ -465,9 +491,8 @@ export function textsFromPreparation(preparation: unknown): string {
 }
 
 /**
- * 压缩中指示视图：标题（扫光 + 耗时）+ **固定 5 行原文内容窗口**显示被压缩的原文尾部。
- * 说明：内容窗口恒为 5 行；窗口上方/下方可能各多一行「… 还有 N 行」提示，故总高
- * 最多 7 行。这是有意的（提示滚动了多少），并非“高度恒定 5 行”的承诺。
+ * 压缩中指示视图：标题（扫光 + 耗时）+ **固定 4 行原文内容窗口**显示被压缩的原文。
+ * 这是输入框工作状态 widget 的自动滚动例外，不是可展开块；正文窗口仍与统一块窗口同为 4 行。
  *
  * pi 不暴露压缩过程生成的摘要流，但 `session_before_compact` 会给出
  * `preparation.messagesToSummarize`——那正是"正在被压缩的原文"，用它填窗口，

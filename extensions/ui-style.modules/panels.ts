@@ -67,6 +67,7 @@ import {
 	getPreviewInput,
 } from "./edit-preview.ts";
 import { webToolPanel } from "./web-tool-panel.ts";
+import { toolTarget } from "./tool-target.ts";
 import {
 	HeaderBodyView,
 	LIVE_PANEL_LINES,
@@ -128,7 +129,7 @@ const PANEL_SPEC_BODIES: Record<string, PanelSpecBody> = {
 	grep: { icon: ICON_SEARCH, label: "Grep", showClock: true },
 	find: { icon: ICON_SEARCH, label: "Find", showClock: true },
 	powershell: { icon: ICON_SEARCH, label: "PowerShell", showClock: true },
-	ls: { icon: ICON_SEARCH, label: "Ls", showClock: false },
+	ls: { icon: ICON_SEARCH, label: "Ls", showClock: true },
 	// 网络工具是扩展注册的工具族：统一用注册工具色；query/URL 留在第二行，不进标题。
 	web_search: {
 		icon: ICON_WEB,
@@ -168,7 +169,7 @@ function simplePanel(spec: PanelHeaderSpec, view: ResultView = previewView): Too
 				theme,
 				context,
 				() => resultOutput(result),
-				{},
+				{ target: toolTarget(spec.toolName, context.args) },
 				view,
 			);
 		},
@@ -224,7 +225,7 @@ function writePanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 				theme,
 				context,
 				() => body,
-				{ emptyLabel: "(空内容)" },
+				{ emptyLabel: "(空内容)", target: toolTarget(spec.toolName, context.args) },
 			);
 		},
 	};
@@ -334,7 +335,7 @@ function editPanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 				theme,
 				context,
 				() => sourceText,
-				{ colorize: colorizeDiffLine },
+				{ colorize: colorizeDiffLine, target: toolTarget(spec.toolName, context.args) },
 			);
 		},
 	};

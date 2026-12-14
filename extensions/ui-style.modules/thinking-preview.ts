@@ -1,5 +1,5 @@
 /**
- * 思考块：计时记录、标题 + 正文两段式（折叠 = ⎿ 12 行尾窗；展开 = pi 的 Markdown）。
+ * 思考块：计时记录、标题 + 正文两段式（折叠 = 统一 4 行窗口；展开 = pi 的 Markdown）。
  *
  * pi 的思考块是「单行标签 / Markdown + 被 MouseRegion 包住的正文」：折叠态只有
  * 一行标签，展开态只剩正文。这里两边都改成「标题 + 正文」——标题永远在，展开只换
@@ -15,9 +15,8 @@ import {
 } from "./motion.ts";
 import {
 	CachedView,
-	hiddenRowCount,
-	tailWindow,
 } from "./tail.ts";
+import { contentWindowRows } from "./content-window.ts";
 import {
 	BlockHeaderView,
 } from "./block-header.ts";
@@ -66,8 +65,10 @@ export interface ThinkingMessageLike {
 
 interface ThinkingTiming extends BlockClock {
 	unknown?: boolean;
+	/** 已收到的思考正文行数，标题只在有正文时显示。 */
+	lines?: number;
 	/**
-	 * 折叠态正文视图（⎿ 12 行尾窗）：跨 updateContent 复用。
+	 * 折叠态正文视图（⎿ 统一 4 行窗口）：跨 updateContent 复用。
 	 *
 	 * pi 每次 updateContent 都把 children 整个重建，`child.child` 是新的 Text；
 	 * 如果这里也新建视图，快照/渲染缓存全部每帧清零——
@@ -156,12 +157,13 @@ function updateThinkingTiming(key: string, active: boolean, now: number): Thinki
 }
 
 /**
- * 折叠态的思考正文：用与工具面板相同的 `⎿` 连接线显示思考链的 12 行尾窗。
+ * 折叠态的思考正文：用与工具面板相同的 `⎿` 连接线显示统一 4 行窗口。
  * 只画正文，标题由 `ThinkingHeaderView` 单独产出；外层 MouseRegion 的点击收起逻辑
  * 不受影响（它包住「标题 + 正文」整块）。
  */
 /** 思考块的内容高度（行）：运行中看过程、完成后看尾部，都不超过这个数。 */
-const THINKING_TAIL_LINES = 12;
+/** 统一块内容窗口总高 4：完成态提示 + 3 尾行；运行态尾 4。 */
+const THINKING_TAIL_LINES = 4;
 /** 尾窗只看最后两段思考、每段最多取这么多字符（避免每帧处理整条链）。 */
 const THINKING_TAIL_TEXTS = 2;
 const THINKING_TAIL_CHARS = 8 * 1024;
@@ -179,9 +181,6 @@ class ThinkingBodyView extends CachedView {
 	/** 窗口内容快照（按 THINKING_REFRESH_MS 节拍更新）。 */
 	private bodySlot = -1;
 	private bodyText = "";
-	/** 隐藏行数（可视行）的缓存键与值：按快照节拍算，不在每帧重排整段文本。 */
-	private hiddenKey = "";
-	private hiddenRows = 0;
 	/**
 	 * 上一拍拼好的整段文本。
 	 *
@@ -246,21 +245,6 @@ class ThinkingBodyView extends CachedView {
 		this.invalidate();
 	}
 
-	/**
-	 * 隐藏的可视行数（与 `tailWindow` 同一节拍缓存）。
-	 *
-	 * 折行整段文本是 O(文本长度)：运行中每帧重算会把「每帧成本只跟窗口大小有关」
-	 * 的承诺打破，所以按快照槽（`bodySlot`，150ms 一拍）算一次。
-	 */
-	private hiddenRowsFor(text: string, visibleRows: number, contentWidth: number): number {
-		const key = `${this.bodySlot}\u0000${this.versionFor(text)}\u0000${visibleRows}\u0000${contentWidth}`;
-		if (key !== this.hiddenKey) {
-			this.hiddenKey = key;
-			this.hiddenRows = hiddenRowCount(text, visibleRows, contentWidth);
-		}
-		return this.hiddenRows;
-	}
-
 	/** 思考是否已经结束（结束态只剩标题 + 定格尾窗，点它展开全文）。 */
 	private get finished(): boolean {
 		return isThinkingFinished(this.record);
@@ -287,7 +271,7 @@ class ThinkingBodyView extends CachedView {
 	}
 
 	/**
-	 * 尾窗（12 行）：运行中与完成后都定格在同一位置；只显示最新内容。
+	 * 尾窗（4 个 visual rows）：运行中取最新内容；完成态有隐藏时顶部提示 + 3 个尾部 visual rows。
 	 * 正文一律唯一灰斜体（标题才用思考色）；顶部不再做“上暗下亮”的渐变，
 	 * 因为色板只允许一个灰。
 	 */
@@ -305,8 +289,13 @@ class ThinkingBodyView extends CachedView {
 		// 按**可视行**取窗口：思考链常常是一整段没有换行，按源行取窗口会被折成
 		// 几十行 → 高度一直变（那就是抖动）。内容按节拍取快照（见 snapshot()）。
 		const joined = this.snapshot(this.joinedFor(parts, finished), finished);
-		const { rows, more } = tailWindow(joined, THINKING_TAIL_LINES, contentWidth);
-		if (rows.length === 0 && !more) return lines;
+		const window = contentWindowRows(joined, contentWidth, {
+			running: !finished,
+			maxRows: THINKING_TAIL_LINES,
+			skipEmptyLines: true,
+			hint: finished ? (hidden) => hiddenLinesHint(hidden) : undefined,
+		});
+		if (window.rows.length === 0 && window.hint === undefined) return lines;
 
 		let firstLine = true;
 		const emit = (segments: string[]): void => {
@@ -318,13 +307,12 @@ class ThinkingBodyView extends CachedView {
 			firstLine = false;
 		};
 
-		// 提示行不算正文（不斜体），也不占 12 行正文额度；正文每行都是同一个唯一灰 + 斜体。
+		// 提示行不算正文（不斜体），也不占 3 个尾部 visual rows；正文每行都是同一个唯一灰 + 斜体。
 		// **运行中不打提示**：内容还在增长，一个跳动的行数每帧都会闪（与工具/web 尾窗同一门槛）。
-		if (more && finished) {
-			const hidden = this.hiddenRowsFor(joined, rows.length, contentWidth);
-			emit(wrapTextWithAnsi(`${sgr(PALETTE_MUTED)}${hiddenLinesHint(hidden)}${RESET_FG}`, contentWidth));
+		if (window.hint !== undefined) {
+			emit(wrapTextWithAnsi(`${sgr(PALETTE_MUTED)}${window.hint}${RESET_FG}`, contentWidth));
 		}
-		for (const row of rows) emit([`${MUTED_ITALIC}${row}${ITALIC_OFF}${RESET_FG}`]);
+		for (const row of window.rows) emit([`${MUTED_ITALIC}${row}${ITALIC_OFF}${RESET_FG}`]);
 		// 静态光标（不闪）表示还在输出；完成后定格，不再有光标。
 		//
 		// 光标占 1 列：满宽的最后一行要先截掉 1 列再拼，否则整行变成 width+1，
@@ -355,7 +343,10 @@ class ThinkingHeaderView extends BlockHeaderView {
 		const finished = isThinkingFinished(record);
 		super(
 			{ icon: ICON_THINKING, label: finished ? "思考" : "思考中…", accent: PALETTE_THINK },
-			() => ({ clock: record.unknown ? undefined : clockText(record) }),
+			() => ({
+				clock: record.unknown ? undefined : clockText(record),
+				lines: record.lines === undefined || record.lines <= 0 ? undefined : `${record.lines} 行`,
+			}),
 			{ running: !finished, startedAt: record.startedAt },
 		);
 	}
@@ -379,7 +370,7 @@ function thinkingHeaderFor(record: ThinkingTiming): ThinkingHeaderView {
 }
 
 /**
- * 思考块：标题 + 正文。折叠正文是 12 行尾窗，展开正文是 pi 自己的 Markdown。
+ * 思考块：标题 + 正文。折叠正文是统一 4 行窗口，展开正文是 pi 自己的 Markdown。
  * 两段都在 pi 的 MouseRegion 里面，所以点标题或点正文都能收起。
  */
 class ThinkingBlockView implements Component {
@@ -418,7 +409,7 @@ function sameStrings(a: readonly string[], b: readonly string[]): boolean {
  * 重建内容后：把每一个 thinking 块都换成「标题 + 正文」两段式（外层仍是 pi 的
  * MouseRegion，点哪都能收起）。
  *
- * - 折叠：正文换成带计时的 12 行尾窗预览；
+ * - 折叠：正文换成带计时的统一 4 行窗口预览；
  * - 展开：正文保留 pi 自己的 Markdown，只在它上面加同一行标题。
  */
 export function applyThinkingHeaders(
@@ -451,6 +442,7 @@ export function applyThinkingHeaders(
 
 		const active = Boolean(isStreaming) && run.end === contentLength - 1;
 		const record = updateThinkingTiming(`${timestamp}:${runIndex}`, active, Date.now());
+		record.lines = run.texts.reduce((total, text) => total + text.split("\n").length, 0);
 		// 与 pi 的判定完全一致：点击过的片段用覆盖值，其余跟随全局 hideThinkingBlock。
 		// （本扩展只在用户未显式切换过时默认折叠，见 updateContent 补丁。）
 		const hidden = overrides?.get(runIndex) ?? Boolean(instance.hideThinkingBlock);

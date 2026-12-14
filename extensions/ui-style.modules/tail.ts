@@ -17,6 +17,9 @@ import type { ThemeLike } from "./theme.ts";
 import {
 	formatIndentedPreview,
 } from "./connector-text.ts";
+import { contentWindowRows } from "./content-window.ts";
+import { targetText } from "./tool-target.ts";
+import type { ToolTarget } from "./tool-target.ts";
 import { ANIMATION_TICK_MS } from "./motion.ts";
 import type {
 	KeyHintFn,
@@ -293,6 +296,14 @@ interface LiveTailOptions {
 	moreHint?: (hidden: number) => string;
 	/** 行着色（默认按"上暗下亮"渐变）。 */
 	colorize?: (line: string, index: number, total: number) => string;
+	/** 使用统一块窗口：完成态总高 4（提示 + 3 尾行），运行态尾 4。 */
+	unifiedWindow?: boolean;
+	/** 工具目标固定在 `⎿` 内容首部；不计入结果尾窗，避免命令/路径被尾窗吃掉。 */
+	pinnedHead?: string;
+	/** 带语义的目标，路径可从左截断保住文件名。 */
+	pinnedTarget?: ToolTarget;
+	/** 空行不占窗口（web 正文/结果清单）。 */
+	skipEmptyLines?: boolean;
 }
 
 /**
@@ -337,6 +348,9 @@ export class LiveTailView extends CachedView {
 		const text = this.source.text();
 		const finished = this.source.finished();
 		const indent = this.options.indent ?? "";
+		if (this.options.unifiedWindow === true) {
+			return this.renderUnifiedLines(width, text, finished, indent);
+		}
 		// 光标要占 1 列：不预留的话，满宽的最后一行会被 CachedView 截成 "…"，
 		// 正好把最新的一个字和光标一起吃掉。
 		const reserveCursor = !finished && this.options.cursor !== false ? 1 : 0;
@@ -381,6 +395,48 @@ export class LiveTailView extends CachedView {
 	}
 
 	/** 默认渐变：第一行 dim、中间 muted、最后一行正常色。 */
+	/** 统一窗口路径：提示固定在顶部，提示占总窗口 4 行中的 1 行。 */
+	private renderUnifiedLines(width: number, text: string, finished: boolean, indent: string): string[] {
+		const reserveCursor = !finished && this.options.cursor !== false ? 1 : 0;
+		const contentWidth = contentWidthOf(width, { nest: indent, extra: reserveCursor });
+		const window = contentWindowRows(text, contentWidth, {
+			running: !finished,
+			maxRows: this.options.maxLines,
+			skipEmptyLines: this.options.skipEmptyLines,
+			hint: this.options.moreHint,
+		});
+		if (window.rows.length === 0 && window.hint === undefined) return [];
+
+		const out: string[] = [];
+		const emit = (line: string, first: boolean): void => {
+			const prefix = first && this.options.firstConnector !== false
+				? PREVIEW_CONNECTOR_FIRST
+				: PREVIEW_CONNECTOR_REST;
+			out.push(UI_INDENT + indent + prefix + line);
+		};
+		if (window.hint !== undefined) emit(this.theme.fg("muted", window.hint), out.length === 0);
+		const pinned = this.options.pinnedTarget
+			? targetText(this.options.pinnedTarget, contentWidth)
+			: this.options.pinnedHead?.trim();
+		if (pinned) {
+			for (const headLine of wrapTextWithAnsi(pinned, contentWidth)) {
+				emit(this.theme.fg("text", headLine), out.length === 0);
+			}
+		}
+		window.rows.forEach((row, index) => {
+			const styled = this.options.colorize
+				? this.options.colorize(row, index, window.rows.length)
+				: this.theme.fg("text", row);
+			emit(styled, out.length === 0);
+		});
+		if (!finished && this.options.cursor !== false && out.length > 0) {
+			const last = out.length - 1;
+			const body = truncateToWidth(out[last] ?? "", Math.max(0, width - 1), "");
+			out[last] = `${body}${this.theme.fg("dim", "▍")}`;
+		}
+		return out;
+	}
+
 	private gradient(line: string, index: number, total: number): string {
 		if (total <= 1) return this.theme.fg("text", line);
 		if (index === total - 1) return this.theme.fg("text", line);

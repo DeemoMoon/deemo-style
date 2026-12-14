@@ -30,10 +30,10 @@ import type {
 import { CachedView, IndentedPreviewView } from "./tail.ts";
 import { BlockHeaderView } from "./block-header.ts";
 import { toolAccent } from "./tool-target.ts";
-import type { ToolTarget } from "./tool-target.ts";
 
 /** 工具框的内容高度（行）：运行中看过程、完成后看尾部，都不超过这个数。 */
-export const LIVE_PANEL_LINES = 3;
+/** 统一块内容窗口：运行中 4 尾行，完成态提示 + 3 尾行。 */
+export const LIVE_PANEL_LINES = 4;
 /**
  * 标题行是否带 “· N 行”。
  * 想严格只留「图标 + 标题 + 时钟 + 耗时」就把这里改成 false。
@@ -53,8 +53,8 @@ export type PanelState = TimerState & {
  * 面板标题的规格：所有工具面板（bash / codemode / read / write / edit /
  * grep / find / ls / powershell）共用同一张表。
  *
- * 标题行 = 共享块标题视图（`block-header.ts`）：`图标 + 工具名 + 目标 · 时钟 + 耗时
- * · N 行`。目标与类别色都由 `tool-target.ts` 按工具名 + args 现算（本规格只带工具名
+ * 标题行 = 共享块标题视图（`block-header.ts`）：`图标 + 工具名 · 时钟 + 耗时
+ * · N 行`。target 由 `tool-target.ts` 按工具名 + args 现算后放入内容窗口（本规格只带工具名
  * 与显示名，避免同一件事写两遍）。
  */
 export interface PanelHeaderSpec {
@@ -67,15 +67,15 @@ export interface PanelHeaderSpec {
 
 
 /** 完成后的 “N 行”（运行中 / 无数据时不显示）。 */
-function lineCountText(state: PanelState, animating: boolean): string | undefined {
-	if (!SHOW_LINE_COUNT || animating) return undefined;
+function lineCountText(state: PanelState, _animating: boolean): string | undefined {
+	if (!SHOW_LINE_COUNT) return undefined;
 	const count = state.resultLines;
 	return count !== undefined && count > 0 ? `${count} 行` : undefined;
 }
 
 /**
- * `PanelHeaderView` 的具名入参：避免 7 个位置参数里尾部 `target` 漏传而无提示。
- * 与 `panel-kit.ts` 的 `panelHeader` 保持同一叫法（`spec` / `getDuration` / `state` / `running` / `theme` / `error` / `target`）。
+ * `PanelHeaderView` 的具名入参：避免多个位置参数漏传而无提示。
+ * 与 `panel-kit.ts` 的 `panelHeader` 保持同一叫法（`spec` / `getDuration` / `state` / `running` / `theme` / `error`）。
  */
 export interface PanelHeaderViewOptions {
 	spec: PanelHeaderSpec;
@@ -84,11 +84,10 @@ export interface PanelHeaderViewOptions {
 	running: boolean;
 	theme: ThemeLike;
 	error?: boolean;
-	target?: ToolTarget;
 }
 
 /**
- * 面板标题视图：共享块标题（图标 + 工具名 + 目标 · 时钟 + 耗时 · N 行）+
+ * 面板标题视图：共享块标题（图标 + 工具名 · 时钟 + 耗时 · N 行）+
  * running 时的“执行中”行。
  *
  * 扫光条件 = 时钟还活着（块已出现且尚未结束）。**不能**用
@@ -102,10 +101,11 @@ export class PanelHeaderView extends BlockHeaderView {
 	private readonly theme: ThemeLike;
 
 	constructor(options: PanelHeaderViewOptions) {
-		const { spec, getDuration, state, running, theme, error = false, target } = options;
+		const { spec, getDuration, state, running, theme, error = false } = options;
 		const animating = state.startedAt !== undefined && state.endedAt === undefined;
 		super(
-			{ icon: spec.icon, label: spec.label, accent: toolAccent(spec.toolName), target },
+			// 目标不进标题；panel-kit 会把完整目标放到内容窗口首部。
+			{ icon: spec.icon, label: spec.label, accent: toolAccent(spec.toolName) },
 			() => ({
 				clock: spec.showClock ? getDuration() : undefined,
 				lines: lineCountText(state, animating),
@@ -209,7 +209,7 @@ export class LsBoxView extends CachedView {
 				contentLines.push(segment);
 			}
 		} else {
-			// 只有展开态会走到这里（收起态是 3 行尾窗）；大目录按源行/可视行封顶。
+			// 只有展开态会走到这里（收起态是统一 4 行窗口）；大目录按源行/可视行封顶。
 			const shown = this.sourceLines.slice(0, MAX_LS_SOURCE_LINES);
 			for (const line of shown) {
 				contentLines.push(
@@ -257,8 +257,8 @@ export const previewView: ResultView = (lines, expanded, isError, theme, extra) 
 	new IndentedPreviewView(lines, expanded, isError, theme, extra);
 
 /** ls 的正文由 LsBoxView 自己折叠/换行，这里只把源行还原成整段文本。 */
-/** ls：展开时用圆角虚线框；收起时和其他工具一样用 3 行尾窗。 */
-// ls 只在展开态用圆角框（收起态一律走 3 行尾窗，见 panelResultBody）。
+/** ls：展开时用圆角虚线框；收起时和其他工具一样用统一 4 行窗口。 */
+// ls 只在展开态用圆角框（收起态一律走统一窗口，见 panelResultBody）。
 export const lsView: ResultView = (lines, _expanded, isError, theme) =>
 	new LsBoxView(lines, isError, theme);
 
