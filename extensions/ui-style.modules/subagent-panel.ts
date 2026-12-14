@@ -46,16 +46,16 @@ import {
 } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import {
-	BAD_RED,
 	BOLD_OFF,
 	BOLD_ON,
 	DIM_GRAY_RGB,
-	OK_GREEN,
+	PALETTE_BAD,
+	PALETTE_OK,
+	PALETTE_WARN,
 	PREVIEW_CONNECTOR_REST,
 	RESET_FG,
 	sgr,
 	UI_INDENT,
-	WARN_YELLOW,
 } from "./theme.ts";
 import type {
 	Rgb,
@@ -277,7 +277,7 @@ function statusLine(
 			const runningNow = child?.status === "running";
 			// 空心 = 未完成，实心 = 已完成；颜色再区分"进行中 / 成功 / 失败"。
 			const glyph = done || bad ? DOT_FILLED : DOT_HOLLOW;
-			const rgb = done ? OK_GREEN : bad ? BAD_RED : runningNow ? WARN_YELLOW : DOT_PENDING_RGB;
+			const rgb = done ? PALETTE_OK : bad ? PALETTE_BAD : runningNow ? PALETTE_WARN : DOT_PENDING_RGB;
 			const pad = Math.max(0, DOT_CELL_WIDTH - visibleWidth(glyph));
 			return `${sgr(rgb)}${glyph}${" ".repeat(pad)}${RESET_FG}`;
 		})

@@ -18,7 +18,7 @@ import { Markdown, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { cleanText } from "./ansi.ts";
 import { fgToken, markdownThemeFor } from "./markdown-theme.ts";
 import { overlayInnerWidthForTerminal } from "./overlay.ts";
-import { CARMINE_DARK, CARMINE_LIGHT, GUTTER, ICON_ASSISTANT_MESSAGE, ICON_USER_MESSAGE, RESET_FG, SKY_BLUE } from "./theme.ts";
+import { CARMINE_DARK, CARMINE_LIGHT, GUTTER, ICON_ASSISTANT_MESSAGE, ICON_USER_MESSAGE, PALETTE_ACCENT, RESET_FG, sgr } from "./theme.ts";
 import { formatTokens, promptTokens } from "./text.ts";
 import { transformUserMarkdown } from "./user-message.ts";
 
@@ -333,7 +333,7 @@ export function historyInnerWidth(terminalCols: number): number {
  *
  * 样式照搬主视图的两套消息样式（颜色/加粗/图标同源）：
  *   问题 = `U+E370` 图标 + 黄色加粗（代码块/表格不加粗，走 `transformUserMarkdown`）；
- *   回复 = `U+E22C` 天蓝图标 + 悬挂缩进到第 2 列（正文不加粗）。
+ *   回复 = `U+E22C` 主色图标 + 悬挂缩进到第 2 列（正文不加粗）。
  * 每轮开头是一条胭脂红分区线（见 `renderHistoryItems` 的注）。
  *
  * Markdown 实例只活在一次渲染里，行字符串留下来给浮层滚动切片（关闭即释放）。
@@ -452,7 +452,7 @@ export function renderHistoryItems(
 			continue;
 		}
 		// 同一轮的正文段合并成一个块：图标只出现在第一行，其余行统一悬挂缩进。
-		const assistantIcon = `${SKY_BLUE}${ICON_ASSISTANT_MESSAGE} ${RESET_FG}`;
+		const assistantIcon = `${sgr(PALETTE_ACCENT)}${ICON_ASSISTANT_MESSAGE} ${RESET_FG}`;
 		lines.push(...renderBlock(item.segments.join("\n\n"), assistantIcon, undefined));
 	}
 

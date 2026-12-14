@@ -15,10 +15,10 @@ import { readFile as readFileAsync, stat as statAsync } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-	BAD_RED,
 	fg24,
 	MUTED,
-	OK_GREEN,
+	PALETTE_BAD,
+	PALETTE_OK,
 	RESET_FG,
 } from "./theme.ts";
 import {
@@ -167,10 +167,10 @@ export function applyPreviewEdits(
 	return { base, content: result };
 }
 
-/** 给统一 diff 的单行上色：+ 绿、- 红、@@ 暗灰、其余原样。 */
+/** 给统一 diff 的单行上色：+ 成功色、- 错误色、@@ 暗灰、其余原样。 */
 export function colorizeDiffLine(line: string): string {
-	if (line.startsWith("+")) return fg24(OK_GREEN, line);
-	if (line.startsWith("-")) return fg24(BAD_RED, line);
+	if (line.startsWith("+")) return fg24(PALETTE_OK, line);
+	if (line.startsWith("-")) return fg24(PALETTE_BAD, line);
 	if (line.startsWith("@@")) return `${MUTED}${line}${RESET_FG}`;
 	return line;
 }

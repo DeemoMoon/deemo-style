@@ -138,6 +138,7 @@ import {
 } from "../extensions/ui-style.modules/context-bar.ts";
 import {
 	applyPreviewEdits,
+	colorizeDiffLine,
 	getPreviewInput,
 	normalizeForFuzzyMatch,
 	resolvePreviewPath,
@@ -3218,4 +3219,92 @@ test("wrapSkillDescription：最多折 2 行，超出在末行加 …", () => {
 	for (const line of lines) assert.ok(visibleWidth(line) <= 20, `超宽：${visibleWidth(line)} ${line}`);
 
 	assert.deepEqual(wrapSkillDescription("   ", 40), [], "空描述不占行");
+});
+
+// ---- ticket 10：其余块换色（摘要 / 子代理 / 历史 / diff） -------------------
+
+test("摘要块：压缩与分支摘要标题都用摘要色 PALETTE_SUMMARY", async () => {
+	const { compactionTitle, branchTitle } = await import("../extensions/ui-style.modules/summary-blocks.ts");
+
+	const compaction = compactionTitle({ tokensBefore: 12345 }, { elapsedMs: 1800, tokensAfter: 4000 });
+	assert.ok(compaction.includes(sgr(PALETTE_SUMMARY)), `压缩摘要标题应用摘要色：${JSON.stringify(compaction)}`);
+	assert.ok(!compaction.includes("177;142;250"), "不再用旧的紫色 ACCENT_VIOLET");
+
+	const branch = branchTitle({ fromId: "a1b2c3d4e5f6", summary: "分支摘要内容" });
+	assert.ok(branch.includes(sgr(PALETTE_SUMMARY)), `分支摘要标题应用摘要色：${JSON.stringify(branch)}`);
+	assert.ok(!branch.includes("177;142;250"), "不再用旧的紫色 ACCENT_VIOLET");
+});
+
+test("子代理：标题用注册工具色、任务行用警告色、状态标记用状态三色（保留压暗）", async () => {
+	const {
+		childTitle,
+		statusMarkText,
+		TASK_TEXT_RGB,
+		ACCENT_SUBAGENT,
+	} = await import("../extensions/ui-style.modules/subagent-data.ts");
+
+	const child = {
+		agent: "scout",
+		task: "做点事",
+		status: "completed" as const,
+		messages: [],
+		stderr: "",
+		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+	};
+	const title = childTitle(child, { startedAt: 1_000, endedAt: 1_500 }, false);
+	assert.deepEqual(ACCENT_SUBAGENT, PALETTE_TOOL_REGISTERED, "子代理标题色 = 注册工具色");
+	assert.ok(title.includes(sgr(PALETTE_TOOL_REGISTERED)), `标题应用注册工具色：${JSON.stringify(title)}`);
+	assert.deepEqual(TASK_TEXT_RGB, PALETTE_WARN, "任务行 = 警告色");
+
+	// 压暗混色策略保留：状态标记比类别色暗一档（向黑混 25%）。
+	const dim = (rgb: typeof PALETTE_OK) => mixRgb(rgb, [0, 0, 0], 0.25);
+	assert.ok(
+		statusMarkText({ kind: "ok" }).includes(sgr(dim(PALETTE_OK))),
+		`成功标记应用压暗后的成功色：${JSON.stringify(statusMarkText({ kind: "ok" }))}`,
+	);
+	assert.ok(
+		statusMarkText({ kind: "fail" }).includes(sgr(dim(PALETTE_BAD))),
+		`失败标记应用压暗后的错误色：${JSON.stringify(statusMarkText({ kind: "fail" }))}`,
+	);
+	assert.ok(
+		statusMarkText({ kind: "running" }).includes(sgr(dim(PALETTE_TOOL_REGISTERED))),
+		`执行中标记应用压暗后的注册工具色：${JSON.stringify(statusMarkText({ kind: "running" }))}`,
+	);
+});
+
+test("历史问答视图：助手图标用主色，用户消息仍为用户色，不再用旧天蓝", async () => {
+	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+	const { ICON_ASSISTANT_MESSAGE, ICON_USER_MESSAGE } = await import("../extensions/ui-style.modules/theme.ts");
+
+	// 主题替身：把 userMessageText 映射到用户色，其余原样。
+	const themed = {
+		appearance: "dark",
+		fg: (token: string, text: string): string =>
+			token === "userMessageText" ? `${sgr(PALETTE_USER)}${text}\x1b[39m` : text,
+	};
+	const history = buildHistoryItems(historyBranch());
+	const view = renderHistoryItems(history.items, {
+		width: 80,
+		theme: themed as never,
+		turns: history.turns,
+		now: new Date(2026, 0, 2, 12, 0, 0).getTime(),
+	});
+	const text = view.lines.join("\n");
+
+	assert.ok(
+		text.includes(`${sgr(PALETTE_ACCENT)}${ICON_ASSISTANT_MESSAGE}`),
+		"助手图标应用主色 PALETTE_ACCENT",
+	);
+	assert.ok(
+		text.includes(`${sgr(PALETTE_USER)}${ICON_USER_MESSAGE}`),
+		"用户图标仍为用户色 PALETTE_USER",
+	);
+	assert.ok(!text.includes("\x1b[38;2;125;211;252m"), "不再用旧天蓝 SKY_BLUE");
+});
+
+test("diff 预览：增加行用成功色、删除行用错误色", async () => {
+	assert.ok(colorizeDiffLine("+ 新增一行").includes(sgr(PALETTE_OK)), "增加行应用 PALETTE_OK");
+	assert.ok(colorizeDiffLine("- 删除一行").includes(sgr(PALETTE_BAD)), "删除行应用 PALETTE_BAD");
+	assert.ok(!colorizeDiffLine("+ 新增一行").includes("63;185;80"), "不再用旧 OK_GREEN");
+	assert.ok(!colorizeDiffLine("- 删除一行").includes("248;81;73"), "不再用旧 BAD_RED");
 });

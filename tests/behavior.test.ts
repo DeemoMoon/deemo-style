@@ -3826,9 +3826,9 @@ test("subagent 面板：进度点只两种字形（●实心/○空心），四�
 		rgb: [Number(m[1]), Number(m[2]), Number(m[3])],
 		glyph: m[4],
 	}));
-	assert.deepEqual(colors[0], { rgb: [63, 185, 80], glyph: "●" }, "成功应是绿色 ●");
-	assert.deepEqual(colors[1], { rgb: [248, 81, 73], glyph: "●" }, "失败应是红色 ●");
-	assert.deepEqual(colors[2], { rgb: [227, 179, 65], glyph: "○" }, "执行中应是黄色 ○");
+	assert.deepEqual(colors[0], { rgb: [...PALETTE_OK], glyph: "●" }, "成功应是成功色 ●");
+	assert.deepEqual(colors[1], { rgb: [...PALETTE_BAD], glyph: "●" }, "失败应是错误色 ●");
+	assert.deepEqual(colors[2], { rgb: [...PALETTE_WARN], glyph: "○" }, "执行中应是警告色 ○");
 	assert.deepEqual(colors[3], { rgb: [110, 110, 110], glyph: "○" }, "未开始应是灰色 ○");
 
 	// 点位固定：每个点 1 列 + 1 空格 = 间距 2
@@ -4334,7 +4334,7 @@ test("压缩中指示：session_before_compact 起表、session_compact 收表",
 	const { setupCompactionIndicator, CompactionIndicatorView, ICON_COMPACTION } = await import(
 		"../extensions/ui-style.modules/summary-blocks.ts"
 	);
-	const { sgr, WARN_YELLOW } = await import("../extensions/ui-style.modules/theme.ts");
+	const { sgr, PALETTE_WARN } = await import("../extensions/ui-style.modules/theme.ts");
 	const before = handlers.get("session_before_compact")?.length ?? 0;
 	const after = handlers.get("session_compact")?.length ?? 0;
 	setupCompactionIndicator({
@@ -4354,7 +4354,7 @@ test("压缩中指示：session_before_compact 起表、session_compact 收表",
 	assert.match(lines.join("\n"), /正在生成摘要/);
 	assertNoRawRgb(lines.join("\n"), "正在生成摘要");
 	assert.ok(
-		raw.some((line) => line.includes(`${sgr(WARN_YELLOW)}正在生成摘要`)),
+		raw.some((line) => line.includes(`${sgr(PALETTE_WARN)}正在生成摘要`)),
 		"压缩中提示应使用 WARN 色",
 	);
 
@@ -4558,7 +4558,7 @@ test("压缩块标题带时钟耗时（紫 + 扫光），输入框指示只有�
 	try {
 		// ① 压缩块：紫色 + 耗时 + 整行扫光（多色）
 		const blockLine = new CompactionIndicatorView({ startedAt: 1_000_000 }, "原文").render(72)[0] ?? "";
-		assert.ok(blockLine.includes("177;142;250"), `块标题应是紫色：${JSON.stringify(strip(blockLine))}`);
+		assert.ok(blockLine.includes(sgr(PALETTE_SUMMARY)), `块标题应是摘要色：${JSON.stringify(strip(blockLine))}`);
 		assert.ok(blockLine.includes(ICON_CLOCK), "块标题应有时钟图标");
 		assert.match(strip(blockLine), /1\.8s/, "块标题应显示耗时");
 		const blockColors = new Set([...blockLine.matchAll(/38;2;\d+;\d+;\d+/g)].map((m) => m[0]));
