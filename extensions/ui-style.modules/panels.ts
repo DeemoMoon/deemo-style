@@ -19,11 +19,11 @@ import {
 	cleanedTailText,
 	usePanelClock,
 	resetOnArgsChange,
-	ToolPanelRenderer,
 	panelHeader,
 	panelResultBody,
 	panelRenderCall,
 } from "./panel-kit.ts";
+import type { ToolPanelRenderer } from "./panel-kit.ts";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type {
 	ExtensionAPI,
@@ -109,34 +109,48 @@ interface EditPanelState extends PanelState {
 // ---- grep / find / powershell / ls 面板配置 ----
 
 /**
- * 全部工具面板的标题规格表：新增面板只要在这里加一条，再在
- * PANEL_FACTORIES 里挂上工厂即可。
+ * 全部工具面板的标题规格：新增面板只要在这里加一条，再在 SPECIAL_PANELS
+ * 里挂上工厂即可。**表键就是工具名**（不再在每行重复 `toolName`）。
+ *
+ * 工具名知识有两处、职责不同：这里的键 = 「有专用面板的工具」；
+ * `tool-target.ts` 的 `CORE_TOOL_NAMES` = 「内置工具族」（只决定类别色与路径取数）。
+ * 内置工具一定有专用面板（回归用例钉住这个子集关系）。
  */
-const PANEL_SPECS: Record<string, PanelHeaderSpec> = {
+type PanelSpecBody = Omit<PanelHeaderSpec, "toolName">;
+
+const PANEL_SPEC_BODIES: Record<string, PanelSpecBody> = {
 	// 内置工具族（pi 自带）：统一用内置工具色。
-	bash: { toolName: "bash", icon: ICON_BASH, label: "Bash", showClock: true },
-	codemode: { toolName: "codemode", icon: ICON_BASH, label: "Codemode", showClock: true },
-	read: { toolName: "read", icon: ICON_READ, label: "Read", showClock: true },
-	write: { toolName: "write", icon: ICON_WRITE, label: "Write", showClock: true },
-	edit: { toolName: "edit", icon: ICON_EDIT, label: "Edit", showClock: true },
-	grep: { toolName: "grep", icon: ICON_SEARCH, label: "Grep", showClock: true },
-	find: { toolName: "find", icon: ICON_SEARCH, label: "Find", showClock: true },
-	powershell: { toolName: "powershell", icon: ICON_SEARCH, label: "PowerShell", showClock: true },
-	ls: { toolName: "ls", icon: ICON_SEARCH, label: "Ls", showClock: false },
+	bash: { icon: ICON_BASH, label: "Bash", showClock: true },
+	codemode: { icon: ICON_BASH, label: "Codemode", showClock: true },
+	read: { icon: ICON_READ, label: "Read", showClock: true },
+	write: { icon: ICON_WRITE, label: "Write", showClock: true },
+	edit: { icon: ICON_EDIT, label: "Edit", showClock: true },
+	grep: { icon: ICON_SEARCH, label: "Grep", showClock: true },
+	find: { icon: ICON_SEARCH, label: "Find", showClock: true },
+	powershell: { icon: ICON_SEARCH, label: "PowerShell", showClock: true },
+	ls: { icon: ICON_SEARCH, label: "Ls", showClock: false },
 	// 网络工具是扩展注册的工具族：统一用注册工具色；query/URL 留在第二行，不进标题。
 	web_search: {
-		toolName: "web_search",
 		icon: ICON_WEB,
 		label: "Search",
 		showClock: true,
 	},
 	web_fetch: {
-		toolName: "web_fetch",
 		icon: ICON_WEB,
 		label: "Fetch",
 		showClock: true,
 	},
 };
+
+/** 工具名 → 标题规格（`toolName` 由表键派生，不重复写）。 */
+const PANEL_SPECS: Record<string, PanelHeaderSpec> = Object.fromEntries(
+	Object.entries(PANEL_SPEC_BODIES).map(([toolName, spec]) => [toolName, { ...spec, toolName }]),
+);
+
+/** 这个工具名是否有专用面板规格（其余走兜底壳）。 */
+export function hasPanelSpec(toolName: string): boolean {
+	return Object.prototype.hasOwnProperty.call(PANEL_SPECS, toolName);
+}
 
 function simplePanel(spec: PanelHeaderSpec, view: ResultView = previewView): ToolPanelRenderer {
 	return {
@@ -176,7 +190,7 @@ function writePanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 			const rawContent = rawArgs?.content;
 			if (typeof rawContent === "string") state.rawContent = rawContent;
 
-			const header = panelHeader(spec, context, theme, getDuration, state, args);
+			const header = panelHeader({ spec, context, theme, getDuration, state });
 			// 参数还在流式（真实执行只有几毫秒，看不到过程）：把正在生成的内容
 			// 用实时尾窗滚动出来，用户能看到"正在写什么"。
 			if (!context.isPartial || typeof rawContent !== "string") return header;
@@ -279,7 +293,7 @@ function editPanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 			state.liveOutput = previewBody !== undefined;
 
 			return new HeaderBodyView(
-				panelHeader(spec, context, theme, getDuration, state, args),
+				panelHeader({ spec, context, theme, getDuration, state }),
 				previewBody,
 			);
 		},
@@ -359,7 +373,7 @@ function genericPanel(toolName: string): ToolPanelRenderer {
 /** 注册全部工具面板渲染器（专用表命中用专用壳，其余一律走兜底壳，不交还 pi）。 */
 export function registerToolRenderers(pi: ExtensionAPI): void {
 	pi.registerToolRenderer((toolName, next) => {
-		if (Object.prototype.hasOwnProperty.call(PANEL_FACTORIES, toolName)) {
+		if (hasPanelSpec(toolName)) {
 			return PANEL_FACTORIES[toolName]!();
 		}
 		// 其它扩展（如 subagent）注册的 renderer 优先；都没人接才用兜底壳。

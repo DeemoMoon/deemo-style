@@ -10,7 +10,7 @@
 _Avoid_: 卡片、单元、行
 
 **块标题（block title）**：
-块首行「图标 + 名称 + 可选目标 + 耗时 + 行数」的统一形状，由共享块标题视图（`block-header.ts` 的 `BlockHeaderView`）产出，别在各块里各拼一套；`blockTitle()` 只是它的上色/扫光原语。
+块首行「图标 + 名称 + 可选目标 + 耗时 + 行数」的统一形状。工具 / 思考 / 技能横幅走共享块标题视图（`block-header.ts` 的 `BlockHeaderView`，按宽度降级）；摘要 / 子代理标题直接调 `blockTitle()` 这个上色/扫光原语拼固定 extras（它们没有目标、不参与宽度降级）。新增会降级的标题先接共享视图，别在块里另拼一套。
 _Avoid_: 表头、header
 
 **目标（target）**：

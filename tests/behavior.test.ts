@@ -221,6 +221,7 @@ test("B11 thinking：窗口 12 行，运行中/完成后都定格尾巴", () => 
 		assert.ok(streaming.some((line) => line.includes("思考中…")), "运行中标题应为「思考中…」（中文省略号）");
 		assert.ok(streaming.some((line) => line.includes("第 20 步")), "运行中也显示尾部");
 		assert.ok(streaming.join("").includes("▍"), "运行中末行应有光标");
+		assert.ok(!streaming.some((line) => line.includes("还有")), "运行中的尾窗不打折叠提示（行数每帧会闪）");
 	} finally {
 		Date.now = realNow;
 	}
@@ -365,7 +366,21 @@ test("思考块：多个连续 thinking 段都必须进预览（cacheKey 不能�
 	const out = strip(component.render(80).join("\n"));
 	assert.ok(out.includes("A-20"), `应能看到第一段的尾部：\n${out}`);
 	assert.ok(out.includes("B-3"), `应能看到最后一段：\n${out}`);
-	assert.match(out, /… 还有 \d+ 行/, `内容被截断时应提示：\n${out}`);
+	assert.doesNotMatch(out, /… 还有 \d+ 行/, "运行中不打折叠提示");
+
+	// 结束后同一段内容再渲染：有隐藏内容才打统一提示。
+	component.updateContent(
+		{
+			content: [
+				{ type: "thinking", thinking: a },
+				{ type: "thinking", thinking: b },
+			],
+			timestamp: 22,
+		},
+		false,
+	);
+	const done = strip(component.render(80).join("\n"));
+	assert.match(done, /… 还有 \d+ 行/, `内容被截断时应提示：\n${done}`);
 });
 
 test("思考块：结束时同一拍内的等长改写也要立刻显示（joinedFor 快照对齐）", () => {
@@ -1758,9 +1773,18 @@ test("思考块：整段无换行也不会把窗口撑高（可视行封顶 12�
 			.render(100)
 			.map(strip)
 			.filter((line) => line.trim() !== "");
-		// 1 行标题 + 1 行提示 + ≤12 行窗口
-		assert.ok(lines.length <= 20, `窗口应被可视行封顶，实际 ${lines.length} 行`);
-		assert.match(lines.join("\n"), /… 还有 \d+ 行/, "应打统一提示");
+		// 1 行标题 + ≤12 行窗口；运行中不打提示（内容还在增长）
+		assert.ok(lines.length <= 14, `窗口应被可视行封顶，实际 ${lines.length} 行`);
+		assert.doesNotMatch(lines.join("\n"), /… 还有 \d+ 行/, "运行中不打折叠提示");
+
+		// 结束后：同一窗口 + 1 行统一提示，高度仍封顶。
+		comp.updateContent(msg, false);
+		const done = comp
+			.render(100)
+			.map(strip)
+			.filter((line) => line.trim() !== "");
+		assert.ok(done.length <= 20, `完成后窗口也不该撑高，实际 ${done.length} 行`);
+		assert.match(done.join("\n"), /… 还有 \d+ 行/, "结束后应打统一提示");
 	} finally {
 		Date.now = realNow;
 	}
@@ -3412,6 +3436,9 @@ test("subagent 面板 renderResult：并行/链式显示状态行 + 每个任务
 	assert.match(text, /worker 的结论/, "应显示 worker 自己的结论");
 	assert.doesNotMatch(text, /→ read/, "折叠态不该列出工具调用");
 	assert.doesNotMatch(text, /^\s*Total\b/m, "不再有独立的 Total 行");
+	// 折叠态提示走用户键位 + 中文，不再硬编码英文 `(Ctrl+O to expand)`。
+	assert.match(text, /（.*展开）/, `折叠态应有中文展开提示：\n${text}`);
+	assert.doesNotMatch(text, /Ctrl\+O to expand/, "不再硬编码英文展开提示");
 
 	// 链式：带 Step 编号
 	const chain = {
@@ -3531,10 +3558,11 @@ test("subagent 面板：并行运行中仍保留每个子代理的分组标题",
 	assert.doesNotMatch(text, /⎿\s+\uF4BE/, "块标题不该再带 ⎿");
 });
 
-test("subagent 面板：状态标记（󰈑 / ✓ / ✗）是静态字形，颜色比标题暗", async () => {
-	const { statusMark, statusMarkText, statusMarkGlyph, ACCENT_SUBAGENT } = await import(
+test("subagent 面板：状态标记（󰈑 / ✓ / ✗）是静态字形，颜色向黑压暗一档", async () => {
+	const { statusMark, statusMarkText, statusMarkGlyph } = await import(
 		"../extensions/ui-style.modules/subagent-data.ts"
 	);
+	const { mixRgb } = await import("../extensions/ui-style.modules/theme.ts");
 
 	const running = statusMark([subagentChild({ status: "running" })], true);
 	assert.equal(running.kind, "running");
@@ -3542,9 +3570,12 @@ test("subagent 面板：状态标记（󰈑 / ✓ / ✗）是静态字形，颜�
 	const rgb = /38;2;(\d+);(\d+);(\d+)/.exec(runningText);
 	assert.ok(rgb, `执行中标记应有 24-bit 颜色：${runningText}`);
 	const [r, g, b] = rgb.slice(1).map(Number);
-	assert.ok(b > r, `应是蓝色系：${r},${g},${b}`);
+	const dim = (value: typeof PALETTE_WARN) => mixRgb(value, [0, 0, 0], 0.25);
+	// 契约：运行标记 = PALETTE_WARN（与完成/失败同用状态三色），再向黑压暗一档。
+	assert.deepEqual([r, g, b], [...dim(PALETTE_WARN)], `执行中标记应是压暗后的警告色：${r},${g},${b}`);
+	assert.ok(r > b, `应是暖色系（警告橙）：${r},${g},${b}`);
 	const lum = (x, y, z) => 0.299 * x + 0.587 * y + 0.114 * z;
-	assert.ok(lum(r, g, b) < lum(...ACCENT_SUBAGENT) - 10, "标记应比标题暗");
+	assert.ok(lum(r, g, b) < lum(...PALETTE_WARN), "压暗后应比原警告色暗");
 	assert.notDeepEqual([r, g, b], [227, 179, 65], "不能是原来的警告黄");
 
 	assert.equal(statusMarkGlyph(running), "\uDB80\uDE11");
@@ -5575,7 +5606,9 @@ test("A1 回归：Loader 补丁重复打（/reload）也只包一层，unpatch �
 });
 
 test("主题调色板独立注入：session_start 写入新色板，session_shutdown 全部还原", async () => {
-	const { setupThemePalette } = await import("../extensions/ui-style.modules/theme-palette.ts");
+	const { setupThemePalette, themePaletteFgTokens, themePaletteBgTokens } = await import(
+		"../extensions/ui-style.modules/theme-palette.ts"
+	);
 	const { sgr, PALETTE_ACCENT, PALETTE_MUTED, PALETTE_BAD, PALETTE_WARN, PALETTE_USER, FEATURES } = await import(
 		"../extensions/ui-style.modules/theme.ts"
 	);
@@ -5591,9 +5624,12 @@ test("主题调色板独立注入：session_start 写入新色板，session_shut
 
 	const PI_FG = "\x1b[38;2;1;1;1m";
 	const PI_BG = "\x1b[48;2;2;2;2m";
+	// fg/bg 的 token 清单与写入值同源（不再手工双维护）。
+	const fgKeys = Object.keys(themePaletteFgTokens("truecolor"));
+	const bgKeys = Object.keys(themePaletteBgTokens());
 	const mkTheme = () => ({
-		fgAnsi: new Map([["userMessageText", PI_FG]]),
-		bgAnsi: new Map([["userMessageBg", PI_BG]]),
+		fgAnsi: new Map(fgKeys.map((key) => [key, PI_FG])),
+		bgAnsi: new Map(bgKeys.map((key) => [key, PI_BG])),
 		getColorMode: () => "truecolor",
 		appearance: "dark",
 	});
@@ -5615,6 +5651,7 @@ test("主题调色板独立注入：session_start 写入新色板，session_shut
 	assert.equal(first.fgAnsi.get("error"), sgr(PALETTE_BAD));
 	assert.equal(first.fgAnsi.get("warning"), sgr(PALETTE_WARN));
 	assert.equal(first.bgAnsi.get("userMessageBg"), "\x1b[49m", "用户消息无背景");
+	assert.ok(fgKeys.every((key) => first.fgAnsi.get(key) !== PI_FG), "所有 fg token 都应被色板改写");
 	assert.notEqual(second.fgAnsi.get("userMessageText"), PI_FG, "第二个实例也必须被改");
 	assert.equal(bare.bgAnsi.get("userMessageBg"), "\x1b[49m");
 
@@ -5624,6 +5661,8 @@ test("主题调色板独立注入：session_start 写入新色板，session_shut
 	for (const handler of shutdownHandlers) handler({ type: "session_shutdown" });
 	assert.equal(first.fgAnsi.get("userMessageText"), PI_FG, "旧实例必须一起还原");
 	assert.equal(first.bgAnsi.get("userMessageBg"), PI_BG);
+	assert.ok(fgKeys.every((key) => first.fgAnsi.get(key) === PI_FG), "所有 fg token 都要还原到原值");
+	assert.ok(bgKeys.every((key) => first.bgAnsi.get(key) === PI_BG), "所有 bg token 都要还原到原值");
 	assert.equal(second.fgAnsi.get("userMessageText"), PI_FG);
 	assert.equal(bare.fgAnsi.has("userMessageText"), false, "原本没有的 token 还原后必须删掉");
 	assert.equal(bare.bgAnsi.has("userMessageBg"), false);

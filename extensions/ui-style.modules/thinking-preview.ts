@@ -33,6 +33,8 @@ import type {
 } from "./block-clock.ts";
 import {
 	ICON_THINKING,
+	ITALIC_OFF,
+	MUTED_ITALIC,
 	PALETTE_MUTED,
 	PALETTE_THINK,
 	PREVIEW_CONNECTOR_FIRST,
@@ -41,6 +43,7 @@ import {
 	RESET_FG,
 	sgr,
 } from "./theme.ts";
+import { textVersion } from "./content-version.ts";
 import { resetRenderedLines } from "./render-stats.ts";
 import { hiddenLinesHint } from "./pi-shapes.ts";
 
@@ -189,6 +192,18 @@ class ThinkingBodyView extends CachedView {
 	private joinedSlot = -1;
 	private joinedText = "";
 	private joinedKey = "";
+	/** 末段文本 → 版本号：`cacheKey()` 每帧都会问，按字符串引用复用避免重复哈希。 */
+	private versionText: string | undefined;
+	private versionValue = 0;
+
+	/** 内容版本号（等长改写也换号）；只在文本引用变化时重算。 */
+	private versionFor(text: string): number {
+		if (this.versionText !== text) {
+			this.versionText = text;
+			this.versionValue = textVersion(text);
+		}
+		return this.versionValue;
+	}
 
 	/** 这一拍要显示的整段文本（按节拍缓存拼接结果）。 */
 	private joinedFor(parts: readonly string[], finished: boolean): string {
@@ -238,7 +253,7 @@ class ThinkingBodyView extends CachedView {
 	 * 的承诺打破，所以按快照槽（`bodySlot`，150ms 一拍）算一次。
 	 */
 	private hiddenRowsFor(text: string, visibleRows: number, contentWidth: number): number {
-		const key = `${this.bodySlot}\u0000${text.length}\u0000${visibleRows}\u0000${contentWidth}`;
+		const key = `${this.bodySlot}\u0000${this.versionFor(text)}\u0000${visibleRows}\u0000${contentWidth}`;
 		if (key !== this.hiddenKey) {
 			this.hiddenKey = key;
 			this.hiddenRows = Math.max(0, visualRowCount(text, contentWidth) - visibleRows);
@@ -252,22 +267,23 @@ class ThinkingBodyView extends CachedView {
 	}
 
 	/**
-	 * 缓存键：finished 状态 + 快照末段长度（+ 运行中的扫光相位）。
+	 * 缓存键：finished 状态 + 末段内容的版本号（+ 运行中的扫光相位）。
 	 *
-	 * 流式中标题的耗时/扫光和内容都在变，每帧都要重画；结束后标题定型、
-	 * 只留一行，缓存重新生效。
+	 * 只用 `text.length` 的话，等长改写会撞键；内容版本号（`textVersion`）对任意
+	 * 位置的等长改写都会换号。运行中的扫光相位本来每帧就变，所以流式时仍每帧重画。
 	 */
 	protected override cacheKey(now: number): string {
 		const last = this.texts[this.texts.length - 1] ?? "";
 		const finished = this.finished;
+		const version = this.versionFor(last);
 		// cacheKey() 必须是纯的：绝不能调用 snapshot()。
 		//
 		// snapshot() 会把“这一拍该显示的文本”写进 bodyText 并推进 bodySlot；
 		// cacheKey 用 last、renderLines 用 joined，一旦在 cacheKey 里写入 last，
 		// renderLines 在同一 slot 内就无法再用 joined 覆盖，运行中会只显示最后一段。
 		// 内容变化由 update() 的 invalidate() 负责；运行中的扫光由 shimmerFrame 驱动。
-		if (finished) return `${last.length}:done`;
-		return `${last.length}:${shimmerFrame(this.record.startedAt, now)}`;
+		if (finished) return `${version}:done`;
+		return `${version}:${shimmerFrame(this.record.startedAt, now)}`;
 	}
 
 	/**
@@ -291,7 +307,6 @@ class ThinkingBodyView extends CachedView {
 		const joined = this.snapshot(this.joinedFor(parts, finished), finished);
 		const { rows, more } = tailWindow(joined, THINKING_TAIL_LINES, contentWidth);
 		if (rows.length === 0 && !more) return lines;
-		const hidden = more ? this.hiddenRowsFor(joined, rows.length, contentWidth) : 0;
 
 		let firstLine = true;
 		const emit = (segments: string[]): void => {
@@ -304,7 +319,9 @@ class ThinkingBodyView extends CachedView {
 		};
 
 		// 提示行不算正文（不斜体），也不占 12 行正文额度；正文每行都是同一个唯一灰 + 斜体。
-		if (more) {
+		// **运行中不打提示**：内容还在增长，一个跳动的行数每帧都会闪（与工具/web 尾窗同一门槛）。
+		if (more && finished) {
+			const hidden = this.hiddenRowsFor(joined, rows.length, contentWidth);
 			emit(wrapTextWithAnsi(`${sgr(PALETTE_MUTED)}${hiddenLinesHint(hidden)}${RESET_FG}`, contentWidth));
 		}
 		for (const row of rows) emit([`${MUTED_ITALIC}${row}${ITALIC_OFF}${RESET_FG}`]);
@@ -321,11 +338,6 @@ class ThinkingBodyView extends CachedView {
 		return lines;
 	}
 }
-
-/** 斜体复位（思考正文是斜体；标题、光标这些非斜体行前面先取消斜体）。 */
-const ITALIC_OFF = "\x1b[23m";
-/** 思考正文的统一视觉：唯一灰 + 斜体。 */
-const MUTED_ITALIC = `${sgr(PALETTE_MUTED)}\x1b[3m`;
 
 /** 思考是否已经结束（未知耗时 / 已定格都算）。折叠与展开共用同一判定。 */
 function isThinkingFinished(record: ThinkingTiming): boolean {

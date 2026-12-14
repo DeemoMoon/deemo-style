@@ -40,26 +40,10 @@ export interface PaletteTheme {
 /** 用户消息背景：pi 默认会给 `userMessageBg` 上色，这里改成无背景（与旧行为一致）。 */
 const NO_BACKGROUND = "\x1b[49m";
 
-/** 本模块会写入 fg 的 token 名（restore 时逐个还原）。 */
-const FG_TOKENS = [
-	"userMessageText",
-	"mdCode",
-	"mdCodeBlockBorder",
-	"mdLink",
-	"mdQuote",
-	"mdQuoteBorder",
-	"mdHr",
-	"mdListBullet",
-	"accent",
-	"muted",
-	"dim",
-	"error",
-	"warning",
-	"borderMuted",
-	"thinkingText",
-] as const;
+/** 本模块会写入 fg 的 token 名（restore 时逐个还原；键与写入值同源，避免两处手工维护）。 */
+const FG_TOKENS = Object.keys(themePaletteFgTokens("truecolor"));
 /** 本模块会写入 bg 的 token 名。 */
-const BG_TOKENS = ["userMessageBg"] as const;
+const BG_TOKENS = Object.keys(themePaletteBgTokens());
 
 /** 统一色板 → 主题 fg token 的 ANSI 值（纯函数，便于测试「角色 → 值」）。 */
 export function themePaletteFgTokens(mode: ColorMode): Record<string, string> {
@@ -95,6 +79,11 @@ export function themePaletteBgTokens(): Record<string, string> {
 
 /** 已打过补丁的 Theme 实例（pi 换外观会新建实例，旧的也要能还原）。 */
 const patchedThemes = new Set<PaletteTheme>();
+/**
+ * 上一次刷过色板的实例。切外观后 pi 会新建 Theme；同一个实例不必每帧重写
+ * `fgAnsi`/`bgAnsi`（用户消息的 markdown transformer 每帧都会调到这里）。
+ */
+let lastAppliedTheme: PaletteTheme | undefined;
 
 /**
  * 当前会话的 `ui` 引用：供 markdown transformer 在切换外观后把新 Theme 实例补刷一遍。
@@ -102,9 +91,11 @@ const patchedThemes = new Set<PaletteTheme>();
  */
 let activeUi: ExtensionContext["ui"] | undefined;
 
-/** 把统一色板刷到当前 Theme 实例（切外观后新实例也能补上；无会话时 no-op）。 */
+/** 把统一色板刷到当前 Theme 实例（只在实例变化时写入；无会话时 no-op）。 */
 export function refreshThemePalette(): void {
-	if (activeUi) applyThemePalette(activeUi.theme as unknown as PaletteTheme);
+	const theme = activeUi?.theme as unknown as PaletteTheme | undefined;
+	if (theme === undefined || theme === lastAppliedTheme) return;
+	applyThemePalette(theme);
 }
 
 /**
@@ -130,6 +121,7 @@ export function applyThemePalette(theme: PaletteTheme): void {
 		if (theme.fgAnsi) patchMapSlots(theme.fgAnsi, themePaletteFgTokens(mode));
 		if (theme.bgAnsi) patchMapSlots(theme.bgAnsi, themePaletteBgTokens());
 		patchedThemes.add(theme);
+		lastAppliedTheme = theme;
 	} catch {
 		// 主题尚未初始化，或 pi 内部结构变化：尽力而为，不炸调用方。
 	}
@@ -146,4 +138,5 @@ export function restoreThemePalette(): void {
 		}
 	}
 	patchedThemes.clear();
+	lastAppliedTheme = undefined;
 }

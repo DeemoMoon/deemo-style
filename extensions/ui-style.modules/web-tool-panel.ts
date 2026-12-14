@@ -93,6 +93,8 @@ export class SearchWindowView extends CachedView {
 	private readonly theme: ThemeLike;
 	/** 折叠提示的键位跟随用户的 keybindings.json。 */
 	private readonly keyHint?: KeyHintFn;
+	/** 全文可视行数（仅完成态用）：按 contentWidth 缓存，宽度不变就不重扫全文。 */
+	private totalRowsCache: { contentWidth: number; rows: number } | undefined;
 
 	constructor(
 		sourceLines: readonly string[],
@@ -143,11 +145,7 @@ export class SearchWindowView extends CachedView {
 		// 运行中不打：内容还在增长，一个跳动的数字每帧都会闪。
 		if (!this.tail) {
 			const visibleRows = window.length;
-			const totalRows = visualRowCount(
-				this.sourceLines.filter((line) => line.trim() !== "").join("\n"),
-				contentWidth,
-			);
-			const hidden = totalRows - visibleRows;
+			const hidden = this.totalRows(contentWidth) - visibleRows;
 			if (hidden > 0) {
 				lines.push(
 					...connectorLines(hiddenLinesHint(hidden, this.keyHint), {
@@ -161,6 +159,17 @@ export class SearchWindowView extends CachedView {
 			}
 		}
 		return lines;
+	}
+
+	/** 全文按当前宽度折行后的可视行数（源行固定，同一宽度只算一次）。 */
+	private totalRows(contentWidth: number): number {
+		if (this.totalRowsCache?.contentWidth === contentWidth) return this.totalRowsCache.rows;
+		const rows = visualRowCount(
+			this.sourceLines.filter((line) => line.trim() !== "").join("\n"),
+			contentWidth,
+		);
+		this.totalRowsCache = { contentWidth, rows };
+		return rows;
 	}
 }
 
@@ -190,7 +199,7 @@ export function webToolPanel(
 			// 已经有参数了就别再打“执行中…”：标题在扫光、时钟在走，下面还有内容。
 			if (arg !== "") state.liveOutput = true;
 			// 目标留空：query / URL 走第二行的参数行（不进标题）。
-			const header = panelHeader(spec, context, theme, getDuration, state, args);
+			const header = panelHeader({ spec, context, theme, getDuration, state });
 			return arg === "" ? header : new HeaderBodyView(header, new ArgLineView(arg, theme));
 		},
 

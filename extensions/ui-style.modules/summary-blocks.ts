@@ -517,6 +517,9 @@ export class CompactionIndicatorView extends CachedView {
 		const offset = Math.min(maxOffset, Math.floor(Math.max(0, elapsed) / SUMMARY_SCROLL_MS));
 		const windowLines = sourceLines.slice(offset, offset + SUMMARY_WINDOW_LINES);
 
+		// 压缩指示器是**运行中的自动滚动窗口**：上面/下面还有多少行只是位置提示，
+		// 不是用户可展开的折叠块，所以不用 `hiddenLinesHint()` 的「（键位 展开）」句式；
+		// 省略号统一中文 `…`，与其它运行中文案一致。
 		let first = true;
 		const above = offset;
 		if (above > 0) {
