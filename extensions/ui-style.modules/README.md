@@ -45,7 +45,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `render-stats.ts` | **助手消息的渲染行数统计**：按消息时间戳记账（有界 200 条）、同毫秒用仲裁序号取最新；读者是 `reading.ts`（整轮结束后要不要跳回回复开头）。拆出来是因为**读者在别的模块** |
 | `thinking-preview.ts` | **思考块**：计时记录（`<timestamp>:<runIndex>`，上限 500）、折叠态预览视图（⎿ + 12 行尾窗，跨 `updateContent` 复用实例）、标题（思考中... / 思考 + 时钟）；`applyThinkingHeaders` 把 pi 的单行标签换成这套，补丁本体仍在 `assistant.ts` |
 | `assistant.ts` | 助手消息原型补丁：悬挂缩进 / 去背景 / 删围栏行 / 图标、**鼠标坐标换算（`mapMouseToRaw`）**、子块布局分析；用 pi-tui `Container.childLines.parts` 复用刚渲染的布局量高度
-| `skill-banner.ts` | 技能调用横幅原型补丁 |
+| `skill-banner.ts` | 技能调用横幅原型补丁：共享块标题（`图标 技能名 · 已载`，摘要色）+ 折叠正文（frontmatter 描述，最多 2 行 + `…`；回退正文前 3 行）+ 展开态自有 Markdown 全文（无 `[skill]`）；`readSkillDescription` 按 location 缓存 |
 | `bash-exec.ts` | `!` 内联命令的绿色圆角框（原型补丁） |
 | `user-message.ts` | 用户消息样式 + markdown 变换（加粗/图标/h3~h6 改写）；只管字形与缩进（原型补丁可逆）。主题 token 的改写已拆到 `theme-palette.ts` |
 | `editor.ts` | 圆角输入框 + 输入符号 + 工作中呼吸文案；圆角框的 `borderColor` 由自己按档位算（`thinkingBorderRgb()`：off 默认 / low 青 / high 黄 / max 红），pi 写入的 7 档 ramp 被忽略；输入符号 `❯`/`⌘`(`/`)/`»`(`!`) 分别用用户色/主色/内置工具色（边框色与符号色互不影响，`!` 边框仍走 `bashMode`）；命令菜单选中箭头的 `selectList.selectedText` 是槽位补丁，`session_shutdown` 时还原 |
@@ -136,7 +136,8 @@ bash tests/run.sh   # 在仓库根目录
 2. `bash-exec.ts`：**完全替换**了 `BashExecutionComponent.updateDisplay`，
    并复用 `outputLines` / `status` / `exitCode` / `loader` / `truncationResult` /
    `fullOutputPath` / `colorKey`（失败时会退回 pi 自己的 `updateDisplay`）。
-3. `skill-banner.ts`：`setPaddingX` / `setBgFn` / `expand` / `skillBlock`。
+3. `skill-banner.ts`：`setPaddingX`（恒压 0）/ `setBgFn` / `expanded` / `skillBlock`
+   （`name` / `location` / `content`）/ `markdownTheme`（展开态直接用它渲染全文）。
 4. `panels.ts`：`renderShell: "self"` 的渲染上下文（`state` / `lastComponent` /
    `durationMs` / `invalidate()`）。
    **`renderCall` 拿不到 `details`**（只有 args），实时数据只走 partial 的

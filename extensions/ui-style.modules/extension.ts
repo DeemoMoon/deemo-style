@@ -62,7 +62,11 @@ import {
 	setupCompactionIndicator,
 	unpatchSummaryBlocks,
 } from "./summary-blocks.ts";
-import { patchSkillBanner, unpatchSkillBanner } from "./skill-banner.ts";
+import {
+	patchSkillBanner,
+	resetSkillDescriptionCache,
+	unpatchSkillBanner,
+} from "./skill-banner.ts";
 import { patchBashExec, unpatchBashExec } from "./bash-exec.ts";
 import {
 	patchUserMessagePad,
@@ -96,7 +100,15 @@ export default function (pi: ExtensionAPI): void {
 			resetThinkingTimings,
 		);
 	}
-	if (FEATURES.skillBanner) withPrototypePatch(pi, patchSkillBanner, unpatchSkillBanner);
+	// 技能描述按 location 缓存：会话结束清掉，免得换了技能文件还读旧值。
+	if (FEATURES.skillBanner) {
+		withPrototypePatch(
+			pi,
+			patchSkillBanner,
+			unpatchSkillBanner,
+			resetSkillDescriptionCache,
+		);
+	}
 	if (FEATURES.bashExecBox) withPrototypePatch(pi, patchBashExec, unpatchBashExec);
 
 	if (FEATURES.toolPanels) registerToolRenderers(pi);
