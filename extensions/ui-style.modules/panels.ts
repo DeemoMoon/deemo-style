@@ -351,9 +351,9 @@ const SPECIAL_PANELS: Record<string, (spec: PanelHeaderSpec) => ToolPanelRendere
 	edit: editPanel,
 	ls: (spec) => simplePanel(spec, lsView),
 	web_search: (spec) =>
-		webToolPanel(spec, { argField: "query", emptyLabel: "(无结果)", failureLabel: "搜索失败" }),
+		webToolPanel(spec, { argField: "query", emptyLabel: "(无结果)" }),
 	web_fetch: (spec) =>
-		webToolPanel(spec, { argField: "url", emptyLabel: "(无内容)", failureLabel: "抓取失败" }),
+		webToolPanel(spec, { argField: "url", emptyLabel: "(无内容)" }),
 };
 
 /** 工具名 → 面板工厂（特殊面板优先，其余按 PANEL_SPECS 自动生成）。 */

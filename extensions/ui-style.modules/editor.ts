@@ -28,10 +28,10 @@ import {
 	PALETTE_MUTED,
 	PALETTE_SUMMARY,
 	PALETTE_TOOL_CORE,
-	PALETTE_USER,
 	perCharGradient,
 	RESET_FG,
 	sgr,
+	userColorFor,
 } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 import { cosWave } from "./text.ts";
@@ -226,6 +226,8 @@ class RoundedEditor extends CustomEditor {
 	private readonly paintBash: (text: string) => string;
 	/** 当前思考档位（每帧读，档位变了边框色跟着变）。 */
 	private readonly getThinkingLevel: () => string;
+	/** 当前主题外观（用户金深/浅两版）；每帧读，切外观后 `❯` 跟着变。 */
+	private readonly getAppearance: () => "dark" | "light" | undefined;
 	/** 本次 render 已经算过的首个非空白字符（borderColor/prompt/firstContentLine 共用）。 */
 	private renderLead: string | undefined;
 	/** 档位 → 边框上色（按档位缓存，避免每帧重造闭包）。 */
@@ -239,12 +241,14 @@ class RoundedEditor extends CustomEditor {
 		options: {
 			paintBash: (text: string) => string;
 			getThinkingLevel: () => string;
+			getAppearance?: () => "dark" | "light" | undefined;
 		},
 	) {
 		super(tui, theme, keybindings, { paddingX: PROMPT_WIDTH, embedWorkingStatus: true });
 		this.neutralBorder = theme.borderColor;
 		this.paintBash = options.paintBash;
 		this.getThinkingLevel = options.getThinkingLevel;
+		this.getAppearance = options.getAppearance ?? (() => undefined);
 		this.refreshBorderPaint();
 
 		// 边框色按**思考档位**自己算（四档映射，见 `thinkingBorderRgb()`）：
@@ -317,7 +321,7 @@ class RoundedEditor extends CustomEditor {
 		// 边框颜色另在外层按档位/bashMode 取，二者互不影响。
 		if (lead === "/") return `${sgr(PALETTE_ACCENT)}⌘${RESET_FG}`;
 		if (lead === "!") return `${sgr(PALETTE_TOOL_CORE)}»${RESET_FG}`;
-		return `${sgr(PALETTE_USER)}❯${RESET_FG}`;
+		return `${sgr(userColorFor(this.getAppearance()))}❯${RESET_FG}`;
 	}
 
 	private firstContentLine(line: string): string {
@@ -422,6 +426,9 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 				paintBash: (text) => ctx.ui.theme.fg("bashMode", text),
 				// 每帧读：面板里改档位后，下一次重绘边框色就跟着变。
 				getThinkingLevel: () => pi.getThinkingLevel(),
+				// 用户金深/浅两版：切外观后 `❯` 跟着变（`userColorFor`）。
+				getAppearance: () =>
+					(ctx.ui.theme as unknown as { appearance?: "dark" | "light" }).appearance,
 			}),
 		);
 	});

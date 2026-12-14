@@ -2,6 +2,16 @@
 
 ## [未发布]
 
+### 第二轮代码复审修正（Standards + Spec）
+
+- 用户金补深/浅双版：深色 `PALETTE_USER_DARK` `#EBB10D` / 浅色 `PALETTE_USER_LIGHT` `#9A6B00`，`theme-palette` 按 `theme.appearance` 经 `userColorFor()` 选值，`Theme.appearance` 不再被忽略；`❯` 输入符号走同一函数（切外观后跟着变）。其余颜色仍单值。
+- 运行中的折叠尾窗不打提示的口径写进 `spec.md` 与契约三、7（思考提示限定完成态）；`thinking-preview` / `panel-kit` / `web-tool-panel` 三处行为一致：运行中无提示、完成后统一提示。
+- 隐藏行数算法从四处收敛到 `tail.ts` 的 `hiddenRowCount(text, visibleRows, width, { skipEmptyLines })`（`visualRowCount` 增加 `skipEmptyLines` 参数），尾窗 / 思考 / web 头部窗口三处调用；web「跳过段落空行」改为显式参数，新增纯函数用例钉口径。
+- `PanelHeaderView` 的 7 个位置参数改为具名 options（`PanelHeaderViewOptions`，与 `panelHeader` 同名），避免尾部 `target` 漏传静默丢目标。
+- web 失败且输出为空时正文改中性空态 `(无结果)` / `(无内容)`（仍错误色），不再在正文写「搜索失败 / 抓取失败」；标题仍 `Search` / `Fetch` + `✗`。
+- 模块 README 的「共享层 15 个」补上 `theme-palette.ts` 并改为 **16 个**；ADR-0002 注明完整枚举/计数以 README 为准（principles 不变）。
+- 用例 285 → **287**（pure 144 → 146；behavior 141）。
+
 ### 单次代码复审修正（Standards + Spec）
 
 - 思考块运行中的尾窗不再打折叠提示（内容还在增长，跳动的行数每帧会闪）；提示只在结束后出现，与工具/web 尾窗同一门槛。思考正文的斜体开关（`ITALIC_ON` / `ITALIC_OFF` / `MUTED_ITALIC`）上收到主题层，不再在模块里写裸转义序列。

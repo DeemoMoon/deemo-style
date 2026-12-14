@@ -74,6 +74,20 @@ function lineCountText(state: PanelState, animating: boolean): string | undefine
 }
 
 /**
+ * `PanelHeaderView` 的具名入参：避免 7 个位置参数里尾部 `target` 漏传而无提示。
+ * 与 `panel-kit.ts` 的 `panelHeader` 保持同一叫法（`spec` / `getDuration` / `state` / `running` / `theme` / `error` / `target`）。
+ */
+export interface PanelHeaderViewOptions {
+	spec: PanelHeaderSpec;
+	getDuration: () => string | undefined;
+	state: PanelState;
+	running: boolean;
+	theme: ThemeLike;
+	error?: boolean;
+	target?: ToolTarget;
+}
+
+/**
  * 面板标题视图：共享块标题（图标 + 工具名 + 目标 · 时钟 + 耗时 · N 行）+
  * running 时的“执行中”行。
  *
@@ -87,15 +101,8 @@ export class PanelHeaderView extends BlockHeaderView {
 	private readonly running: boolean;
 	private readonly theme: ThemeLike;
 
-	constructor(
-		spec: PanelHeaderSpec,
-		getDuration: () => string | undefined,
-		state: PanelState,
-		running: boolean,
-		theme: ThemeLike,
-		error = false,
-		target?: ToolTarget,
-	) {
+	constructor(options: PanelHeaderViewOptions) {
+		const { spec, getDuration, state, running, theme, error = false, target } = options;
 		const animating = state.startedAt !== undefined && state.endedAt === undefined;
 		super(
 			{ icon: spec.icon, label: spec.label, accent: toolAccent(spec.toolName), target },

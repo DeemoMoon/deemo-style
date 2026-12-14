@@ -175,8 +175,18 @@ export const CARMINE_ON_LIGHT_RGB: Rgb = [166, 38, 57];
 export const PALETTE_MUTED: Rgb = [178, 187, 206];
 /** 主色：助手图标 / 面板焦点·标题 / Markdown 链接与行内代码 / `/` 输入符号。 */
 export const PALETTE_ACCENT: Rgb = [47, 144, 185];
-/** 用户身份色：用户消息 / `❯` 输入符号。 */
-export const PALETTE_USER: Rgb = [235, 177, 13];
+/**
+ * 用户身份色：用户消息 / `❯` 输入符号。
+ *
+ * 唯一保留深/浅两版的颜色（其余颜色仍单值）：深色背景用亮金 #EBB10D，
+ * 浅色背景用深金 #9A6B00（白底上亮金对比不足）。取色统一走 `userColorFor()`。
+ */
+export const PALETTE_USER_DARK: Rgb = [235, 177, 13];
+export const PALETTE_USER_LIGHT: Rgb = [154, 107, 0];
+/** 按主题外观选用户色；没有外观信息（测试桩 / 老主题）按深色。 */
+export function userColorFor(appearance: "dark" | "light" | undefined): Rgb {
+	return appearance === "light" ? PALETTE_USER_LIGHT : PALETTE_USER_DARK;
+}
 /** 状态三色：成功 / 警告 / 错误（diff、错误、阈值、速度、缓存、技能已载…）。 */
 export const PALETTE_OK: Rgb = [150, 194, 78];
 export const PALETTE_WARN: Rgb = [240, 148, 93];

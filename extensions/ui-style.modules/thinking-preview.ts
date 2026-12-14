@@ -15,8 +15,8 @@ import {
 } from "./motion.ts";
 import {
 	CachedView,
+	hiddenRowCount,
 	tailWindow,
-	visualRowCount,
 } from "./tail.ts";
 import {
 	BlockHeaderView,
@@ -256,7 +256,7 @@ class ThinkingBodyView extends CachedView {
 		const key = `${this.bodySlot}\u0000${this.versionFor(text)}\u0000${visibleRows}\u0000${contentWidth}`;
 		if (key !== this.hiddenKey) {
 			this.hiddenKey = key;
-			this.hiddenRows = Math.max(0, visualRowCount(text, contentWidth) - visibleRows);
+			this.hiddenRows = hiddenRowCount(text, visibleRows, contentWidth);
 		}
 		return this.hiddenRows;
 	}

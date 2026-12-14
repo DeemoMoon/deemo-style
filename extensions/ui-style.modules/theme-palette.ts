@@ -22,8 +22,8 @@ import {
 	PALETTE_ACCENT,
 	PALETTE_BAD,
 	PALETTE_MUTED,
-	PALETTE_USER,
 	PALETTE_WARN,
+	userColorFor,
 } from "./theme.ts";
 import { patchMapSlots, unpatchMapSlots } from "./prototype-patch.ts";
 
@@ -45,12 +45,19 @@ const FG_TOKENS = Object.keys(themePaletteFgTokens("truecolor"));
 /** 本模块会写入 bg 的 token 名。 */
 const BG_TOKENS = Object.keys(themePaletteBgTokens());
 
-/** 统一色板 → 主题 fg token 的 ANSI 值（纯函数，便于测试「角色 → 值」）。 */
-export function themePaletteFgTokens(mode: ColorMode): Record<string, string> {
+/**
+ * 统一色板 → 主题 fg token 的 ANSI 值（纯函数，便于测试「角色 → 值」）。
+ *
+ * `appearance` 只影响用户金（深/浅两版）；其余 token 仍单值。不传按深色。
+ */
+export function themePaletteFgTokens(
+	mode: ColorMode,
+	appearance?: "dark" | "light",
+): Record<string, string> {
 	const fg = (rgb: readonly [number, number, number]) => foregroundAnsi(rgbColor(...rgb), mode);
 	return {
-		// 用户身份色（黄字无背景）。
-		userMessageText: fg(PALETTE_USER),
+		// 用户身份色（黄字无背景；深/浅两版按外观选）。
+		userMessageText: fg(userColorFor(appearance)),
 		// Markdown 链接 / 行内代码用主色；其余装饰（代码边框 / 引用 / 分隔 / 列表符号）用唯一灰。
 		mdCode: fg(PALETTE_ACCENT),
 		mdLink: fg(PALETTE_ACCENT),
@@ -118,7 +125,7 @@ export function setupThemePalette(pi: ExtensionAPI): void {
 export function applyThemePalette(theme: PaletteTheme): void {
 	try {
 		const mode = theme.getColorMode?.() ?? "truecolor";
-		if (theme.fgAnsi) patchMapSlots(theme.fgAnsi, themePaletteFgTokens(mode));
+		if (theme.fgAnsi) patchMapSlots(theme.fgAnsi, themePaletteFgTokens(mode, theme.appearance));
 		if (theme.bgAnsi) patchMapSlots(theme.bgAnsi, themePaletteBgTokens());
 		patchedThemes.add(theme);
 		lastAppliedTheme = theme;

@@ -194,7 +194,7 @@ export function tailVisualRows(
  *
  * `maxLines` 是正文行数；提示行由调用方另加（契约三、6：「N 行正文 + 可选 1 行提示」），
  * 所以这里**不**预留提示额度——提示不能挤掉正文。隐藏行数用
- * `visualRowCount(text, width) - rows.length` 算。
+ * `hiddenRowCount(text, rows.length, width)` 算（唯一口径）。
  */
 export function tailWindow(
 	text: string,
@@ -209,9 +209,14 @@ export function tailWindow(
  *
  * 给「… 还有 N 行」提示用：尾窗按可视行封顶，因此隐藏行数也只能按可视行算
  * （按源行数算的话，一整段无换行的思考/日志会报「还有 0 行」）。
+ * `skipEmptyLines`（web 结果窗口用）把段落空行也跳过——空行不占窗口，也不算隐藏行。
  * 成本 O(文本长度)；调用方只在**真有隐藏内容**（或已按内容指纹缓存）时才调。
  */
-export function visualRowCount(text: string, width: number): number {
+export function visualRowCount(
+	text: string,
+	width: number,
+	options: { skipEmptyLines?: boolean } = {},
+): number {
 	let end = text.length;
 	while (end > 0) {
 		const ch = text[end - 1];
@@ -228,11 +233,28 @@ export function visualRowCount(text: string, width: number): number {
 		const lineEnd = newline === -1 || newline >= end ? end : newline;
 		let line = text.slice(start, lineEnd);
 		if (line.endsWith("\r")) line = line.slice(0, -1);
-		rows += wrapTextWithAnsi(line, contentWidth).length;
+		if (!(options.skipEmptyLines === true && line.trim() === "")) {
+			rows += wrapTextWithAnsi(line, contentWidth).length;
+		}
 		if (newline === -1 || newline >= end) break;
 		start = newline + 1;
 	}
 	return rows;
+}
+
+/**
+ * 隐藏的可视行数 = max(0, 正文总可视行 - 窗口正文行数)。
+ *
+ * **唯一出处**：实时尾窗（`LiveTailView`）、思考块、web 头部窗口都调这里；
+ * `skipEmptyLines` 参数化「空行不占窗口」（web 结果把段落空行压掉，其余块不过滤）。
+ */
+export function hiddenRowCount(
+	text: string,
+	visibleRows: number,
+	width: number,
+	options: { skipEmptyLines?: boolean } = {},
+): number {
+	return Math.max(0, visualRowCount(text, width, options) - visibleRows);
 }
 
 /** 实时尾窗的数据源（各块自己实现）。 */
@@ -338,7 +360,7 @@ export class LiveTailView extends CachedView {
 		if (more && this.options.moreHint !== undefined) {
 			// 提示行固定高度的 1 行（不折行）：折行会突破"正文 N 行 + 1 行提示"的
 			// 高度承诺（块高变化会让整个 transcript 跳动）。隐藏行数按可视行算。
-			const hidden = Math.max(0, visualRowCount(text, contentWidth) - rows.length);
+			const hidden = hiddenRowCount(text, rows.length, contentWidth);
 			const hint = wrapTextWithAnsi(this.theme.fg("muted", this.options.moreHint(hidden)), contentWidth)[0];
 			if (hint !== undefined) emit([hint]);
 		}
