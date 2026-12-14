@@ -12,8 +12,9 @@
  *     不在这里拼裸 RGB 字面量；
  *   - 复用 `prototype-patch.ts` 的 Map 槽位记账：幂等、只还原仍归我们所有的、任何
  *     路径都清账；
- *   - pi 换外观会新建 Theme 实例，旧实例可能还被某个已渲染的视图拿着，所以逐个记账、
- *     restore 时全部还原。
+ *   - pi 换外观/换主题名都会新建 Theme 实例，旧实例可能还被某个已渲染的视图拿着，
+ *     所以按 token 表逐个记账、restore 时全部还原；判断“是否刷过”也比 token 表
+ *     （`ui.theme` 在 pi 里是稳定的代理，换主题时对象本身不变）。
  */
 
 import { foregroundAnsi, rgbColor } from "@earendil-works/pi-tui";
@@ -84,13 +85,21 @@ export function themePaletteBgTokens(): Record<string, string> {
 	return { userMessageBg: NO_BACKGROUND };
 }
 
-/** 已打过补丁的 Theme 实例（pi 换外观会新建实例，旧的也要能还原）。 */
-const patchedThemes = new Set<PaletteTheme>();
+/** 已打过补丁的 Theme 的 token 表（pi 换外观会新建实例，旧的也要能还原）。 */
+const patchedFgMaps = new Set<Map<string, string>>();
+const patchedBgMaps = new Set<Map<string, string>>();
 /**
- * 上一次刷过色板的实例。切外观后 pi 会新建 Theme；同一个实例不必每帧重写
- * `fgAnsi`/`bgAnsi`（用户消息的 markdown transformer 每帧都会调到这里）。
+ * 上一次刷过色板的 token 表。
+ *
+ * **不能比 Theme 对象本身**：pi 的 `ctx.ui.theme` 是个稳定代理（`dist` 里代理到
+ * `globalThis[Symbol.for("@earendil-works/pi-coding-agent:theme")]`），换外观/换主题
+ * 名时换的是代理背后的 Theme 实例，而每次读 `ui.theme` 拿到的都是同一个代理。
+ * 按对象比会把“新实例”误判为“刚刷过”，色板永远刷不到新实例（pi 自己的
+ * `userMessageBg` 就带着真实背景回来了——这就是“用户消息有背景”的根因）。
+ * token 表（`fgAnsi` / `bgAnsi`）随 Theme 实例一起新建，所以比它才准。
  */
-let lastAppliedTheme: PaletteTheme | undefined;
+let lastAppliedFg: Map<string, string> | undefined;
+let lastAppliedBg: Map<string, string> | undefined;
 
 /**
  * 当前会话的 `ui` 引用：供 markdown transformer 在切换外观后把新 Theme 实例补刷一遍。
@@ -98,10 +107,15 @@ let lastAppliedTheme: PaletteTheme | undefined;
  */
 let activeUi: ExtensionContext["ui"] | undefined;
 
-/** 把统一色板刷到当前 Theme 实例（只在实例变化时写入；无会话时 no-op）。 */
+/** 把统一色板刷到当前 Theme 实例（只在换过 token 表时写入；无会话时 no-op）。 */
 export function refreshThemePalette(): void {
 	const theme = activeUi?.theme as unknown as PaletteTheme | undefined;
-	if (theme === undefined || theme === lastAppliedTheme) return;
+	if (theme === undefined) return;
+	// 读的就是代理转发后的真实现值（新实例 → 新 Map）；两表都没变就不必重写。
+	const fg = theme.fgAnsi;
+	const bg = theme.bgAnsi;
+	if (fg === undefined && bg === undefined) return;
+	if (fg === lastAppliedFg && bg === lastAppliedBg) return;
 	applyThemePalette(theme);
 }
 
@@ -125,10 +139,16 @@ export function setupThemePalette(pi: ExtensionAPI): void {
 export function applyThemePalette(theme: PaletteTheme): void {
 	try {
 		const mode = theme.getColorMode?.() ?? "truecolor";
-		if (theme.fgAnsi) patchMapSlots(theme.fgAnsi, themePaletteFgTokens(mode, theme.appearance));
-		if (theme.bgAnsi) patchMapSlots(theme.bgAnsi, themePaletteBgTokens());
-		patchedThemes.add(theme);
-		lastAppliedTheme = theme;
+		if (theme.fgAnsi) {
+			patchMapSlots(theme.fgAnsi, themePaletteFgTokens(mode, theme.appearance));
+			patchedFgMaps.add(theme.fgAnsi);
+		}
+		if (theme.bgAnsi) {
+			patchMapSlots(theme.bgAnsi, themePaletteBgTokens());
+			patchedBgMaps.add(theme.bgAnsi);
+		}
+		lastAppliedFg = theme.fgAnsi;
+		lastAppliedBg = theme.bgAnsi;
 	} catch {
 		// 主题尚未初始化，或 pi 内部结构变化：尽力而为，不炸调用方。
 	}
@@ -136,14 +156,22 @@ export function applyThemePalette(theme: PaletteTheme): void {
 
 /** 还原 `applyThemePalette` 改写的 token（关功能 / 卸载 / 会话结束）。 */
 export function restoreThemePalette(): void {
-	for (const theme of patchedThemes) {
+	for (const map of patchedFgMaps) {
 		try {
-			if (theme.fgAnsi) unpatchMapSlots(theme.fgAnsi, FG_TOKENS);
-			if (theme.bgAnsi) unpatchMapSlots(theme.bgAnsi, BG_TOKENS);
+			unpatchMapSlots(map, FG_TOKENS);
 		} catch {
 			// pi 内部结构变化：尽力而为。
 		}
 	}
-	patchedThemes.clear();
-	lastAppliedTheme = undefined;
+	for (const map of patchedBgMaps) {
+		try {
+			unpatchMapSlots(map, BG_TOKENS);
+		} catch {
+			// pi 内部结构变化：尽力而为。
+		}
+	}
+	patchedFgMaps.clear();
+	patchedBgMaps.clear();
+	lastAppliedFg = undefined;
+	lastAppliedBg = undefined;
 }

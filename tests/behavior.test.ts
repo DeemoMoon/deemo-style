@@ -578,6 +578,62 @@ test("用户消息图标 \uE370 出现在引用 / 标题标记之前（第 0 列
 	}
 });
 
+test("用户消息：主题 token 仍是真实背景时，render 也必须剥掉背景 SGR", async () => {
+	// 线上症状：`userMessageBg` 的注入没赶上（pi 换了 Theme 实例 / 切换外观 /
+	// Markdown 缓存了旧行），用户消息就会带回 pi 默认的背景。显示层必须兜底。
+	const { patchUserMessagePad, unpatchUserMessagePad } = await import(
+		"../extensions/ui-style.modules/user-message.ts"
+	);
+	const THEME_KEY = Symbol.for("@earendil-works/pi-coding-agent:theme");
+	const THEME_KEY_OLD = Symbol.for("@mariozechner/pi-coding-agent:theme");
+	const previous = globalThis[THEME_KEY];
+	assert.ok(previous, "测试环境应已初始化 pi 主题");
+
+	// 假 Theme：前景沿用真实主题（token 齐全），背景只有一个**真实背景色**的
+	// userMessageBg —— 就是「注入没生效」时的状态。
+	const fake = new piMain.Theme(
+		{ userMessageText: "", scrollbarTrack: "", scrollbarThumb: "", searchMatchText: "", thinkingMax: "" },
+		{ searchMatchBg: "", userMessageBg: "#090909" },
+		"truecolor",
+	);
+	fake.fgAnsi = previous.fgAnsi;
+	globalThis[THEME_KEY] = fake;
+	globalThis[THEME_KEY_OLD] = fake;
+
+	const TEXT = "你好\n\n第二段";
+	try {
+		// 先证明这个假主题真的会渲染出背景，否则用例是空转。
+		unpatchUserMessagePad();
+		const raw = new piMain.UserMessageComponent(TEXT).render(40);
+		assert.ok(
+			raw.some((line) => line.includes("\x1b[48;2;9;9;9m")),
+			`假主题必须真的带上背景：${JSON.stringify(raw[0])}`,
+		);
+
+		patchUserMessagePad();
+		const lines = new piMain.UserMessageComponent(TEXT).render(40);
+		for (const line of lines) {
+			assert.ok(!line.includes("48;"), `不许留背景 SGR：${JSON.stringify(line)}`);
+			assert.ok(
+				!/[\x1b\[;](?:4[0-7]|10[0-7]|48)(?![0-9])/.test(line),
+				`不许留背景参数：${JSON.stringify(line)}`,
+			);
+			assert.equal(visibleWidth(line), 40, "剥背景不能改变总宽");
+		}
+		// 可见文本不变：与未打补丁时同一条消息逐行对齐（只差左右内边距）。
+		const visible = (list) =>
+			list
+				.map((line) => strip(line).trim())
+				.filter((line) => line !== "");
+		assert.deepEqual(visible(lines), visible(raw));
+	} finally {
+		// 复原补丁与全局主题，避免影响后续用例（补丁关掉太久，后面的用例也会挂）。
+		patchUserMessagePad();
+		globalThis[THEME_KEY] = previous;
+		globalThis[THEME_KEY_OLD] = previous;
+	}
+});
+
 test("headingRewrite 与 userMessage 解耦：关掉上色也能改写用户消息标题", async () => {
 	const { setupMarkdownTransforms } = await import("../extensions/ui-style.modules/user-message.ts");
 	const { FEATURES } = await import("../extensions/ui-style.modules/theme.ts");
@@ -5707,6 +5763,64 @@ test("关闭用户消息样式不改变全站配色：还原用户消息补丁�
 	} finally {
 		// 复原原型补丁与调色板，避免影响后续用例。
 		patchUserMessagePad();
+		restoreThemePalette();
+	}
+});
+
+test("换主题实例后色板会重新注入（ui.theme 是稳定代理，不能按对象缓存）", async () => {
+	// pi 的 `ctx.ui.theme` 是个稳定代理，换外观/换主题名时换的是代理背后的
+	// Theme 实例。若“是否刷过”比对象本身，新实例永远拿不到我们的 token，
+	// pi 自己的 userMessageBg 就带着真实背景回来（用户消息有背景的根因）。
+	const { setupThemePalette, refreshThemePalette, restoreThemePalette } = await import(
+		"../extensions/ui-style.modules/theme-palette.ts"
+	);
+	const { sgr, PALETTE_USER_DARK } = await import("../extensions/ui-style.modules/theme.ts");
+
+	const startHandlers = [];
+	const shutdownHandlers = [];
+	setupThemePalette({
+		on(event, fn) {
+			if (event === "session_start") startHandlers.push(fn);
+			if (event === "session_shutdown") shutdownHandlers.push(fn);
+		},
+	});
+
+	const PI_FG = "\x1b[38;2;1;1;1m";
+	const PI_BG = "\x1b[48;2;2;2;2m";
+	const mkTheme = () => ({
+		fgAnsi: new Map([["userMessageText", PI_FG]]),
+		bgAnsi: new Map([["userMessageBg", PI_BG]]),
+		getColorMode: () => "truecolor",
+		appearance: "dark",
+	});
+	// 代理：读到的对象始终是同一个，背后可以换成新实例。
+	let current = mkTheme();
+	const proxy = new Proxy({}, { get: (_target, key) => current[key] });
+	const ui = {
+		get theme() {
+			return proxy;
+		},
+	};
+	try {
+		startHandlers[0]({ type: "session_start" }, { mode: "tui", ui });
+		assert.equal(current.bgAnsi.get("userMessageBg"), "\x1b[49m", "首个实例应已注入无背景");
+
+		// 启动后终端回颜色 / 切外观：全局 Theme 换成新实例，代理不变。
+		const replacement = mkTheme();
+		current = replacement;
+		refreshThemePalette();
+		assert.equal(replacement.bgAnsi.get("userMessageBg"), "\x1b[49m", "新实例也必须注入无背景");
+		assert.equal(
+			replacement.fgAnsi.get("userMessageText"),
+			sgr(PALETTE_USER_DARK),
+			"新实例的用户金也必须注入",
+		);
+
+		// 还原时两个实例都要恢复（旧实例可能还被已渲染的视图拿着）。
+		for (const handler of shutdownHandlers) handler({ type: "session_shutdown" });
+		assert.equal(replacement.bgAnsi.get("userMessageBg"), PI_BG, "新实例要还原");
+		assert.equal(replacement.fgAnsi.get("userMessageText"), PI_FG);
+	} finally {
 		restoreThemePalette();
 	}
 });

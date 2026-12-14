@@ -2,6 +2,12 @@
 
 ## [未发布]
 
+### 用户消息背景回归修正（`fix/user-msg-bg`）
+
+- 根因：pi 的 `ctx.ui.theme` 是**稳定代理**（转发到全局 Theme），启动后终端回颜色、切外观/换主题名都只换代理背后的 Theme 实例。`theme-palette` 以前按对象比“是否刷过”，代理永远等于自己 → 新实例永远拿不到 `userMessageBg: \x1b[49m`，pi 默认的真实背景回来了。改为按 token 表（`fgAnsi`/`bgAnsi`，随实例一起新建）判重，并按表逐个记账还原。
+- 显示层兜底：`stripBackgroundSgr` 从 `assistant.ts` 移到共享 `ansi.ts`；用户消息 render 对每一行剥背景 SGR（保留 OSC133 标记与可见宽度）。即使主题 token 仍是 `48;…`，屏幕上也不会出现背景。
+- 用例 287 → **289**（behavior 141 → 143）：新增「假 Theme 带真实背景时用户消息无背景 SGR、总宽与可见文本不变」「换 Theme 实例后色板重新注入」。
+
 ### 第二轮代码复审修正（Standards + Spec）
 
 - 用户金补深/浅双版：深色 `PALETTE_USER_DARK` `#EBB10D` / 浅色 `PALETTE_USER_LIGHT` `#9A6B00`，`theme-palette` 按 `theme.appearance` 经 `userColorFor()` 选值，`Theme.appearance` 不再被忽略；`❯` 输入符号走同一函数（切外观后跟着变）。其余颜色仍单值。
@@ -18,7 +24,7 @@
 - 块标题错误态的 ` ✗` 计入宽度预算：`layoutBlockHeader` 收错误态后按同一降级顺序排版，窄宽不超宽（新增 1 个宽 1~200 列的错误态用例）。
 - 子代理运行标记按契约改用 `PALETTE_WARN`（压暗一档），不再用注册工具色；折叠态的展开提示改走用户键位 + 中文（`（{键位} 展开）`），不再硬编码 `(Ctrl+O to expand)`。
 - 启动页空资源占位统一术语「已载」；压缩指示器的「上面/下面还有 N 行」明确为运行中自动滚动窗口、非用户可展开块，继续用中文省略号。
-- `theme-palette.ts` 的 token 清单由 `themePaletteFgTokens` / `themePaletteBgTokens` 的键派生（单一来源）；用户消息 markdown transformer 的调色板刷新只在 Theme 实例变化时执行，不再每帧重写 `fgAnsi`/`bgAnsi`。
+- `theme-palette.ts` 的 token 清单由 `themePaletteFgTokens` / `themePaletteBgTokens` 的键派生（单一来源）；用户消息 markdown transformer 的调色板刷新只在 token 表（`fgAnsi`/`bgAnsi`）变化时执行，不再每帧重写。
 - `panelHeader` 的六个位置参数改为具名 options，目标直接取 `context.args`（尾部漏传不再静默丢目标）；`PANEL_SPECS` 的 `toolName` 由表键派生，并注明与 `tool-target.ts` 的 `CORE_TOOL_NAMES` 是「面板工具 / 内置工具族」两件事。
 - 技能描述读取的双层 try/catch 收敛为一层；思考块缓存键改用 `textVersion()`（等长改写也换号）。
 - 文档收窄：`GLOSSARY.md` / 契约三、3 明确「工具 / 思考 / 技能横幅走共享块标题视图，摘要 / 子代理直接走 `blockTitle()` 原语」；ADR-0001 同步主题 token 注入位置（`theme-palette.ts`）。修正 CHANGELOG 中「状态 / 度量换色」小节前缺空行与 07/08 顺序。
