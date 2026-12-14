@@ -30,6 +30,7 @@ import {
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import { edgePads } from "./info-panel-view.ts";
 import {
 	BOLD_OFF,
 	BOLD_ON,
@@ -323,9 +324,7 @@ export class ChildResultOverlay implements Component {
 			Math.max(0, total - 4),
 			"…",
 		);
-		const bottomFill = Math.max(0, total - 4 - visibleWidth(hint));
-		const leftFill = Math.floor(bottomFill / 2);
-		const rightFill = bottomFill - leftFill;
+		const { left: leftFill, right: rightFill } = edgePads(total, visibleWidth(hint));
 		lines.push(
 			`${border}╰${"─".repeat(leftFill)} ${hint} ${"─".repeat(rightFill)}╯${RESET_FG}`,
 		);

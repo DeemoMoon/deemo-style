@@ -597,9 +597,7 @@ export function framePanel(
 	// 提示过长时先截提示，否则会把底边撑宽。hint 可能自带成功/失败色；
 	// position 单独用 muted，避免主题颜色一直延伸到右侧。
 	const hintText = truncateToWidth(`${hint}${muted(position)}`, Math.max(0, total - 4), "…");
-	const bottomFill = Math.max(0, total - 4 - visibleWidth(hintText));
-	const leftFill = Math.floor(bottomFill / 2);
-	const rightFill = bottomFill - leftFill;
+	const { left: leftFill, right: rightFill } = edgePads(total, visibleWidth(hintText));
 	const bottomLine = `${border("╰")}${border("─".repeat(leftFill))} ${muted(hintText)} ${border(
 		"─".repeat(rightFill),
 	)}${border("╯")}`;
@@ -612,23 +610,20 @@ export function framePanel(
 }
 
 /**
- * 可见内容行数：终端行数扣掉上下边框（2）与上下留白（默认各 1，共 2）。
+ * 可见内容行数：终端行数扣掉上下边框（2）与上下留白（各 1）。
  *
- * `reservedRows` 是给"边框 + 留白"预留的总行数，默认 4（= 2 边框 + 2 留白），
- * 留白更大的面板（历史问答视图）传自己的值。
+ * 浮层（`openOverlay`）不走这里——它的可视行由区域高度决定（见 `overlay.ts`）。
  */
-export function panelViewport(
-	terminalRows: number,
-	lineCount: number,
-	reservedRows = 4,
-	boxCapRows = Number.POSITIVE_INFINITY,
-): number {
-	// 两个上限取小：① 终端行数 −（边框 + 留白）；② 浮层最大高度 − 2 行边框。
-	// 少算 ② 会在终端较高时被 pi 的 maxHeight 从底部截掉——底边框和提示行就没了。
-	const byRows = terminalRows - Math.max(3, reservedRows);
-	const byCap = boxCapRows - 2;
-	const available = Math.max(1, Math.min(byRows, byCap));
+export function panelViewport(terminalRows: number, lineCount: number): number {
+	const available = Math.max(1, terminalRows - 4);
 	return Math.max(1, Math.min(lineCount, available));
+}
+
+/** 底边提示两侧的横线填充（两侧差不超过 1 列），供 `framePanel` 与自绘边框的弹窗共用。 */
+export function edgePads(total: number, textWidth: number): { left: number; right: number } {
+	const fill = Math.max(0, total - 4 - textWidth);
+	const left = Math.floor(fill / 2);
+	return { left, right: fill - left };
 }
 
 /** 夹住滚动位置。 */

@@ -420,13 +420,14 @@ export function renderHistoryItems(
 		const stampFull = formatTurnStamp(item.at, now);
 		const stampBare = formatTurnStamp(item.at, now, true);
 		const suffix = (stamp: string): string => (stamp ? ` · ${stamp}` : "");
+		// 退化顺序：先丢「共 N 轮」，再缩短时刻；时间留到最后。
 		const leftVariants = [
 			`第 ${item.no} 轮 · 共 ${options.turns} 轮${suffix(stampFull)}`,
-			`第 ${item.no} 轮 · 共 ${options.turns} 轮${suffix(stampBare)}`,
 			`${item.no}/${options.turns}${suffix(stampFull)}`,
 			`${item.no}/${options.turns}${suffix(stampBare)}`,
+			stampBare,
 			`${item.no}/${options.turns}`,
-		];
+		].filter((variant, index, all) => variant !== "" && all.indexOf(variant) === index);
 		const span = formatSpanShort(item.durationMs) ?? "";
 		const tokens = turnTokenText(item.inputTokens, item.outputTokens);
 		const tools = historyTraceLine(item.toolCalls, item.thoughtRuns).replace(/^⋯ /u, "");

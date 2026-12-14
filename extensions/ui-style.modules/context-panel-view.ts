@@ -316,12 +316,12 @@ export function renderContextPanelLines(model: ContextPanelModel, width: number,
 	const details = detailLines(model, width, theme);
 	const blockWidth = details.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
 	const blockPad = Math.max(0, Math.floor((width - blockWidth) / 2));
-	const fitted = [...upper, "", ...details.map((line) => `${" ".repeat(blockPad)}${line}`)].map((line) =>
-		visibleWidth(line) > width ? truncateToWidth(line, width, "…") : line,
-	);
-	// 面板首行前留 1 行；明细区仍按数据面板的"每行空一行"（末行后也空一行）。
-	const spaced: string[] = [""];
-	for (const line of fitted.slice(0, upper.length + 1)) spaced.push(line);
-	for (const line of fitted.slice(upper.length + 1)) spaced.push(line, "");
-	return spaced;
+	const fit = (line: string): string => (visibleWidth(line) > width ? truncateToWidth(line, width, "…") : line);
+	// 面板首行前 1 行；上半紧凑；明细前 1 行；明细区每行空一行（末行后也空一行）。
+	return [
+		"",
+		...upper.map(fit),
+		"",
+		...details.map((line) => `${" ".repeat(blockPad)}${line}`).flatMap((line) => [fit(line), ""]),
+	];
 }

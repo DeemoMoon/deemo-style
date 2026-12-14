@@ -2797,6 +2797,7 @@ test("history view：分隔线是两组信息（轮次+时间 / 耗时+token+工
 	const narrow = renderHistoryItems(history.items, { width: 34, theme: plainTheme, turns: 1, now }).lines.map(strip);
 	const narrowHead = narrow[0]!;
 	assert.ok(narrowHead.includes("1/1"), `窄终端轮次应缩成 1/1：${narrowHead}`);
+	assert.ok(narrowHead.includes("03:00"), "时间优先保留（退化到 1/1 时仍带时刻）");
 	assert.ok(!narrowHead.includes("次工具调用"), `窄终端应先丢工具次数：${narrowHead}`);
 	for (const line of narrow) assert.ok(visibleWidth(line) <= 34, `超宽 ${visibleWidth(line)} > 34`);
 });
@@ -2821,18 +2822,6 @@ test("history view：分区线只有一种颜色——胭脂红（旧版混 toke
 	assert.equal(colors[0], "226;62;87", "深色主题用胭脂红 #E23E57");
 });
 
-test("overlay 视口：上下留白可配（默认 4 行预留 = 2 边框 + 2 留白；历史问答视图留 6 行）", async () => {
-	const { panelViewport } = await import("../extensions/ui-style.modules/info-panel-view.ts");
-	assert.equal(panelViewport(24, 100), 20, "默认：24 - 4");
-	assert.equal(panelViewport(24, 100, 6), 18, "上下各留 2 行：24 - (2 边框 + 4 留白)");
-	assert.equal(panelViewport(24, 100, 8), 16, "上下各留 3 行");
-	assert.equal(panelViewport(24, 5, 6), 5, "内容比可视区短时按内容行数");
-	assert.equal(panelViewport(4, 100, 6), 1, "终端极矮时至少 1 行，不返回 0/负数");
-	// 高终端：须同时受 maxHeight 约束，否则底边框与提示行会被 pi 截掉
-	assert.equal(panelViewport(40, 1000, 6, 34), 32, "40 行 / 85% = 34 盒高 → 可视 32（34 − 2 边框）");
-	assert.equal(panelViewport(50, 1000, 6, 42), 40, "50 行 / 85% = 42 盒高 → 可视 40");
-	assert.equal(panelViewport(24, 1000, 6, 20), 18, "24 行时终端约束先到");
-});
 
 test("overlay 定位区域 = 终端顶部 ~ 输入框上边框（扫不到时按 8 行估算）", async () => {
 	const { overlayRegion } = await import("../extensions/ui-style.modules/overlay.ts");
@@ -2843,9 +2832,10 @@ test("overlay 定位区域 = 终端顶部 ~ 输入框上边框（扫不到时按
 	// 圆角编辑器关掉 / 拿不到屏幕：底部按 dock 估算 8 行
 	assert.deepEqual(overlayRegion([], 24), { top: 1, bottom: 16 });
 
-	// 极矮终端：至少给 3 行高度
+	// 极矮终端：区域不越界
 	assert.deepEqual(overlayRegion([], 10), { top: 1, bottom: 4 });
 	assert.deepEqual(overlayRegion([], 4), { top: 1, bottom: 4 });
+	assert.deepEqual(overlayRegion([], 2), { top: 1, bottom: 2 }, "rows=2 时底边不超过终端");
 
 	// 输入框在最上面时也不会反过来（区域至少 3 行）
 	assert.deepEqual(overlayRegion(["╭─╮"], 24), { top: 1, bottom: 4 });

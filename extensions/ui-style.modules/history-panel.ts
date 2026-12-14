@@ -86,13 +86,16 @@ export async function openHistoryPanel(ctx: ExtensionContext): Promise<void> {
 				return previous === undefined ? "handled" : { scrollTo: previous };
 			}
 			if (data === "a" && canToggle) {
-				// 切换后把「视口里那一轮」留在视口里：先按旧内容数出当前是第几轮，
-				// 换完内容再取同一轮的轮次头做落点（`a` 本来就是最贵的一下，多渲一次可接受）。
-				const keep = Math.max(0, anchors.filter((line) => line <= top).length - 1);
+				// 切换后把「视口里那一轮」留在视口里：锚点按**轮次号**对齐，
+				// 不能按显示集内的序位（截断集与全集的下标差 droppedTurns）。
+				const turnNos = (list: readonly HistoryItem[]): number[] =>
+					list.filter((entry) => entry.kind === "turn").map((entry) => entry.no);
+				const currentNo = turnNos(items)[Math.max(0, anchors.filter((line) => line <= top).length - 1)];
 				items = dropped > 0 ? history.items : capped!.items;
 				dropped = dropped > 0 ? 0 : capped!.droppedTurns;
 				const fresh = buildView(inner);
-				const target = fresh.anchors[Math.min(keep, Math.max(0, fresh.anchors.length - 1))] ?? 0;
+				const targetIndex = turnNos(items).findIndex((no) => no === currentNo);
+				const target = targetIndex >= 0 ? (fresh.anchors[targetIndex] ?? 0) : 0;
 				return { scrollTo: target, rerender: true };
 			}
 			return undefined;

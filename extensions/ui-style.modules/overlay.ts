@@ -111,11 +111,6 @@ export class OverlayPanelView implements Component {
 		this.boxCap = boxCap;
 	}
 
-	/** 当前内容总行数（`openOverlay` 算盒子高度用）。 */
-	get contentLineCount(): number {
-		return this.lines.length;
-	}
-
 	private viewport(): number {
 		return Math.max(1, Math.min(this.lines.length, Math.max(1, this.boxCap - 2)));
 	}
@@ -264,7 +259,7 @@ export function editorTopRow(screenLines: readonly string[]): number | undefined
 }
 
 /**
- * 所有弹窗共用的定位区域：**终端顶部 ~ 输入框上边框**。
+ * 所有弹窗共用的定位区域：**终端第 1 行 ~ 输入框上边框**（首行留空）。
  *
  * 扫不到输入框（关了圆角编辑器 / 拿不到屏幕）时按底部 8 行估算 dock。
  * 纯函数，方便单测。
@@ -273,10 +268,11 @@ export function overlayRegion(
 	screenLines: readonly string[],
 	terminalRows: number,
 ): { top: number; bottom: number } {
-	const start = Math.max(0, Math.min(REGION_TOP, Math.max(0, terminalRows - 3)));
+	const start = Math.max(0, Math.min(REGION_TOP, Math.max(0, terminalRows - 1)));
 	const found = editorTopRow(screenLines);
-	const bottom = found ?? terminalRows - DOCK_FALLBACK_ROWS;
-	return { top: start, bottom: Math.max(start + 3, Math.min(terminalRows, Math.floor(bottom))) };
+	const candidate = found ?? terminalRows - DOCK_FALLBACK_ROWS;
+	const bottom = Math.min(terminalRows, Math.max(start + 3, Math.floor(candidate)));
+	return { top: start, bottom: Math.max(start + 1, bottom) };
 }
 
 /**
@@ -285,7 +281,7 @@ export function overlayRegion(
  * 统一策略（所有 `openOverlay` 面板一致）：
  *   - **宽度**：内容自适应（`innerWidth` 固定内宽仅供按固定宽度排版的面板用，如 `/context` 的网格）；
  *   - **高度**：`min(内容行数 + 2 边框, 区域高 − 2)`；
- *   - **定位**：水平居中；垂直在「终端顶部 ~ 输入框上边框」区域里居中，再上移 `REGION_BIAS` 行。
+ *   - **定位**：水平居中；垂直在「终端第 1 行 ~ 输入框上边框」区域里居中，再上移 `REGION_BIAS` 行。
  *     `margin` 圈区域 + `row:"50%"` 交给 pi 居中/夹取，不写死绝对行号。
  *
  * 宽高在打开时定一次（pi 只解析一次 `overlayOptions`）；内容变化只重排不改盒子。
