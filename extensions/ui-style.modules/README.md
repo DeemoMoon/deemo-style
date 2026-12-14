@@ -37,11 +37,11 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `panel-kit.ts` | 工具面板的**工具集**（回答「什么时候画什么」）：`usePanelClock`（从块出现计到结果返回）、`settlePanelState`（收尾定格）、`panelHeader` / `panelResultBody` / `panelRenderCall`（通用装配；`panelHeader` 按 args 现算标题目标）、`emptyResult`、`liveOutputText` / `cleanedTailText`（partial 只取尾部 8KB 再清洗）；完成后折叠尾窗补 1 行统一提示 |
 | `web-tool-panel.ts` | `web_search` / `web_fetch` 的面板：标题 + 参数行（`query` / URL）+ **3 行头部窗口**（搜索结果是清单、网页正文从头读，与其它工具的尾窗相反）+ 完成后可选 1 行统一提示；失败时标题仍是 `Search` / `Fetch`（末尾 ✗）、正文红 |
 | `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 过程摘要），可单测；块缓存签名收 `now`（不读墙钟）（结论取头 `conclusionHead` 已移回 `text.ts`） |
-| `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 标题 + `⎿` 固定 5 行窗口 + 可选 1 行统一提示（折叠）/ 全文（展开）；另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」） |
-| `subagent-block.ts` | **子代理块渲染**：`AgentBlockView`（块标题 → 黄色「任务」→ 滚动输出 / 结论头 4 行 + 可选 1 行统一提示 → 过程摘要 → 底行）与行拼装助手；单个/并行/链式共用 |
+| `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 摘要色标题 + `⎿` 固定 5 行窗口 + 可选 1 行统一提示（折叠）/ 全文（展开）；另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」，提示用警告色） |
+| `subagent-block.ts` | **子代理块渲染**：`AgentBlockView`（块标题（注册工具色）→ 警告色「任务」→ 滚动输出 / 结论头 4 行 + 可选 1 行统一提示 → 过程摘要 → 底行）与行拼装助手；单个/并行/链式共用 |
 | `subagent-result-overlay.ts` | 子代理结果弹窗（只读结论 + 鼠标/键盘/滚轮） |
 | `subagent-panel.ts` | **子代理面板外壳**：`HeaderView`（call 区标题+任务）、进度点与状态行、窗口选择（并行固定前 3 块 / 链式只看当前步）、块渲染缓存、渲染器注册 |
-| `edit-preview.ts` | edit 工具的**执行中 diff 预览**：参数归一、与 pi edit 同语义的精确/fuzzy 匹配、唯一命中/重叠检查、unified diff；独立成模块便于单测 |
+| `edit-preview.ts` | edit 工具的**执行中 diff 预览**：参数归一、与 pi edit 同语义的精确/fuzzy 匹配、唯一命中/重叠检查、unified diff（`+` / `-` 行用成功 / 错误色）；独立成模块便于单测 |
 | `render-stats.ts` | **助手消息的渲染行数统计**：按消息时间戳记账（有界 200 条）、同毫秒用仲裁序号取最新；读者是 `reading.ts`（整轮结束后要不要跳回回复开头）。拆出来是因为**读者在别的模块** |
 | `thinking-preview.ts` | **思考块**：计时记录（`<timestamp>:<runIndex>`，上限 500）、折叠态预览视图（⎿ + 12 行尾窗 + 可选 1 行统一提示，跨 `updateContent` 复用实例）、标题（思考中… / 思考 + 时钟）；`applyThinkingHeaders` 把 pi 的单行标签换成这套，补丁本体仍在 `assistant.ts` |
 | `assistant.ts` | 助手消息原型补丁：悬挂缩进 / 去背景 / 删围栏行 / 图标、**鼠标坐标换算（`mapMouseToRaw`）**、子块布局分析；用 pi-tui `Container.childLines.parts` 复用刚渲染的布局量高度
@@ -68,7 +68,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `info-panel-dropdown.ts` | **下拉的纯逻辑**：`dropdownItemsFor`（模型项 = `provider · 上下文窗口 · ⚡`；思考项 = 当前模型**支持**的档位 + 中文说明）、`filterDropdownItems`（走 pi-tui 的 `fuzzyFilter`，无匹配返回**空**而不是全量）、`preservedIndex`（过滤后落回同名项）、`dropdownCapacity`（可见行数随终端缩，最低 3）。不碰 `SelectList`、不碰组件状态 |
 | `info-panel-view.ts` | 信息面板的**数据与纯渲染层**（从 info-panel.ts 拆出）：`collectSessionInfoView` / `buildSessionInfoRows` / `framePanel` / `cellsLine` / `fieldRow`（参数已摃成 `FieldRowOptions`）/ `reconcileModel`（刚切模型的本地权威值收敛）/ 相关类型与常量、模块级增量统计器；组件与交互仍在 `info-panel.ts` |
 | `markdown-theme.ts` | **Theme → MarkdownTheme 的渲染适配**（弹窗正文共用）：`fgToken`（`theme.fg` 的可选调用版，测试桩缺方法时不炸）、`markdownThemeFor`（token 与助手消息同一套；`highlightCode` 未初始化时退回无色原文）。不 import 任何业务模块 |
-| `history-view.ts` | **历史问答视图的数据层与排版层**（纯逻辑，可单测）：`buildHistoryItems()`（分支条目 → 轮：一条 user 消息开一轮，助手正文按序并入，思考/工具只计数，累计该轮用量与耗时，压缩摘要单独成条）、`historyTraceLine()`（痕迹行，0 段省略）、`capHistoryItems()`（最近 N 轮 + 丢掉的轮数）、`historyInnerWidth()`（跟终端走、上限 110）、`formatSpanShort()` / `turnTokenText()` / `formatTurnStamp()`（耗时、token、分层时间戳的纯格式）、`renderHistoryItems()`（Markdown 一次渲染 → 行 + 每轮锚点；分区线左组=轮次+时间、右组=耗时+token+工具次数，窄终端按时间优先退化；问题照搬用户消息样式、回复带助手图标） |
+| `history-view.ts` | **历史问答视图的数据层与排版层**（纯逻辑，可单测）：`buildHistoryItems()`（分支条目 → 轮：一条 user 消息开一轮，助手正文按序并入，思考/工具只计数，累计该轮用量与耗时，压缩摘要单独成条）、`historyTraceLine()`（痕迹行，0 段省略）、`capHistoryItems()`（最近 N 轮 + 丢掉的轮数）、`historyInnerWidth()`（跟终端走、上限 110）、`formatSpanShort()` / `turnTokenText()` / `formatTurnStamp()`（耗时、token、分层时间戳的纯格式）、`renderHistoryItems()`（Markdown 一次渲染 → 行 + 每轮锚点；分区线左组=轮次+时间、右组=耗时+token+工具次数，窄终端按时间优先退化；问题照搬用户消息样式、回复带主色助手图标） |
 | `command-labels.ts` | **`/` 命令菜单的中文描述**：`COMMAND_LABELS`（命令名 → 中文）+ `localizeCommandItems()`（保留 `<参数提示>`，只换描述；未收录名字原样返回）+ `setupCommandLabels()`（`session_start` 时用 `ctx.ui.addAutocompleteProvider` 叠一层，只在输入命令名时替换；带空格的参数补全透传） |
 | `history-panel.ts` | **历史问答视图面板**（`alt+h` / `/history`）：取一次 `getBranch()` 快照 → 组模型 → 只读浮层；打开停末尾、`n/p` 跳轮、`a` 取消 60 轮限制；关掉即释放，无常驻部件 |
 | `reading.ts` | 阅读辅助：整轮结束后把视口带回回复开头（读 `render-stats.ts` 的行数统计） |

@@ -11,14 +11,14 @@
  */
 
 import {
-	ACCENT_BLUE,
 	ICON_CLOCK,
 	mixRgb,
+	PALETTE_BAD,
+	PALETTE_OK,
+	PALETTE_TOOL_REGISTERED,
+	PALETTE_WARN,
 	RESET_FG,
 	sgr,
-	BAD_RED,
-	OK_GREEN,
-	WARN_YELLOW,
 } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 import {
@@ -59,8 +59,8 @@ export const ICON_STATUS_RUNNING = "\uDB80\uDE11";
 
 /** 每个子代理块的滚动窗口行数。 */
 export const SUBAGENT_TAIL_LINES = 3;
-/** 子代理标题色（与 bash / 技能横幅同族蓝）。 */
-export const ACCENT_SUBAGENT: Rgb = ACCENT_BLUE;
+/** 子代理标题色（注册工具族色：subagent 是扩展注册的工具）。 */
+export const ACCENT_SUBAGENT: Rgb = PALETTE_TOOL_REGISTERED;
 
 /** 完成态**结论**保留的行数（看头部）：超出用「还有 N 行」提示，Ctrl+O 展开。 */
 export const RESULT_CONCLUSION_LINES = 4;
@@ -420,22 +420,22 @@ export interface StatusMark {
 const MARK_DIM = 0.25;
 const DIM_BLACK: Rgb = [0, 0, 0];
 
-/** 执行中标记的颜色：与标题同色（ACCENT_SUBAGENT），亮度降低一档。 */
+/** 执行中标记的颜色：与标题同色（`PALETTE_TOOL_REGISTERED`），亮度降低一档。 */
 const MARK_RUNNING_RGB: Rgb = mixRgb(ACCENT_SUBAGENT, DIM_BLACK, MARK_DIM);
 
 /**
- * 任务描述行的颜色：**黄色**（用「」包起来，和蓝色的标题/白色的结论区分开）。
+ * 任务描述行的颜色：**警告色**（用「」包起来，和标题/结论区分开）。
  *
  * 任务行是"这块要做什么"，与"这块是谁/多久"（标题）和"结果是什么"（结论）是
- * 三类信息，用不同色相分开；黄色也正好是思考块那套配色里最"提示性"的一档。
+ * 三类信息，用不同色相分开；警告色也正好是"提示性"的那一档。
  */
-export const TASK_TEXT_RGB: Rgb = WARN_YELLOW;
+export const TASK_TEXT_RGB: Rgb = PALETTE_WARN;
 /** 任务描述的包裹符号（中文直角引号）。 */
 export const TASK_WRAP_OPEN = "「";
 export const TASK_WRAP_CLOSE = "」";
-/** 成功 / 失败同样降亮度，但保留绿/红色相（一眼能区分成败）。 */
-const MARK_OK_RGB: Rgb = mixRgb(OK_GREEN, DIM_BLACK, MARK_DIM);
-const MARK_FAIL_RGB: Rgb = mixRgb(BAD_RED, DIM_BLACK, MARK_DIM);
+/** 成功 / 失败同样降亮度，但保留状态色的绿/红色相（一眼能区分成败）。 */
+const MARK_OK_RGB: Rgb = mixRgb(PALETTE_OK, DIM_BLACK, MARK_DIM);
+const MARK_FAIL_RGB: Rgb = mixRgb(PALETTE_BAD, DIM_BLACK, MARK_DIM);
 
 /**
  * 标题末尾的状态标记（取代原来的一串文字）。

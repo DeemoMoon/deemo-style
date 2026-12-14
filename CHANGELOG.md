@@ -2,6 +2,19 @@
 
 ## [未发布]
 
+### 其余块换色（ticket 10）
+
+- 压缩摘要与分支摘要标题改用摘要族色 `PALETTE_SUMMARY`（不再用旧紫 `ACCENT_VIOLET`）；
+  压缩中「正在生成摘要…」改用 `PALETTE_WARN`。
+- 子代理块：标题与进度点用注册工具族色 `PALETTE_TOOL_REGISTERED`（不再用旧蓝 `ACCENT_BLUE`），
+  任务行用 `PALETTE_WARN`，完成 / 运行 / 失败标记与状态点用 `PALETTE_OK` / `PALETTE_WARN` /
+  `PALETTE_BAD`；状态标记仍保留向黑压暗一档（`MARK_DIM`），未开始点仍用暗灰。
+- 历史问答视图助手图标改用主色 `PALETTE_ACCENT`（不再用旧天蓝 `SKY_BLUE`）；用户消息仍为用户色
+  `PALETTE_USER`，分区线胭脂红不变。
+- diff 预览的 `+` / `-` 行改用 `PALETTE_OK` / `PALETTE_BAD`（不再用旧 `OK_GREEN` / `BAD_RED`）。
+- 契约一、3 补上其余块的取色口径、四、3 助手图标改「主色」；旧常量本身留给 ticket 11。
+- 用例 279 → **283**（pure 138 → 142：摘要 / 子代理 / 历史 / diff 的「角色 → 色板」断言）。
+
 ### 折叠提示 / 错误态 / 标点 / `!` 统一（ticket 06）
 
 - 所有可展开块折叠时打同一条提示 `… 还有 N 行（{键位} 展开）`：工具、web、`!` 的折叠尾窗，

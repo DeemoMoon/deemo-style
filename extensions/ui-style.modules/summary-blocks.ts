@@ -34,16 +34,16 @@ import {
 	type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import {
-	ACCENT_VIOLET,
 	contentWidthOf,
 	fg24,
 	ICON_CLOCK,
 	MUTED,
+	PALETTE_SUMMARY,
+	PALETTE_WARN,
 	PREVIEW_CONNECTOR_FIRST,
 	PREVIEW_CONNECTOR_REST,
 	RESET_FG,
 	UI_INDENT,
-	WARN_YELLOW,
 } from "./theme.ts";
 import type {
 	Rgb,
@@ -102,10 +102,10 @@ export const SUMMARY_WINDOW_LINES = 5;
 export const SUMMARY_SCROLL_MS = 350;
 
 /**
- * 标题色：压缩与分支统一用紫（`ACCENT_VIOLET` 同族），与工具面板/子代理的蓝色区分开
+ * 标题色：压缩与分支统一用摘要色（`PALETTE_SUMMARY`），与工具面板/子代理的蓝色区分开
  * ——这两个块都是"上下文被改写"的元事件，用同一色相更能表达"同类"。
  */
-const SUMMARY_ACCENT: Rgb = ACCENT_VIOLET;
+const SUMMARY_ACCENT: Rgb = PALETTE_SUMMARY;
 const COMPACTION_ACCENT = SUMMARY_ACCENT;
 const BRANCH_ACCENT = SUMMARY_ACCENT;
 
@@ -506,7 +506,7 @@ export class CompactionIndicatorView extends CachedView {
 		const contentWidth = contentWidthOf(width);
 		const sourceLines = this.sourceLines;
 		if (sourceLines.length === 0) {
-			lines.push(`${UI_INDENT}${PREVIEW_CONNECTOR_FIRST}${fg24(WARN_YELLOW, "正在生成摘要…")}`);
+			lines.push(`${UI_INDENT}${PREVIEW_CONNECTOR_FIRST}${fg24(PALETTE_WARN, "正在生成摘要…")}`);
 			return lines;
 		}
 
