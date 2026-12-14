@@ -49,6 +49,8 @@ export const FEATURES = {
 	sessionInfoPanel: true,
 	/** 历史问答视图（`alt+h` / `/history`）：只读浮层，只显示「问题 + 回复正文」。 */
 	historyPanel: true,
+	/** `/` 命令菜单的中文描述（只换描述文字，不动命令名与执行结果）。 */
+	commandLabels: true,
 	/** 兼容性自检面板（`alt+d`）：逐条探测 pi 内部零件还在不在。 */
 	compatCheck: true,
 } as const;

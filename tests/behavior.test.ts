@@ -5304,3 +5304,39 @@ test("历史问答视图：定位区域按输入框上边框算（扫到 ╭ 就
 	assert.ok(view.render(80).length <= 14, "弹窗不超过区域上限");
 	assert.ok(strip(view.render(80).slice(-1)[0]!).includes("Esc 关闭"), "底边框提示仍在");
 });
+
+test("命令菜单本地化：只替换 / 菜单描述，参数补全与非 / 输入原样透传", async () => {
+	const { setupCommandLabels } = await import("../extensions/ui-style.modules/command-labels.ts");
+	let sessionStart: ((event: unknown, ctx: unknown) => void) | undefined;
+	const piLike = { on: (name: string, handler: never) => { if (name === "session_start") sessionStart = handler; } };
+	setupCommandLabels(piLike as never);
+	assert.ok(sessionStart, "应在 session_start 注册");
+
+	let wrapper: {
+		getSuggestions: (lines: string[], line: number, col: number, options: unknown) => Promise<unknown>;
+		applyCompletion: (...args: never[]) => unknown;
+	} | undefined;
+	const ctxLike = { ui: { addAutocompleteProvider: (factory: never) => { wrapper = factory; } } };
+	sessionStart!({}, ctxLike);
+
+	const current = {
+		getSuggestions: async () => ({
+			prefix: "/mo",
+			items: [{ value: "model", label: "model", description: "<provider/model> — Select model (opens selector UI)" }],
+		}),
+		applyCompletion: () => ({ lines: [], cursorLine: 0, cursorCol: 0 }),
+	};
+	const provider = wrapper!(current as never) as never as {
+		getSuggestions: (lines: string[], line: number, col: number, options: unknown) => Promise<{ items: { description?: string }[] }>;
+		applyCompletion: (...args: never[]) => unknown;
+	};
+
+	const menu = await provider.getSuggestions(["/mo"], 0, 3, {});
+	assert.equal(menu.items[0]!.description, "<provider/model> — 选择模型（打开选择器）", "/ 菜单描述换成中文");
+
+	const arg = await provider.getSuggestions(["/model gp"], 0, 9, {});
+	assert.equal(arg.items[0]!.description, "<provider/model> — Select model (opens selector UI)", "参数补全不替换");
+
+	const plain = await provider.getSuggestions(["hello"], 0, 5, {});
+	assert.equal(plain.items[0]!.description, "<provider/model> — Select model (opens selector UI)", "非 / 输入透传");
+});

@@ -2838,3 +2838,18 @@ test("overlay 定位区域 = 终端顶部 ~ 输入框上边框（扫不到时按
 	// 输入框在最上面时也不会反过来（区域至少 3 行）
 	assert.deepEqual(overlayRegion(["╭─╮"], 24), { top: 1, bottom: 4 });
 });
+
+test("命令菜单本地化：命中换中文并保留参数提示，未命中原样返回", async () => {
+	const { localizeCommandItems } = await import("../extensions/ui-style.modules/command-labels.ts");
+	const items = [
+		{ value: "model", label: "model", description: "<provider/model> — Select model (opens selector UI)" },
+		{ value: "session", label: "session", description: "Show session info and stats" },
+		{ value: "skill:tdd", label: "skill:tdd", description: "Test-driven development" },
+	];
+	const out = localizeCommandItems(items);
+	assert.equal(out[0]!.description, "<provider/model> — 选择模型（打开选择器）", "参数提示保留、描述换中文");
+	assert.equal(out[1]!.description, "查看会话信息与统计");
+	assert.deepEqual(out[2], items[2], "未收录的命令原样返回");
+	assert.deepEqual(localizeCommandItems([]), []);
+	assert.equal(items[0]!.description, "<provider/model> — Select model (opens selector UI)", "不修改入参");
+});

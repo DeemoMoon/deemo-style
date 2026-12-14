@@ -77,6 +77,7 @@ import { setupSessionInfoPanel } from "./info-panel.ts";
 import { setupResourcesPanel } from "./resources-panel.ts";
 import { setupContextPanel } from "./context-panel.ts";
 import { setupHistoryPanel } from "./history-panel.ts";
+import { setupCommandLabels } from "./command-labels.ts";
 import { openCompatPanel } from "./compat-check.ts";
 
 export default function (pi: ExtensionAPI): void {
@@ -117,6 +118,7 @@ export default function (pi: ExtensionAPI): void {
 	if (FEATURES.resourcesPanel) setupResourcesPanel(pi);
 	if (FEATURES.contextPanel) setupContextPanel(pi);
 	if (FEATURES.historyPanel) setupHistoryPanel(pi);
+	if (FEATURES.commandLabels) setupCommandLabels(pi);
 	if (FEATURES.compatCheck) {
 		pi.registerShortcut("alt+d", {
 			description: "ui-style 兼容性自检",

@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 240 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 242 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -119,6 +119,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | 技能 / 扩展 / MCP | `alt+r` 打开：技能按**已载/启用/未启用**三组全列（已载显示正文大小、启用显示描述大小）；扩展与 MCP 仅在贡献工具时带工具数与声明大小 |
 | 阅读辅助 | 长回复生成结束后，视口自动回到这条回复的开头（不再停在末尾） |
 | 历史问答 | `alt+h` 或 `/history` 打开：只把「我的问题 + 回复正文」按轮排成一篇可滚动文章；每轮用整宽**粗线** `━`（胭脂红单色、上下各留一空行；水平居中，垂直在「终端顶部 ~ 输入框上边框」之间居中）分隔：左组 `第 3 轮 · 共 12 轮 · 今天 14:05`、右组 `12.3s · ↑1.2k ↓350 tok · 2 次工具调用`（压缩摘要用虚线）；问题照搬用户消息样式（`U+E370` 图标 + 黄色加粗）、回复带 `U+E22C` 天蓝图标并悬挂缩进；思考与工具调用折成一行痕迹（只报次数），工具输出/思考正文不进视图；压缩摘要单独成条；轮数超 60 时先只渲染最近 60 轮，`a` 在全部/最近 60 轮之间切换 |
+| `/` 命令菜单 | 内置命令的**描述文字**换中文（命令名、参数提示、执行后的界面仍是英文）；输入命令名时按映射表替换，参数补全透传 |
 | 兼容性自检 | `alt+d` 打开：逐条列出扩展依赖的 pi 内部零件（包导出 / `pi` 实例 API / `ctx.*` / 7 个原型补丁的 12 个槽位）还在不在，升级 pi 后一眼看出哪块补丁的前提没了 |
 
 ## 键位
@@ -270,6 +271,7 @@ extensions/ui-style.modules/
   markdown-theme.ts 主题取色 + Markdown 主题拼装（弹窗正文共用的渲染适配）
   history-view.ts   历史问答视图：条目 → 轮（纯逻辑，可单测）
   history-panel.ts  历史问答视图面板（alt+h / /history）
+  command-labels.ts `/` 命令菜单的中文描述（官方补全器扩展点）
   lifecycle.ts      原型补丁的 session 生命周期
   extension.ts      默认导出：按 FEATURES 注册一切
 ```
@@ -277,7 +279,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         240 个用例（pure 122 + behavior 118）+ static-check.mjs + run.sh
+tests/                         242 个用例（pure 123 + behavior 119）+ static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载
