@@ -31,6 +31,7 @@ const {
 	PALETTE_SUMMARY,
 	PALETTE_COMPACTION,
 	BREATH_YELLOW_RGB,
+	BREATH_PURPLE_RGB,
 	PALETTE_OK,
 	PALETTE_WARN,
 	PALETTE_BAD,
@@ -1147,6 +1148,8 @@ test("工作中：月相转圈 + 亮黄↔暗紫滚动呼吸文案", async () =>
 	const plain = first.replace(/\x1b\[[0-9;]*m/g, "");
 	assert.equal(plain, "工作中", "文案只剩「工作中」，没有省略号");
 	assert.ok(colors(first).size >= 2, "文案应是逐字渐变");
+	assert.ok(first.includes(sgr(BREATH_YELLOW_RGB)), "工作中应有亮黄呼吸端");
+	assert.ok(first.includes(sgr(BREATH_PURPLE_RGB)), "工作中应有暗紫呼吸端");
 
 	// 播一帧：相位前进后颜色必须变（滚动呼吸在进行）
 	const realNow = Date.now;
@@ -4342,10 +4345,13 @@ test("摘要块：图标 / 标题 / 固定 5 行窗口 / 展开全文 / 无背�
 			"id-1",
 			Date.now(),
 		);
-		const lines = compaction.render(100).map(strip);
+		const rawCompaction = compaction.render(100);
+		const lines = rawCompaction.map(strip);
 		const text = lines.join("\n");
+		const compactionTitle = rawCompaction.find((line) => strip(line).includes("压缩完成")) ?? "";
 
 		assert.ok(text.includes(ICON_COMPACTION), `应有压缩图标：\n${text}`);
+		assert.ok(compactionTitle.includes(sgr(PALETTE_COMPACTION)), `压缩块标题必须保持压缩色：${JSON.stringify(compactionTitle)}`);
 		assert.match(text, /压缩完成/, "标题应为「压缩完成」");
 		assert.match(text, /压缩前 12k tok/, "应带压缩前 token 数（formatTokens 口径：12.3k → 12k）");
 		assert.match(text, /⎿/, "内容应使用 ⎿ 连接符");
@@ -4371,8 +4377,11 @@ test("摘要块：图标 / 标题 / 固定 5 行窗口 / 展开全文 / 无背�
 			"id-2",
 			Date.now(),
 		);
-		const branchText = branch.render(100).map(strip).join("\n");
+		const rawBranch = branch.render(100);
+		const branchText = rawBranch.map(strip).join("\n");
+		const branchTitle = rawBranch.find((line) => strip(line).includes("分支摘要")) ?? "";
 		assert.ok(branchText.includes(ICON_BRANCH), `应有分支图标：\n${branchText}`);
+		assert.ok(branchTitle.includes(sgr(PALETTE_SUMMARY)), `分支标题必须保持摘要色：${JSON.stringify(branchTitle)}`);
 		assert.match(branchText, /分支摘要/);
 		assert.match(branchText, /from a1b2c3d4/, "应带来源短 id");
 		// 分支摘要不显示时钟，改成显示摘要大小
@@ -4684,25 +4693,28 @@ test("压缩块标题带时钟耗时（紫 + 扫光），输入框指示只有�
 	}
 });
 
-test("输入框指示：压缩走压缩色、分支摘要走摘要色（按 kind 拆分）", async () => {
+test("输入框指示：工作中、摘要与所有压缩文案共用亮黄↔暗紫呼吸", async () => {
 	const { patchSummaryStatusIndicators, unpatchSummaryStatusIndicators, workingMessage } = await import(
 		"../extensions/ui-style.modules/editor.ts"
 	);
+	const { setActiveCompactionReason } = await import("../extensions/ui-style.modules/compaction-state.ts");
 	const { Loader } = await import("@earendil-works/pi-tui");
 
-	// 文案函数：给定 accent 就在「该色 ↔ 提亮版」之间呼吸，暗端原色至少出现一次
-	const compactionText = workingMessage(0, "压缩上下文中", PALETTE_COMPACTION);
-	assert.ok(compactionText.includes(sgr(PALETTE_COMPACTION)), `压缩呼吸文案应用压缩色：${JSON.stringify(compactionText)}`);
-	assert.ok(!compactionText.includes(sgr(PALETTE_SUMMARY)), `压缩呼吸文案不该用摘要色：${JSON.stringify(compactionText)}`);
-	const branchText = workingMessage(0, "摘要生成中", PALETTE_SUMMARY);
-	assert.ok(branchText.includes(sgr(PALETTE_SUMMARY)), `分支呼吸文案应用摘要色：${JSON.stringify(branchText)}`);
-	assert.ok(!branchText.includes(sgr(PALETTE_COMPACTION)), `分支呼吸文案不该用压缩色：${JSON.stringify(branchText)}`);
-	// 不传 accent（普通「工作中」）保持原来的亮黄↔暗紫，不被压缩色污染
-	const plainText = workingMessage(0);
-	assert.ok(!plainText.includes(sgr(PALETTE_COMPACTION)), `工作中文案不该被改色：${JSON.stringify(plainText)}`);
-	assert.ok(plainText.includes(sgr(BREATH_YELLOW_RGB)), `工作中文案应仍是亮黄起点：${JSON.stringify(plainText)}`);
+	const assertStandardBreath = (text, label) => {
+		assert.ok(text.includes(sgr(BREATH_YELLOW_RGB)), `${label} 应有亮黄呼吸端：${JSON.stringify(strip(text))}`);
+		assert.ok(text.includes(sgr(BREATH_PURPLE_RGB)), `${label} 应有暗紫呼吸端：${JSON.stringify(strip(text))}`);
+		assert.ok(!text.includes(sgr(PALETTE_COMPACTION)), `${label} 不应使用压缩块标题色：${JSON.stringify(strip(text))}`);
+		assert.ok(!text.includes(sgr(PALETTE_SUMMARY)), `${label} 不应使用摘要块标题色：${JSON.stringify(strip(text))}`);
+	};
 
-	// 指示器接线：时间冻结 → elapsed 0 → 色带暗端正好是 accent
+	// 普通生成与两种元事件都只经同一个两参数 workingMessage 生成呼吸文案。
+	assertStandardBreath(workingMessage(0), "工作中");
+	assertStandardBreath(workingMessage(0, "摘要生成中"), "摘要生成中");
+	for (const text of ["压缩上下文中", "自动压缩中", "溢出恢复中"]) {
+		assertStandardBreath(workingMessage(0, text), text);
+	}
+
+	// 输入框 Loader 接线也覆盖分支摘要与三种压缩原因。
 	const realNow = Date.now;
 	Date.now = () => 5_000_000;
 	try {
@@ -4712,29 +4724,21 @@ test("输入框指示：压缩走压缩色、分支摘要走摘要色（按 kind
 			loader.kind = kind;
 			loader.updateDisplay();
 			loader.updateDisplay();
-			const out = loader.render(90).map((line) => line).join("\n");
+			const out = loader.render(90).join("\n");
 			loader.stop();
 			return out;
 		};
-		const indicatorCompaction = renderKind("compaction");
-		assert.ok(
-			indicatorCompaction.includes(sgr(PALETTE_COMPACTION)),
-			`压缩指示应用压缩色：${JSON.stringify(strip(indicatorCompaction))}`,
-		);
-		assert.ok(
-			!indicatorCompaction.includes(sgr(PALETTE_SUMMARY)),
-			`压缩指示不该用摘要色：${JSON.stringify(strip(indicatorCompaction))}`,
-		);
-		const indicatorBranch = renderKind("branchSummary");
-		assert.ok(
-			indicatorBranch.includes(sgr(PALETTE_SUMMARY)),
-			`分支指示应用摘要色：${JSON.stringify(strip(indicatorBranch))}`,
-		);
-		assert.ok(
-			!indicatorBranch.includes(sgr(PALETTE_COMPACTION)),
-			`分支指示不该用压缩色：${JSON.stringify(strip(indicatorBranch))}`,
-		);
+		assertStandardBreath(renderKind("branchSummary"), "输入框摘要生成中");
+		for (const [reason, label] of [
+			[undefined, "压缩上下文中"],
+			["threshold", "自动压缩中"],
+			["overflow", "溢出恢复中"],
+		]) {
+			setActiveCompactionReason(reason);
+			assertStandardBreath(renderKind("compaction"), `输入框${label}`);
+		}
 	} finally {
+		setActiveCompactionReason(undefined);
 		Date.now = realNow;
 		unpatchSummaryStatusIndicators();
 	}
