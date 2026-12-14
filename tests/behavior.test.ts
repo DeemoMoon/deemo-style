@@ -1904,6 +1904,8 @@ async function openPanelForTest(options = {}) {
 		{ id: "model-b", provider: "p2", contextWindow: 400000, reasoning: true },
 		{ id: "model-c", provider: "p3", contextWindow: 100000, reasoning: false },
 	];
+	// `availableModels` 只换「可切换的模型列表」，当前模型仍是 models[0]（空列表场景要用）。
+	const available = options.availableModels ?? models;
 	const sessionManager = {
 		getCwd: () => "/home/u/proj",
 		getSessionId: () => "01JC",
@@ -1917,7 +1919,7 @@ async function openPanelForTest(options = {}) {
 		cwd: "/home/u/proj",
 		model: options.model ?? models[0],
 		scopedModels: [],
-		modelRegistry: { getAvailable: () => models },
+		modelRegistry: { getAvailable: () => available },
 		sessionManager,
 		isIdle: () => options.idle ?? true,
 		getContextUsage: () => ({ tokens: 1000, contextWindow: 200000, percent: 0.5 }),
@@ -2039,6 +2041,58 @@ test("信息面板下拉：正在生成时拒绝打开", async () => {
 	const out = plain().join("\n");
 	assert.ok(out.includes("正在生成"), out);
 	assert.ok(!out.includes("→ model-a"), "生成中不应打开下拉");
+});
+
+/** 屏幕上出现 `227,179,65⚠ …` 就是 Rgb 元组被拼进了字符串（不是 SGR 转义）。 */
+const RAW_RGB_TEXT = /\d+,\d+,\d+/;
+
+function assertNoRawRgb(out: string, what: string): void {
+	assert.doesNotMatch(out, RAW_RGB_TEXT, `${what} 警告不该把 Rgb 元组拼进文本：${out}`);
+}
+
+test("信息面板警告：不把 Rgb 元组拼进文本", async () => {
+	const { sgr, WARN_YELLOW } = await import("../extensions/ui-style.modules/theme.ts");
+	piStub.reset();
+
+	// ① 没有可切换的模型：打开下拉 → 「没有可选项」；循环 → 「没有可用模型」
+	const empty = await openPanelForTest({ availableModels: [] });
+	empty.panel.handleInput("\t"); // 焦点 → 模型
+	empty.panel.handleInput("\r"); // 打开下拉
+	const noOptions = empty.plain().join("\n");
+	assert.ok(noOptions.includes("没有可选项"), noOptions);
+	assertNoRawRgb(noOptions, "没有可选项");
+	// 仍是警告色包住整条提示（不是无色的裸文本）
+	assert.ok(
+		empty.lines().join("\n").includes(`${sgr(WARN_YELLOW)}⚠ 没有可选项`),
+		"警告应使用 WARN 色",
+	);
+
+	empty.panel.handleInput("\x1b[C"); // → 循环切模型
+	const noModels = empty.plain().join("\n");
+	assert.ok(noModels.includes("没有可用模型"), noModels);
+	assertNoRawRgb(noModels, "没有可用模型");
+
+	// ② 生成中：打开下拉 / 循环切档位两条路径
+	const busy = await openPanelForTest({ idle: false });
+	busy.panel.handleInput("\t");
+	busy.panel.handleInput("\r");
+	const busyOpen = busy.plain().join("\n");
+	assert.ok(busyOpen.includes("正在生成"), busyOpen);
+	assertNoRawRgb(busyOpen, "正在生成（下拉）");
+
+	busy.panel.handleInput("\x1b[C");
+	const busyCycle = busy.plain().join("\n");
+	assert.ok(busyCycle.includes("正在生成"), busyCycle);
+	assertNoRawRgb(busyCycle, "正在生成（循环）");
+
+	// ③ 名称清空后提交 → 「名称不能为空」
+	const named = await openPanelForTest();
+	named.panel.handleInput("\r"); // 默认焦点在名称 → 进入编辑
+	for (let i = 0; i < 3; i++) named.panel.handleInput("\x7f"); // 删掉「会话名」
+	named.panel.handleInput("\r");
+	const emptyName = named.plain().join("\n");
+	assert.ok(emptyName.includes("名称不能为空"), emptyName);
+	assertNoRawRgb(emptyName, "名称不能为空");
 });
 
 test("信息面板鼠标：点行聚焦 / 点箭头切换 / 双击改名 / 点值定位光标 / 滚轮", async () => {
@@ -3863,6 +3917,7 @@ test("压缩中指示：session_before_compact 起表、session_compact 收表",
 	const { setupCompactionIndicator, CompactionIndicatorView, ICON_COMPACTION } = await import(
 		"../extensions/ui-style.modules/summary-blocks.ts"
 	);
+	const { sgr, WARN_YELLOW } = await import("../extensions/ui-style.modules/theme.ts");
 	const before = handlers.get("session_before_compact")?.length ?? 0;
 	const after = handlers.get("session_compact")?.length ?? 0;
 	setupCompactionIndicator({
@@ -3875,10 +3930,16 @@ test("压缩中指示：session_before_compact 起表、session_compact 收表",
 
 	// 视图本身：图标 + 文案（默认按手动压缩）+ 扫光
 	const clock = { startedAt: Date.now() - 1200 };
-	const lines = new CompactionIndicatorView(clock).render(80).map(strip);
+	const raw = new CompactionIndicatorView(clock).render(80);
+	const lines = raw.map(strip);
 	assert.ok(lines[0].includes(ICON_COMPACTION), `标题应有压缩图标：${lines[0]}`);
 	assert.match(lines[0], /压缩上下文中/);
 	assert.match(lines.join("\n"), /正在生成摘要/);
+	assertNoRawRgb(lines.join("\n"), "正在生成摘要");
+	assert.ok(
+		raw.some((line) => line.includes(`${sgr(WARN_YELLOW)}正在生成摘要`)),
+		"压缩中提示应使用 WARN 色",
+	);
 
 	// 事件接线：起表挂 widget，收表清 widget
 	const widgets = [];

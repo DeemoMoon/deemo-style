@@ -38,6 +38,7 @@ import {
 import {
 	ACCENT_VIOLET,
 	contentWidthOf,
+	fg24,
 	ICON_CLOCK,
 	MUTED,
 	PREVIEW_CONNECTOR_FIRST,
@@ -508,7 +509,7 @@ export class CompactionIndicatorView extends CachedView {
 		const contentWidth = contentWidthOf(width);
 		const sourceLines = this.sourceLines;
 		if (sourceLines.length === 0) {
-			lines.push(`${UI_INDENT}${PREVIEW_CONNECTOR_FIRST}${WARN_YELLOW}正在生成摘要…${RESET_FG}`);
+			lines.push(`${UI_INDENT}${PREVIEW_CONNECTOR_FIRST}${fg24(WARN_YELLOW, "正在生成摘要…")}`);
 			return lines;
 		}
 
