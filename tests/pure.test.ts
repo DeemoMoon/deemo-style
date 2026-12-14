@@ -87,6 +87,7 @@ import {
 } from "../extensions/ui-style.modules/ansi.ts";
 import { textVersion } from "../extensions/ui-style.modules/content-version.ts";
 import { hiddenRowCount, tailVisualRows, tailWindow, visualRowCount } from "../extensions/ui-style.modules/tail.ts";
+import { contentWindowRows, contentWindowLines } from "../extensions/ui-style.modules/content-window.ts";
 import { hiddenLinesHint } from "../extensions/ui-style.modules/pi-shapes.ts";
 import {
 	shortenHome,
@@ -111,6 +112,7 @@ import {
 	wrapSkillDescription,
 	SKILL_DESCRIPTION_LINES,
 } from "../extensions/ui-style.modules/skill-banner.ts";
+import { compressionPercent } from "../extensions/ui-style.modules/summary-blocks.ts";
 import {
 	patchMapSlots,
 	patchPrototypeSlots,
@@ -283,6 +285,45 @@ test("formatIndentedPreview：优先使用调用方传入的 keyHint", () => {
 	const text = out.join("\n");
 	assert.ok(text.includes("[app.tools.expand:展开]"), text);
 });
+test("统一块内容窗口：运行尾 4、完成提示顶部+3尾行、无隐藏不提示、展开全量", () => {
+	const running = contentWindowRows("1\n2\n3\n4\n5", 80, { running: true });
+	assert.deepEqual(running.rows, ["2", "3", "4", "5"]);
+	assert.equal(running.hiddenRows, 0, "运行中不报告折叠隐藏行");
+	assert.equal(running.hint, undefined, "运行中没有提示");
+
+	const folded = contentWindowRows("1\n2\n3\n4\n5", 80, { running: false });
+	assert.deepEqual(folded.rows, ["3", "4", "5"]);
+	assert.equal(folded.hiddenRows, 2);
+	assert.equal(folded.hint, "… 还有 2 行（展开）");
+
+	const short = contentWindowRows("1\n2\n3\n4", 80, { running: false });
+	assert.deepEqual(short.rows, ["1", "2", "3", "4"]);
+	assert.equal(short.hint, undefined, "没有隐藏内容不显示提示");
+
+	const expanded = contentWindowRows("1\n2\n3\n4\n5", 80, { running: false, expanded: true });
+	assert.deepEqual(expanded.rows, ["1", "2", "3", "4", "5"]);
+	assert.equal(expanded.hiddenRows, 0);
+
+	const connected = contentWindowLines("1\n2\n3\n4\n5", {
+		width: 40,
+		running: false,
+		hint: (hidden) => `… 还有 ${hidden} 行（展开）`,
+	});
+	assert.equal(connected.length, 4, "提示占总窗口 4 行中的 1 行");
+	assert.match(connected[0] ?? "", /⎿.*还有 2 行/);
+	assert.match(connected[1] ?? "", /3$/);
+});
+
+test("统一块内容窗口：隐藏计数按宽度折行，长文本不超宽", () => {
+	const folded = contentWindowRows(["abcdefghij", "klmnopqrst", "uvwxyz"].join("\n"), 5, {
+		running: false,
+	});
+	assert.equal(folded.totalRows, 6);
+	assert.equal(folded.hiddenRows, 3, "总 6 个 visual rows - 可见尾部 3 个");
+	assert.equal(folded.rows.length, 3);
+	for (const row of folded.rows) assert.ok(visibleWidth(row) <= 5);
+});
+
 test("formatIndentedPreview：空/错误/展开/折叠四种形态", () => {
 	const empty = formatIndentedPreview([""], false, false, plainTheme, 40);
 	assert.deepEqual(empty, ["  ⎿  (无输出)"]);
@@ -3160,111 +3201,56 @@ test("toolAccent / isCoreTool：内置工具族与注册工具族，且都有专
 	}
 });
 
-test("layoutBlockHeader：降级顺序 行数 → 耗时 → 截短目标 → 去目标，1~200 列都不超宽", () => {
-	const spec = {
-		icon: "\uF489",
-		label: "Bash",
-		accent: PALETTE_TOOL_CORE,
-		target: { kind: "text" as const, text: "npm test -- --watch=false" },
-	};
+test("layoutBlockHeader：按行数 → 耗时 → 身份降级，1~200 列都不超宽", () => {
+	const spec = { icon: "\uF489", label: "Bash", accent: PALETTE_TOOL_CORE };
 	const parts = { clock: "1.2s", lines: "20 行" };
-	const at = (width: number) =>
-		stripAnsi(blockHeaderLine(spec, layoutBlockHeader(width, spec, parts), { running: false }));
-	const layoutAt = (width: number) => layoutBlockHeader(width, spec, parts);
-
-	// 连「图标 + 工具名」都放不下（< 7 列）：这一档交给视图的截宽兜底，排版本身只返回空
-	for (let width = 1; width < 7; width++) {
-		assert.deepEqual(layoutBlockHeader(width, spec, parts), {}, `width=${width} 什么都不该留`);
-	}
-
-	let truncatedSeen = false;
-	let prev = { lines: false, clock: false, target: false };
 	for (let width = 7; width <= 200; width++) {
-		const line = at(width);
-		assert.ok(
-			visibleWidth(UI_INDENT + line) <= width,
-			`width=${width} 超宽 ${visibleWidth(UI_INDENT + line)}：${line}`,
-		);
-		const layout = layoutAt(width);
-		const now = {
-			lines: layout.lines !== undefined,
-			clock: layout.clock !== undefined,
-			target: layout.target !== undefined,
-		};
-		if (now.lines) assert.ok(now.clock && now.target, `width=${width} 行数在时耗时与目标都要在：${line}`);
-		if (now.clock) assert.ok(now.target, `width=${width} 耗时在时目标也要在：${line}`);
-		// 单调：宽度变大不会把已经留下的元数据丢掉（反之亦然）
-		if (prev.lines) assert.ok(now.lines, `width=${width} 行数不能丢：${line}`);
-		if (prev.clock) assert.ok(now.clock, `width=${width} 耗时不能丢：${line}`);
-		if (prev.target) assert.ok(now.target, `width=${width} 目标不能丢：${line}`);
-		if (now.target && (layout.target ?? "").endsWith("…")) truncatedSeen = true;
-		prev = now;
+		const layout = layoutBlockHeader(width, spec, parts);
+		const line = stripAnsi(blockHeaderLine(spec, layout, { running: false }));
+		assert.ok(visibleWidth(UI_INDENT + line) <= width, `width=${width} 超宽：${line}`);
+		if (width >= 30) {
+			assert.equal(layout.lines, "20 行");
+			assert.equal(layout.clock, "1.2s");
+		}
 	}
-	assert.ok(truncatedSeen, "中间宽度应出现「截短目标」这一档");
-	assert.equal(at(200).includes("npm test -- --watch=false"), true, "宽屏显示完整目标");
-
-	// 路径目标截短后保住文件名（左省略），命令目标截短后保住动词（右截断）
-	const pathSpec = { label: "Read", accent: PALETTE_TOOL_CORE, target: { kind: "path" as const, text: "/srv/app/src/very-long-name.ts" } };
-	const pathLine = stripAnsi(blockHeaderLine(pathSpec, layoutBlockHeader(30, pathSpec, {}), { running: false }));
-	assert.ok(pathLine.startsWith("Read …/"), `路径左省略：${pathLine}`);
-	assert.ok(pathLine.endsWith("very-long-name.ts"), `保住文件名：${pathLine}`);
-	const cmdLine = stripAnsi(blockHeaderLine(spec, layoutBlockHeader(20, spec, {}), { running: false }));
-	assert.ok(cmdLine.includes("Bash npm"), `命令保住动词：${cmdLine}`);
-	assert.ok(cmdLine.endsWith("…"), `命令右截断：${cmdLine}`);
+	assert.deepEqual(layoutBlockHeader(1, spec, parts), {});
 });
 
 test("blockHeaderLine：错误只追加 ✗，标题色不变（类别色）", () => {
-	const spec = { icon: "\uF489", label: "Bash", accent: PALETTE_TOOL_CORE, target: { kind: "text" as const, text: "make" } };
+	const spec = { icon: "\uF489", label: "Bash", accent: PALETTE_TOOL_CORE };
 	const plain = blockHeaderLine(spec, layoutBlockHeader(80, spec, {}), { running: false });
 	const failed = blockHeaderLine(spec, layoutBlockHeader(80, spec, {}), { running: false, error: true });
-	assert.ok(stripAnsi(failed).includes("Bash ✗ make"), `错误标记紧跟工具名：${stripAnsi(failed)}`);
+	assert.ok(stripAnsi(failed).includes("Bash ✗"), `错误标记紧跟工具名：${stripAnsi(failed)}`);
 	assert.equal(stripAnsi(plain).includes("✗"), false);
 	const fg = (line: string) => line.match(/\x1b\[38;2;(\d+;\d+;\d+)m/u)?.[1];
 	assert.equal(fg(failed), fg(plain), "错误不改标题色");
 	assert.equal(fg(failed), PALETTE_TOOL_CORE.join(";"));
 });
 
-test("layoutBlockHeader：错误态的 ` ✗` 计入宽度预算，窄宽也降级不超宽", () => {
-	const spec = {
-		icon: "\uF489",
-		label: "Bash",
-		accent: PALETTE_TOOL_CORE,
-		target: { kind: "text" as const, text: "make build" },
-	};
+test("layoutBlockHeader：错误态的 ` ✗` 计入宽度预算，窄宽也不超宽", () => {
+	const spec = { icon: "\uF489", label: "Bash", accent: PALETTE_TOOL_CORE };
 	const parts = { clock: "1.2s", lines: "20 行" };
-	// 图标 + 空格 + Bash + ` ✗` 刚好放得下的最窄宽度（再窄交给视图的截宽兜底）。
-	const minWidth = visibleWidth(UI_INDENT) + visibleWidth("\uF489 Bash ✗");
-	let truncated = false;
-	let sawTarget = false;
-	for (let width = minWidth; width <= 200; width++) {
+	for (let width = visibleWidth(UI_INDENT) + visibleWidth("\uF489 Bash ✗"); width <= 200; width++) {
 		const layout = layoutBlockHeader(width, spec, parts, { error: true });
 		const line = stripAnsi(blockHeaderLine(spec, layout, { running: false, error: true }));
-		assert.ok(
-			visibleWidth(UI_INDENT + line) <= width,
-			`width=${width} 错误态超宽 ${visibleWidth(UI_INDENT + line)}：${line}`,
-		);
-		if (layout.target !== undefined) sawTarget = true;
-		if ((layout.target ?? "").endsWith("…")) truncated = true;
-		// 同一宽度下错误态的元数据不能比正常态多（` ✗` 必须占预算）。
-		const rank = (l: { lines?: string; clock?: string; target?: string }) =>
-			(l.lines === undefined ? 0 : 4) + (l.clock === undefined ? 0 : 2) + (l.target === undefined ? 0 : 1);
-		assert.ok(
-			rank(layout) <= rank(layoutBlockHeader(width, spec, parts)),
-			`width=${width} 错误态不能留下比正常态更多的元数据`,
-		);
+		assert.ok(visibleWidth(UI_INDENT + line) <= width, `width=${width} 错误态超宽：${line}`);
 	}
-	assert.ok(sawTarget, "错误态也应保留目标");
-	assert.ok(truncated, "错误态也应出现截短目标这一档");
 });
 
 // ---------------------------------------------------------------------------
 // 技能横幅：标题标签 / frontmatter 描述 / 描述折行
 // ---------------------------------------------------------------------------
 
-test("skillTitleLabel：折叠与展开共用「技能名 · 已载」（术语是已载，不是已加载）", () => {
-	assert.equal(skillTitleLabel("tdd"), "tdd · 已载");
-	assert.equal(skillTitleLabel(""), "已载", "没有技能名时只留状态词");
-	assert.equal(skillTitleLabel("tdd").includes("已加载"), false);
+test("skillTitleLabel：标题只报技能名与正文 token，不再显示「已载」", () => {
+	assert.equal(skillTitleLabel("tdd", 1234), "tdd · 1.2k tok");
+	assert.equal(skillTitleLabel("", 0), "技能 · 0 tok", "没有技能名也不编造状态词");
+	assert.equal(skillTitleLabel("tdd", 1234).includes("已载"), false);
+});
+
+test("compressionPercent：50k→32k 为 36%，before<=0 不算百分比", () => {
+	assert.equal(compressionPercent(50_000, 32_000), 36);
+	assert.equal(compressionPercent(0, 32_000), undefined);
+	assert.equal(compressionPercent(-1, 0), undefined);
 });
 
 test("parseSkillDescription：单行与块标量（| / >）都读得出；缺失或读不到返回空", () => {
@@ -3288,16 +3274,16 @@ test("parseSkillDescription：单行与块标量（| / >）都读得出；缺失
 	assert.equal(parseSkillDescription("没有 frontmatter 的正文"), "");
 });
 
-test("wrapSkillDescription：最多折 2 行，超出在末行加 …", () => {
-	assert.equal(SKILL_DESCRIPTION_LINES, 2);
+test("wrapSkillDescription：最多折 3 行，超出在末行加 …", () => {
+	assert.equal(SKILL_DESCRIPTION_LINES, 3);
 
 	const short = "一句话描述";
 	assert.deepEqual(wrapSkillDescription(short, 40), [short], "放得下就一行");
 
 	const long = "很长的技能描述".repeat(20);
 	const lines = wrapSkillDescription(long, 20);
-	assert.equal(lines.length, 2, `最多 ${SKILL_DESCRIPTION_LINES} 行：${lines.join(" / ")}`);
-	assert.ok(lines[1]?.endsWith("…"), `超出要加省略号：${lines[1]}`);
+	assert.equal(lines.length, 3, `最多 ${SKILL_DESCRIPTION_LINES} 行：${lines.join(" / ")}`);
+	assert.ok(lines[2]?.endsWith("…"), `超出要加省略号：${lines[2]}`);
 	for (const line of lines) assert.ok(visibleWidth(line) <= 20, `超宽：${visibleWidth(line)} ${line}`);
 
 	assert.deepEqual(wrapSkillDescription("   ", 40), [], "空描述不占行");

@@ -1,8 +1,6 @@
 /**
- * web_search / web_fetch 的面板：标题 + 参数行（query / URL）+ 3 行结果窗口。
- *
- * 与本地工具面板（`panels.ts`）不同族：搜索结果是一份**按相关性排序的清单**、
- * 抓取的网页正文是"从头读起"，所以窗口取**头部**而不是尾部（尾窗只会露出碎片）。
+ * web_search / web_fetch 的面板：标题 + 参数行（query / URL）+ 统一 4 行结果窗口。
+ * 结果窗口复用本地工具的统一尾窗：运行中取尾部，完成态有隐藏内容时提示置顶再取 3 个尾部 visual rows。
  *
  * 工具集（计时/结算/标题/空态）在 `panel-kit.ts`，视图在 `panel-views.ts`。
  */
@@ -25,7 +23,7 @@ import type {
 	ToolResultLike,
 } from "./pi-shapes.ts";
 import { hiddenLinesHint } from "./pi-shapes.ts";
-import { CachedView, IndentedPreviewView, hiddenRowCount } from "./tail.ts";
+import { CachedView, IndentedPreviewView, LiveTailView, hiddenRowCount } from "./tail.ts";
 import { HeaderBodyView } from "./panel-views.ts";
 import {
 	emptyResult,
@@ -35,13 +33,13 @@ import {
 	usePanelClock,
 	type ToolPanelRenderer,
 } from "./panel-kit.ts";
-import type { PanelHeaderSpec, PanelState } from "./panel-views.ts";
+import { LIVE_PANEL_LINES, type PanelHeaderSpec, type PanelState } from "./panel-views.ts";
 
 /**
  * web_search 的结果窗口行数。
  *
  * 比其它工具多给一行：搜索结果是一份"清单"（标题 + URL + 元信息 + 摘要），
- * 3 行连第一条都看不完整；3 行刚好能看到「标题 + URL + 元信息」。
+ * 统一窗口由 `LiveTailView` 负责；这里保留参数行的独立渲染，避免长 query/URL 进入标题。
  */
 const SEARCH_WINDOW_LINES = 3;
 
@@ -76,7 +74,7 @@ export class ArgLineView extends CachedView {
 }
 
 /**
- * web 工具结果的 3 行窗口。
+ * web 工具结果的旧头部窗口（当前渲染路径已由 `LiveTailView` 的统一 4 行窗口替代）。
  *
  * 与其它工具面板的尾窗（`LiveTailView`）差别：搜索结果是**按相关性排序的清单**、
  * 抓取的网页正文则是"从头读起"，**头部**才是要看的（尾窗只会露出末尾的碎片）。所以：
@@ -119,7 +117,7 @@ export class SearchWindowView extends CachedView {
 		//   - 完成态从头往后取（相关性最高的在前）；
 		//   - 运行中**从尾往前**累积（每帧全量 wrap 几千行再截尾，是白烧 CPU）。
 		// 空行不占窗口：抓取的正文开头常是「# 标题 / 空行 / 来源：… / 空行 / ## 小节」，
-		// 3 行窗口里塞空行就等于白占。窗口是"预览"，不是原文排版。
+		// 旧头部窗口里塞空行就等于白占；当前统一窗口仍按 visual rows 处理空行。
 		const rows: string[] = [];
 		for (let index = 0; index < this.sourceLines.length; index++) {
 			const line = this.sourceLines[this.tail ? this.sourceLines.length - 1 - index : index]!;
@@ -139,7 +137,7 @@ export class SearchWindowView extends CachedView {
 			contentWidth,
 		});
 
-		// 完成后还有隐藏内容 → 补一行统一提示（不占 3 行窗口的正文额度）。
+		// 旧头部窗口完成后还有隐藏内容 → 补一行统一提示。
 		// 运行中不打：内容还在增长，一个跳动的数字每帧都会闪。
 		if (!this.tail) {
 			const visibleRows = window.length;
@@ -216,7 +214,18 @@ export function webToolPanel(
 			if (options.expanded) {
 				return new IndentedPreviewView(lines, true, context.isError, theme, { keyHint: context.keyHint });
 			}
-			return new SearchWindowView(lines, options.isPartial, context.isError, theme, context.keyHint);
+			return new LiveTailView(
+				{ text: () => text, finished: () => !options.isPartial },
+				theme,
+				{
+					maxLines: LIVE_PANEL_LINES,
+					cursor: true,
+					skipEmptyLines: true,
+					unifiedWindow: true,
+					colorize: context.isError ? (line) => theme.fg("error", line) : undefined,
+					moreHint: options.isPartial ? undefined : (hidden: number) => hiddenLinesHint(hidden, context.keyHint),
+				},
+			);
 		},
 	};
 }

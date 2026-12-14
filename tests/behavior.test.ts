@@ -195,12 +195,12 @@ test("B1 助手消息以代码块结尾时，OSC133 标记不能跟着围栏行�
 	);
 });
 
-test("B11 thinking：窗口 12 行，运行中/完成后都定格尾巴", () => {
+test("B11 thinking：统一窗口运行尾 4，完成态提示+3尾行", () => {
 	const tailSource = Array.from({ length: 20 }, (_, i) => `第 ${i + 1} 步：继续推理`).join("\n");
 	const msg = { content: [{ type: "thinking", thinking: tailSource }], timestamp: 21 };
 	const comp = new piMain.AssistantMessageComponent(msg, false);
 
-	// 完成态：标题 + 尾部内容（≤12 行正文 + 1 行提示），不再是光秃秃一行
+	// 完成态：标题 + 顶部提示 + 3 行尾部内容，不再是光秃秃一行
 	const finished = comp.render(80).map(strip).filter((line) => line.trim() !== "");
 	assert.ok(finished.some((line) => line.includes("思考")), "应保留标题行");
 	assert.ok(finished.some((line) => line.includes("第 20 步")), "应显示最后一行的内容");
@@ -209,10 +209,10 @@ test("B11 thinking：窗口 12 行，运行中/完成后都定格尾巴", () => 
 		"内容超过窗口应打统一提示「… 还有 N 行（键位 展开）」",
 	);
 	assert.ok(!finished.some((line) => line.includes("第 1 步")), "不应显示最早的内容");
-	assert.ok(finished.length <= 14, `窗口应封顶（1 标题 + 12 行正文 + 1 行提示），实际 ${finished.length}`);
+	assert.ok(finished.length <= 6, `窗口应封顶（1 标题 + 4 行内容窗口 + 1 行兜底），实际 ${finished.length}`);
 	assert.ok(!finished.join("").includes("▍"), "完成后不应有光标");
 
-	// 运行中：标题「思考中…」+ 尾窗 + 光标
+	// 运行中：标题「思考中…」+ 最新 4 行尾窗 + 光标
 	const realNow = Date.now;
 	let now = 1_000;
 	Date.now = () => now;
@@ -250,15 +250,15 @@ test("折叠提示：思考块也带「… 还有 N 行（键位 展开）」，
 	const lines = comp.render(80).map(strip).filter((line) => line.trim() !== "");
 	const hint = lines.find((line) => line.includes("还有"));
 	assert.ok(hint, `折叠态应有提示行：\n${lines.join("\n")}`);
-	assert.match(hint, /… 还有 8 行（.*展开.*）/u, `思考提示句式应与其它块一致：${hint}`);
+	assert.match(hint, /… 还有 17 行（.*展开.*）/u, `思考提示句式应与其它块一致：${hint}`);
 	assert.ok(!hint.includes("上面还有内容"), `旧文案应被替换：${hint}`);
 	assert.ok(!hint.includes("..."), `提示统一用中文省略号：${hint}`);
-	// 1 行标题 + 12 行正文 + 1 行提示：提示不挤占 12 行正文额度
-	assert.equal(lines.length, 14, `应为 1 标题 + 12 正文 + 1 提示，实际 ${lines.length}：\n${lines.join("\n")}`);
+	// 1 行标题 + 1 行提示 + 3 行正文：提示在顶部且占总窗口 4 行之一
+	assert.equal(lines.length, 5, `应为 1 标题 + 1 提示 + 3 正文，实际 ${lines.length}：\n${lines.join("\n")}`);
 	const body = lines.slice(2);
-	assert.equal(body.length, 12, `正文应是 12 行：\n${lines.join("\n")}`);
-	assert.ok(body[0]?.includes("第 9 步"), `正文从第 9 步开始：${body[0]}`);
-	assert.ok(body[11]?.includes("第 20 步"), `正文到第 20 步结束：${body[11]}`);
+	assert.equal(body.length, 3, `正文应是 3 行：\n${lines.join("\n")}`);
+	assert.ok(body[0]?.includes("第 18 步"), `正文从第 18 步开始：${body[0]}`);
+	assert.ok(body[2]?.includes("第 20 步"), `正文到第 20 步结束：${body[2]}`);
 });
 
 test("思考块：折叠与展开共用同一个标题（图标 + 思考 + 耗时），展开正文仍是 Markdown", () => {
@@ -670,21 +670,22 @@ test("headingRewrite 与 userMessage 解耦：关掉上色也能改写用户消�
 	}
 });
 
-test("技能横幅：折叠 3 行预览，展开显示全部", () => {
+test("技能横幅：标题显示正文 token，折叠窗口最多 3 行，展开显示全部", () => {
 	const banner = new piMain.SkillInvocationMessageComponent({
 		name: "demo",
 		content: Array.from({ length: 12 }, (_, i) => `第 ${i + 1} 行`).join("\n"),
 	});
 	const collapsed = strip(banner.render(80).join("\n"));
 	assert.ok(collapsed.includes("demo"));
-	assert.ok(collapsed.includes("已载"), `术语是「已载」：${collapsed}`);
+	assert.match(collapsed, /demo · \d+ tok/, `标题应显示正文 token：${collapsed}`);
+	assert.equal(collapsed.includes("已载"), false, `标题不再显示状态词：${collapsed}`);
 	assert.match(collapsed, /还有 \d+ 行/);
 
 	banner.setExpanded(true);
 	assert.ok(strip(banner.render(80).join("\n")).includes("第 12 行"));
 });
 
-test("技能横幅：折叠标题是「图标␣技能名 · 已载」，正文是 location 文件 frontmatter 的描述", () => {
+test("技能横幅：折叠标题是「图标 技能名 · N tok」，正文是 location 文件 frontmatter 的描述", () => {
 	const dir = mkdtempSync(join(tmpdir(), "ui-style-skill-desc-"));
 	const file = join(dir, "SKILL.md");
 	writeFileSync(
@@ -702,8 +703,8 @@ test("技能横幅：折叠标题是「图标␣技能名 · 已载」，正文�
 
 	// 标题：块缩进 1 列 + 图标(1) + 空格 → 技能名从第 3 列开始，不再有图标后的分隔点
 	assert.equal(lines[0]?.indexOf("demo"), 3, `标题形状不对：${JSON.stringify(lines[0])}`);
-	assert.ok(lines[0]?.includes("demo · 已载"), `标题应为「技能名 · 已载」：${lines[0]}`);
-	assert.equal(lines[0]?.includes("已加载"), false, `术语不能是「已加载」：${lines[0]}`);
+	assert.match(lines[0] ?? "", /demo · \d+ tok/, `标题应为「技能名 · N tok」：${lines[0]}`);
+	assert.equal(lines[0]?.includes("已载"), false, `标题不应再显示状态词：${lines[0]}`);
 
 	// 正文：描述进预览，正文不再占折叠预览
 	assert.ok(lines.some((line) => line.includes("把界面写整齐")), lines.join("\n"));
@@ -715,7 +716,7 @@ test("技能横幅：折叠标题是「图标␣技能名 · 已载」，正文�
 
 	// 标题用摘要族色（技能横幅与压缩/分支摘要同色）
 	const raw = banner.render(80);
-	const titleIndex = raw.map(strip).findIndex((line) => line.includes("demo · 已载"));
+	const titleIndex = raw.map(strip).findIndex((line) => /demo · \d+ tok/u.test(line));
 	const coloredTitle = raw[titleIndex] ?? "";
 	const fg = /\x1b\[38;2;(\d+;\d+;\d+)m/u.exec(coloredTitle)?.[1];
 	assert.equal(fg, PALETTE_SUMMARY.join(";"), `标题应为摘要色：${JSON.stringify(coloredTitle)}`);
@@ -787,7 +788,7 @@ test("技能横幅：展开态保留同一标题、没有 [skill] 与重复名�
 	const rendered = strip(banner.render(80).join("\n"));
 	const lines = rendered.split("\n").filter((line) => line.trim() !== "");
 
-	assert.ok(lines[0]?.includes("demo · 已载"), `展开态标题不该消失：${lines[0]}`);
+	assert.match(lines[0] ?? "", /demo · \d+ tok/, `展开态标题不该消失：${lines[0]}`);
 	assert.equal(rendered.includes("[skill]"), false, `不该再出现 [skill]：${rendered}`);
 	assert.equal(rendered.includes("**demo**"), false, `不该重复技能名：${rendered}`);
 	assert.equal(rendered.includes("References are relative to"), false, `pi 的样板话不该出现：${rendered}`);
@@ -1605,7 +1606,33 @@ test("输入框边框按思考档位上色（off 默认 / low 青 / high 黄 / m
 	}
 });
 
-test("工具框：运行中/完成都显示 3 行尾窗，展开后看全部", () => {
+test("统一块窗口：Bash 目标移到内容首部，标题只保留身份与统计", () => {
+	const panel = resolvePanel("bash", () => undefined);
+	const args = { command: "printf 'command must remain visible'" };
+	const result = { content: [{ type: "text", text: "result one\nresult two\nresult three\nresult four\nresult five" }] };
+	const ctx = panelContext({ args, durationMs: 1200 });
+	panel.renderCall(args, theme, ctx);
+	ctx.durationMs = 1200;
+	panel.renderCall(args, theme, ctx);
+	panel.renderResult(result, { expanded: false, isPartial: false }, theme, ctx);
+	const header = strip(panel.renderCall(args, theme, ctx).render(120)[0] ?? "");
+	assert.ok(header.includes("Bash"), header);
+	assert.ok(!header.includes("printf"), `目标不得重复进标题：${header}`);
+	assert.ok(header.includes(ICON_CLOCK), `标准工具标题应有时钟：${header}`);
+	assert.ok(header.includes("5 行"), `完成态标题应有总行数：${header}`);
+
+	const body = panel
+		.renderResult(result, { expanded: false, isPartial: false }, theme, ctx)
+		.render(120)
+		.map(strip)
+		.filter((line) => line.trim() !== "");
+	assert.ok(body.some((line) => line.includes("printf 'command must remain visible'")), body.join("\\n"));
+	assert.ok(body.some((line) => line.includes("result four")), body.join("\\n"));
+	assert.equal(body.filter((line) => line.includes("还有")).length, 1, body.join("\\n"));
+	assert.ok(body[0]?.includes("还有"), `提示必须在内容窗口顶部：${body.join("\\n")}`);
+});
+
+test("工具框：运行中/完成都显示统一 4 行窗口，展开后看全部", () => {
 	const tools = ["bash", "read", "write", "edit", "grep", "find", "powershell", "ls", "codemode"];
 	const argsByTool = {
 		bash: { command: "npm test" },
@@ -1625,7 +1652,7 @@ test("工具框：运行中/完成都显示 3 行尾窗，展开后看全部", (
 		const panel = resolvePanel(toolName, () => undefined);
 		const args = argsByTool[toolName];
 
-		// 完成 + 收起：显示尾部 3 行（或更少），不再是 0 行
+		// 完成 + 收起：结果窗口是提示+3 尾行（目标首部另保留）
 		const doneCtx = panelContext({ args });
 		// 真实流程会先 renderCall（write 在这里把 args.content 存进 state）
 		panel.renderCall(args, theme, doneCtx);
@@ -1637,8 +1664,8 @@ test("工具框：运行中/完成都显示 3 行尾窗，展开后看全部", (
 			.filter((line) => line.trim() !== "");
 		assert.ok(doneLines.length > 0, `${toolName} 完成态应显示尾部内容`);
 		assert.ok(
-			doneLines.length <= 4,
-			`${toolName} 完成态窗口应 ≤3 行内容 + 提示，实际 ${doneLines.length}`,
+			doneLines.length <= 5,
+			`${toolName} 完成态窗口应 ≤目标首部 + 4 行内容窗口，实际 ${doneLines.length}`,
 		);
 
 		// 标题行带 “· N 行”
@@ -1666,7 +1693,7 @@ test("工具框：运行中/完成都显示 3 行尾窗，展开后看全部", (
 	}
 });
 
-test("折叠提示：工具尾窗有隐藏内容时打统一提示，且不占正文 3 行", () => {
+test("折叠提示：工具窗口提示在顶部，且不占 3 行尾部正文", () => {
 	const panel = resolvePanel("bash", () => undefined);
 	const args = { command: "seq 1 10" };
 	const output = Array.from({ length: 10 }, (_, i) => `out ${i + 1}`).join("\n");
@@ -1678,8 +1705,8 @@ test("折叠提示：工具尾窗有隐藏内容时打统一提示，且不占�
 		.map(strip)
 		.filter((line) => line.trim() !== "");
 
-	// 提示行不占「预览正文 3 行」：3 行正文 + 1 行提示
-	assert.equal(lines.length, 4, `应为 3 行正文 + 1 行提示，实际 ${lines.length}：\n${lines.join("\n")}`);
+	// 目标首部 + 1 行提示 + 3 行尾部正文
+	assert.equal(lines.length, 5, `应为目标 + 1 行提示 + 3 行正文，实际 ${lines.length}：\n${lines.join("\n")}`);
 	const hint = lines[0] ?? "";
 	assert.match(hint, /… 还有 7 行（.*展开.*）/u, `尾窗应有统一提示：${hint}`);
 	assert.ok(!hint.includes("..."), `提示统一用中文省略号：${hint}`);
@@ -1688,6 +1715,7 @@ test("折叠提示：工具尾窗有隐藏内容时打统一提示，且不占�
 	assert.ok(lines.some((line) => line.includes("out 9")), lines.join("\n"));
 	assert.ok(lines.some((line) => line.includes("out 10")), lines.join("\n"));
 	assert.ok(!lines.some((line) => line.includes("out 7")), `正文应只有最后 3 行：\n${lines.join("\n")}`);
+	assert.ok(lines.some((line) => line.includes("seq 1 10")), `目标必须保留在内容首部：\n${lines.join("\n")}`);
 
 	// 运行中不打提示（内容还在长，不拿一个跳动的数字每帧闪）
 	const live = panel
@@ -1740,7 +1768,7 @@ test("运行中文案统一用中文省略号（执行中… / 思考中… / �
 	assert.ok(!pending.includes("等待中..."), `不该再有三个点：\n${pending}`);
 });
 
-test("运行中实时尾窗：只显示最新 3 行、末行带光标", () => {
+test("运行中实时尾窗：只显示最新 4 行、末行带光标", () => {
 	const panel = resolvePanel("bash", () => undefined);
 	const args = { command: "seq 1 20" };
 	const output = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n");
@@ -1761,7 +1789,7 @@ test("运行中实时尾窗：只显示最新 3 行、末行带光标", () => {
 		const lines = view.render(80).map(strip).filter((line) => line.trim() !== "");
 
 		assert.ok(lines.length > 0, "运行中应有实时内容");
-		assert.ok(lines.length <= 3, `工具框窗口应 ≤3 行，实际 ${lines.length}`);
+		assert.ok(lines.length <= 5, `目标 + 工具窗口应 ≤5 行，实际 ${lines.length}`);
 		assert.ok(lines.some((line) => line.includes("line 20")), "应显示到最新一行");
 		assert.ok(!lines.some((line) => line.includes("line 15")), "不应显示更早的内容");
 		assert.ok(lines.join("").includes("▍"), "运行中末行应有静态光标");
@@ -1819,7 +1847,7 @@ test("完成后标题带行数（· N 行），点开仍能看全部", () => {
 	assert.match(header, /·\s*20 行$/, `标题应带 “· 20 行”：${header}`);
 });
 
-test("思考块：整段无换行也不会把窗口撑高（可视行封顶 12）", () => {
+test("思考块：整段无换行也不会把统一 4 行窗口撑高", () => {
 	const text = "这是一段很长的思考内容，".repeat(250); // 3000 字，无换行
 	const msg = { content: [{ type: "thinking", thinking: text }], timestamp: 9001 };
 	const comp = new piMain.AssistantMessageComponent(msg, false);
@@ -1834,8 +1862,8 @@ test("思考块：整段无换行也不会把窗口撑高（可视行封顶 12�
 			.render(100)
 			.map(strip)
 			.filter((line) => line.trim() !== "");
-		// 1 行标题 + ≤12 行窗口；运行中不打提示（内容还在增长）
-		assert.ok(lines.length <= 14, `窗口应被可视行封顶，实际 ${lines.length} 行`);
+		// 1 行标题 + 4 行窗口；运行中不打提示（内容还在增长）
+		assert.ok(lines.length <= 6, `窗口应被可视行封顶，实际 ${lines.length} 行`);
 		assert.doesNotMatch(lines.join("\n"), /… 还有 \d+ 行/, "运行中不打折叠提示");
 
 		// 结束后：同一窗口 + 1 行统一提示，高度仍封顶。
@@ -1844,14 +1872,14 @@ test("思考块：整段无换行也不会把窗口撑高（可视行封顶 12�
 			.render(100)
 			.map(strip)
 			.filter((line) => line.trim() !== "");
-		assert.ok(done.length <= 20, `完成后窗口也不该撑高，实际 ${done.length} 行`);
+		assert.ok(done.length <= 6, `完成后窗口也不该撑高，实际 ${done.length} 行`);
 		assert.match(done.join("\n"), /… 还有 \d+ 行/, "结束后应打统一提示");
 	} finally {
 		Date.now = realNow;
 	}
 });
 
-test("工具框：运行中（哪怕刚出现）就显示 3 行窗口，完成后同一位置定格", () => {
+test("工具框：运行中（哪怕刚出现）就显示 4 行窗口，完成后同一位置定格", () => {
 	const panel = resolvePanel("bash", () => undefined);
 	const args = { command: "echo hi" };
 	const output = Array.from({ length: 9 }, (_, i) => `out ${i + 1}`).join("\n");
@@ -1864,7 +1892,7 @@ test("工具框：运行中（哪怕刚出现）就显示 3 行窗口，完成�
 		.map(strip)
 		.filter((line) => line.trim() !== "");
 	assert.ok(liveLines.length > 0, "运行中就应该有内容（不再等 350ms）");
-	assert.ok(liveLines.length <= 4, `窗口应 ≤3 行内容 + 提示，实际 ${liveLines.length}`);
+	assert.ok(liveLines.length <= 5, `目标 + 统一 4 行窗口，实际 ${liveLines.length}`);
 	assert.ok(liveLines.some((line) => line.includes("out 9")), "应显示最新一行");
 	assert.ok(liveLines.join("").includes("▍"), "运行中应有光标");
 
@@ -4324,7 +4352,7 @@ test("subagent 面板：块渲染按签名缓存（同一帧数据不重复渲�
 // 压缩摘要 / 分支摘要块
 // ---------------------------------------------------------------------------
 
-test("摘要块：图标 / 标题 / 固定 5 行窗口 / 展开全文 / 无背景", async () => {
+test("摘要块：图标 / 标题 / 统一 4 行窗口 / 展开全文 / 无背景", async () => {
 	const {
 		patchSummaryBlocks,
 		unpatchSummaryBlocks,
@@ -4348,16 +4376,16 @@ test("摘要块：图标 / 标题 / 固定 5 行窗口 / 展开全文 / 无背�
 		const rawCompaction = compaction.render(100);
 		const lines = rawCompaction.map(strip);
 		const text = lines.join("\n");
-		const compactionTitle = rawCompaction.find((line) => strip(line).includes("压缩完成")) ?? "";
+		const compactionTitle = rawCompaction.find((line) => strip(line).includes("手动压缩完成")) ?? "";
 
 		assert.ok(text.includes(ICON_COMPACTION), `应有压缩图标：\n${text}`);
 		assert.ok(compactionTitle.includes(sgr(PALETTE_COMPACTION)), `压缩块标题必须保持压缩色：${JSON.stringify(compactionTitle)}`);
-		assert.match(text, /压缩完成/, "标题应为「压缩完成」");
+		assert.match(text, /手动压缩完成/, "标题应为「手动压缩完成」");
 		assert.match(text, /压缩前 12k tok/, "应带压缩前 token 数（formatTokens 口径：12.3k → 12k）");
 		assert.match(text, /⎿/, "内容应使用 ⎿ 连接符");
-		// 折叠态：窗口 5 行 + 「还有 4 行」
-		assert.equal((text.match(/摘要第 \d+ 行/g) ?? []).length, SUMMARY_WINDOW_LINES, `折叠应只显示 ${SUMMARY_WINDOW_LINES} 行：\n${text}`);
-		assert.match(text, /还有 4 行/, "应提示还有 4 行");
+		// 折叠态：顶部提示 + 3 行最新正文（隐藏 6 行）
+		assert.equal((text.match(/摘要第 \d+ 行/g) ?? []).length, 3, `折叠应只显示 3 行正文：\n${text}`);
+		assert.match(text, /还有 6 行/, "应提示还有 6 行");
 		// 不再有 pi 默认的 [compaction] 标签
 		assert.ok(!text.includes("[compaction]"), "不该再有默认标签");
 
@@ -4448,7 +4476,7 @@ test("压缩中指示：session_before_compact 起表、session_compact 收表",
 	const raw = new CompactionIndicatorView(clock).render(80);
 	const lines = raw.map(strip);
 	assert.ok(lines[0].includes(ICON_COMPACTION), `标题应有压缩图标：${lines[0]}`);
-	assert.match(lines[0], /压缩上下文中/);
+	assert.match(lines[0], /手动压缩中/);
 	assert.match(lines.join("\n"), /正在生成摘要/);
 	assertNoRawRgb(lines.join("\n"), "正在生成摘要");
 	assert.ok(
@@ -4464,7 +4492,7 @@ test("压缩中指示：session_before_compact 起表、session_compact 收表",
 	assert.equal(widgets.length, 2, "起表/收表各应操作一次 widget");
 });
 
-test("摘要块：标题始终有时钟（未测到耗时显示 --），压缩完成显示前后对比", async () => {
+test("摘要块：已知耗时显示时钟，未知不编造；完成显示前后对比", async () => {
 	const {
 		patchSummaryBlocks,
 		unpatchSummaryBlocks,
@@ -4474,12 +4502,12 @@ test("摘要块：标题始终有时钟（未测到耗时显示 --），压缩�
 	} = await import("../extensions/ui-style.modules/summary-blocks.ts");
 	const { ICON_CLOCK } = await import("../extensions/ui-style.modules/theme.ts");
 
-	// ① 没有本地记录（历史回放）：时钟在，但耗时是 --
+	// ① 没有本地记录（历史回放）：未知耗时不显示时钟或 --
 	resetCompactionTiming();
 	const historic = strip(compactionTitle({ tokensBefore: 12345 }, undefined));
-	assert.ok(historic.includes(ICON_CLOCK), `标题应有时钟图标：${historic}`);
+	assert.equal(historic.includes(ICON_CLOCK), false, `未知耗时不应编造时钟：${historic}`);
 	assert.match(historic, /压缩前 12k tok/, `应显示压缩前大小：${historic}`);
-	assert.match(historic, /--/, `没有测到耗时应显示 --：${historic}`);
+	assert.doesNotMatch(historic, /--/, `未知值不应显示 --：${historic}`);
 
 	// ② 有本地记录：显示 耗时 + 压缩前→压缩后（降幅）
 	resetCompactionTiming();
@@ -4487,7 +4515,7 @@ test("摘要块：标题始终有时钟（未测到耗时显示 --），压缩�
 	const live = strip(compactionTitle({ tokensBefore: 12345 }, undefined));
 	assert.match(live, /1\.8s/, `应显示耗时：${live}`);
 	assert.match(live, /12k → 4k tok/, `应显示前后对比：${live}`);
-	assert.match(live, /-68%/, `应显示降幅：${live}`);
+	assert.match(live, /减少 68%/, `应显示减少百分比：${live}`);
 
 	// ③ 组件层：覆盖 messageId 时也能取到记录
 	patchSummaryBlocks();
@@ -4509,7 +4537,7 @@ test("摘要块：标题始终有时钟（未测到耗时显示 --），压缩�
 	}
 });
 
-test("压缩中指示：5 行窗口按时间自动下滚（流式观感）", async () => {
+test("压缩中指示：4 行窗口按时间自动下滚（流式观感）", async () => {
 	const {
 		CompactionIndicatorView,
 		textsFromPreparation,
@@ -4538,14 +4566,14 @@ test("压缩中指示：5 行窗口按时间自动下滚（流式观感）", asy
 			return view.render(80).map(strip);
 		};
 
-		// ① 起始：看头部 5 行 + 「下面还有 7 行」
+		// ① 起始：看头部 4 行 + 「下面还有 8 行」
 		const head = renderAt(0);
 		assert.ok(head[0].includes(ICON_COMPACTION), `标题应有压缩图标：${head[0]}`);
-		assert.match(head[0], /压缩上下文中/);
+		assert.match(head[0], /手动压缩中/);
 		const headBody = head.slice(1).join("\n");
 		assert.ok(headBody.includes("原文第 1 行"), `起始应从头显示：\n${headBody}`);
 		assert.equal((headBody.match(/原文第 \d+ 行/g) ?? []).length, SUMMARY_WINDOW_LINES, `窗口应固定 ${SUMMARY_WINDOW_LINES} 行`);
-		assert.match(headBody, /下面还有 7 行/);
+		assert.match(headBody, /下面还有 8 行/);
 
 		// ② 过一段时间：窗口下滚（起始行变了）
 		const scrolled = renderAt(SUMMARY_SCROLL_MS * 3);
@@ -4572,7 +4600,7 @@ test("压缩中指示：5 行窗口按时间自动下滚（流式观感）", asy
 	}
 });
 
-test("摘要/压缩指示器：文案换成「摘要生成中」/「压缩上下文中」+ 月相帧（与工作中同款）", async () => {
+test("摘要/压缩指示器：文案换成「摘要生成中」/「手动压缩中」+ 月相帧（与工作中同款）", async () => {
 	const {
 		patchSummaryStatusIndicators,
 		unpatchSummaryStatusIndicators,
@@ -4605,10 +4633,10 @@ test("摘要/压缩指示器：文案换成「摘要生成中」/「压缩上下
 		assert.ok(branchText.includes(BRANCH_SUMMARY_TEXT), `应显示「摘要生成中」：\n${branchText}`);
 		assert.ok(!branchText.includes("Summarizing branch"), `不该再有 pi 的英文文案：\n${branchText}`);
 
-		// ② 上下文压缩：同样换成「压缩上下文中」，且**不显示时钟/耗时**
+		// ② 上下文压缩：同样换成「手动压缩中」，且**不显示时钟/耗时**
 		const compactionText = compaction.render(80).map(strip).join("\n");
 		// 断言字面值：期望值不能取自被它验证的那个函数（否则是同义反复）。
-		assert.ok(compactionText.includes("压缩上下文中"), `应显示「压缩上下文中」：\n${compactionText}`);
+		assert.ok(compactionText.includes("手动压缩中"), `应显示「手动压缩中」：\n${compactionText}`);
 		assert.ok(!compactionText.includes("Compacting context"), `不该再有 pi 的英文文案：\n${compactionText}`);
 		// 输入框里的指示只有月相 + 文案：不带时钟/耗时（耗时由压缩块标题负责）
 		assert.ok(!compactionText.includes(ICON_CLOCK), `压缩指示不应有时钟：\n${compactionText}`);
@@ -4641,7 +4669,7 @@ test("摘要/压缩指示器：文案换成「摘要生成中」/「压缩上下
 	// 文案函数本身：默认"工作中"，传参可换字
 	assert.ok(strip(workingMessage(0)).includes("工作中"));
 	assert.ok(strip(workingMessage(0, BRANCH_SUMMARY_TEXT)).includes(BRANCH_SUMMARY_TEXT));
-	assert.ok(strip(workingMessage(0, "压缩上下文中")).includes("压缩上下文中"));
+	assert.ok(strip(workingMessage(0, "手动压缩中")).includes("手动压缩中"));
 });
 
 test("压缩块标题带时钟耗时（紫 + 扫光），输入框指示只有月相 + 文案", async () => {
@@ -4676,7 +4704,7 @@ test("压缩块标题带时钟耗时（紫 + 扫光），输入框指示只有�
 		unpatchSummaryStatusIndicators();
 
 		const indicatorText = strip(indicatorLine);
-		assert.match(indicatorText, /压缩上下文中/, `应有文案：${indicatorText}`);
+		assert.match(indicatorText, /手动压缩中/, `应有文案：${indicatorText}`);
 		assert.ok(!indicatorLine.includes(ICON_CLOCK), `输入框指示不该有时钟：${indicatorText}`);
 		assert.doesNotMatch(indicatorText, /\d+\.\d+s|\d+ms/, `输入框指示不该有耗时：${indicatorText}`);
 		// 仍然是逐字符呼吸
@@ -4710,7 +4738,7 @@ test("输入框指示：工作中、摘要与所有压缩文案共用亮黄↔�
 	// 普通生成与两种元事件都只经同一个两参数 workingMessage 生成呼吸文案。
 	assertStandardBreath(workingMessage(0), "工作中");
 	assertStandardBreath(workingMessage(0, "摘要生成中"), "摘要生成中");
-	for (const text of ["压缩上下文中", "自动压缩中", "溢出恢复中"]) {
+	for (const text of ["手动压缩中", "自动压缩中", "溢出恢复中"]) {
 		assertStandardBreath(workingMessage(0, text), text);
 	}
 
@@ -4730,7 +4758,7 @@ test("输入框指示：工作中、摘要与所有压缩文案共用亮黄↔�
 		};
 		assertStandardBreath(renderKind("branchSummary"), "输入框摘要生成中");
 		for (const [reason, label] of [
-			[undefined, "压缩上下文中"],
+			[undefined, "手动压缩中"],
 			["threshold", "自动压缩中"],
 			["overflow", "溢出恢复中"],
 		]) {
@@ -4753,25 +4781,25 @@ test("压缩文案按原因区分：手动 / 自动（阈值）/ 溢出恢复", 
 	const { strip } = { strip: (s) => s.replace(/\x1b\[[0-9;]*m/g, "") };
 
 	// ① 标签函数
-	assert.equal(compactionLabel(undefined, "running"), "压缩上下文中");
-	assert.equal(compactionLabel("manual", "running"), "压缩上下文中");
+	assert.equal(compactionLabel(undefined, "running"), "手动压缩中");
+	assert.equal(compactionLabel("manual", "running"), "手动压缩中");
 	assert.equal(compactionLabel("threshold", "running"), "自动压缩中");
 	assert.equal(compactionLabel("overflow", "running"), "溢出恢复中");
-	assert.equal(compactionLabel(undefined, "done"), "压缩完成");
+	assert.equal(compactionLabel(undefined, "done"), "手动压缩完成");
 	assert.equal(compactionLabel("threshold", "done"), "自动压缩完成");
 	assert.equal(compactionLabel("overflow", "done"), "溢出恢复完成");
 
 	// ② 块标题：记录里带 reason 就体现在标题上
 	const done = (reason) =>
 		strip(compactionTitle({ tokensBefore: 12345 }, { elapsedMs: 1800, tokensAfter: 4000, reason }));
-	assert.match(done("manual"), /压缩完成/);
+	assert.match(done("manual"), /手动压缩完成/);
 	assert.match(done("threshold"), /自动压缩完成/);
 	assert.match(done("overflow"), /溢出恢复完成/);
-	assert.match(done("threshold"), /12k → 4k tok（-68%）/, "对比信息仍在");
+	assert.match(done("threshold"), /12k → 4k tok（减少 68%）/, "对比信息仍在");
 
 	// ③ 压缩中视图：不同 reason 的标题不同
 	for (const [reason, expect] of [
-		["manual", /压缩上下文中/],
+		["manual", /手动压缩中/],
 		["threshold", /自动压缩中/],
 		["overflow", /溢出恢复中/],
 	]) {
@@ -4799,14 +4827,14 @@ test("压缩文案按原因区分：手动 / 自动（阈值）/ 溢出恢复", 
 	};
 	try {
 		for (const [reason, expect] of [
-			[undefined, /压缩上下文中/],
+			[undefined, /手动压缩中/],
 			["threshold", /自动压缩中/],
 			["overflow", /溢出恢复中/],
 		]) {
 			assert.match(indicator(reason), expect, `${reason} 的输入框指示文案不对`);
 		}
-		// 手动（无 reason）默认仍是「压缩上下文中」
-		assert.ok(indicator(undefined).includes("压缩上下文中"));
+		// 手动（无 reason）默认仍是「手动压缩中」
+		assert.ok(indicator(undefined).includes("手动压缩中"));
 	} finally {
 		Date.now = realNow;
 		setActiveCompactionReason(undefined);
@@ -5295,7 +5323,7 @@ test("子代理结果弹窗：结论按 markdown 渲染（语法符号被消费�
 	assert.equal(widths.size, 1, `每行宽度应一致：${[...widths].join(",")}`);
 });
 
-test("web_search 面板：图标+标题+时钟、第二行 query、完成后 3 行窗口", () => {
+test("web_search 面板：图标+标题+时钟、第二行 query、完成后统一 4 行窗口", () => {
 	const panel = resolvePanel("web_search", () => undefined);
 	assert.ok(panel, "web_search 应有专用面板");
 
@@ -5312,7 +5340,7 @@ test("web_search 面板：图标+标题+时钟、第二行 query、完成后 3 �
 	assert.ok(!callLines[0].includes("执行中"), "有 query 后不该再有“执行中”占位");
 	assert.match(callLines[1], /⎿\s+DeepSeek V4 site:github\.com/, "第二行应是 ⎿ + 查询词");
 
-	// ② 完成态：3 行窗口，取头部（相关性最高的排在最前）
+	// ② 完成态：统一窗口取最新 4 行（提示在顶部 + 3 尾行）
 	const text = [
 		"搜索“q” · 3 条结果（按相关性排序）",
 		"1. 第一条",
@@ -5326,14 +5354,13 @@ test("web_search 面板：图标+标题+时钟、第二行 query、完成后 3 �
 		.renderResult({ content: [{ type: "text", text }] }, { expanded: false, isPartial: false }, theme, done)
 		.render(80)
 		.map(strip);
-	// 3 行正文 + 1 行提示（提示不占正文 3 行）
-	assert.equal(body.length, 4, `窗口应为 3 行正文 + 1 行提示，实际 ${body.length} 行\n${body.join("\n")}`);
-	assert.match(body[0] ?? "", /3 条结果/, "头部第一行是结果概览");
-	assert.match(body[2] ?? "", /https:\/\/example\.com\/a/, `应看到第 1 条的 URL：\n${body.join("\n")}`);
-	assert.ok(!body.slice(0, 3).join("\n").includes("example.com/b"), "第 2 条不该挤进 3 行窗口");
-	assert.match(body[3] ?? "", /… 还有 3 行（.*展开.*）/u, `隐藏内容应打统一提示：${body[3]}`);
+	// 提示 + 3 行尾部正文
+	assert.equal(body.length, 4, `窗口应为 1 行提示 + 3 行正文，实际 ${body.length} 行\n${body.join("\n")}`);
+	assert.match(body[0] ?? "", /… 还有 3 行（.*展开.*）/u, `隐藏内容应打统一提示：${body[0]}`);
+	assert.match(body[3] ?? "", /https:\/\/example\.com\/b/, `应看到最新结果 URL：\n${body.join("\n")}`);
+	assert.ok(!body.slice(1).join("\n").includes("第一条"), "尾部窗口不该挤进最早结果");
 	// 窗口行不再叠一层 ⎿（查询词已经用掉一个）
-	assert.ok(!body.slice(0, 3).join("\n").includes("⎿"), `窗口内不该再出现 ⎿：\n${body.join("\n")}`);
+	assert.ok(!body.slice(1).join("\n").includes("⎿"), `结果正文不该再出现 ⎿：\n${body.join("\n")}`);
 
 	// ③ 标题的 “· N 行” 在结果渲染后出现（N = 结果正文的源行数，与其它面板口径一致）
 	const header = panel.renderCall(done.args, theme, done).render(80).map(strip)[0] ?? "";
@@ -5354,7 +5381,7 @@ test("web_search 面板：运行中取尾部滚动、展开显示全部、空结
 		.renderResult({ content: [{ type: "text", text: partialText }] }, { expanded: false, isPartial: true }, theme, streaming)
 		.render(80)
 		.map(strip);
-	assert.equal(live.length, 3, `窗口恒 3 行，实际 ${live.length}`);
+	assert.equal(live.length, 4, `窗口恒 4 行，实际 ${live.length}`);
 	assert.match(live.join("\n"), /6\. F/, "运行中应显示最新的（尾部）内容");
 	assert.ok(!live.join("\n").includes("1. A"), "运行中不显示最早的条目");
 
@@ -5364,7 +5391,7 @@ test("web_search 面板：运行中取尾部滚动、展开显示全部、空结
 		.renderResult({ content: [{ type: "text", text: many }] }, { expanded: false, isPartial: true }, theme, streaming)
 		.render(80)
 		.map(strip);
-	assert.equal(longLive.length, 3, `长输出窗口也应恒 3 行，实际 ${longLive.length}`);
+	assert.equal(longLive.length, 4, `长输出窗口也应恒 4 行，实际 ${longLive.length}`);
 	assert.match(longLive.join("\n"), /第 2000 条/, "应显示最后一条");
 	assert.ok(!longLive.join("\n").includes("第 1 条\n"), "不应显示最早的条目");
 
@@ -5426,7 +5453,7 @@ test("web 工具标题恒为 Search/Fetch（运行/完成/回放同一名）", (
 	assert.match(label("bash", finished({ command: "ls" })), /Bash/);
 });
 
-test("web_fetch 面板：第二行是 URL，窗口 3 行取头部，空内容/失败各有占位", () => {
+test("web_fetch 面板：第二行是 URL，统一窗口取尾部，空内容/失败各有占位", () => {
 	const panel = resolvePanel("web_fetch", () => undefined);
 	assert.ok(panel, "web_fetch 应有专用面板");
 
@@ -5441,23 +5468,23 @@ test("web_fetch 面板：第二行是 URL，窗口 3 行取头部，空内容/�
 	assert.match(callLines[0] ?? "", /Fetch · .*2\.6s/);
 	assert.match(callLines[1] ?? "", /⎿\s+https:\/\/api-docs\.deepseek\.com/);
 
-	// ② 完成：3 行窗口取头部（正文从头读起）
+	// ② 完成：统一窗口取尾部（空行不占窗口）
 	const text = ["# 标题", "", "来源：https://example.com/a", "", "## 第一节", "正文第一段", "正文第二段"].join("\n");
 	const done = panelContext({ args: { url: "https://example.com/a" }, state: { startedAt: 1000, endedAt: 2200 } });
 	const body = panel
 		.renderResult({ content: [{ type: "text", text }] }, { expanded: false, isPartial: false }, theme, done)
 		.render(80)
 		.map(strip);
-	// 3 行正文 + 1 行提示
-	assert.equal(body.length, 4, `窗口应为 3 行正文 + 1 行提示，实际 ${body.length}\n${body.join("\n")}`);
-	assert.match(body[0] ?? "", /# 标题/, `从正文开头开始：\n${body.join("\n")}`);
-	assert.ok(!body.slice(0, 3).join("\n").includes("正文第二段"), "尾部内容不该进 3 行窗口");
-	// 段落空行不占窗口：原文里的两个空行不该挤掉正文（3 行要全是内容）
-	for (const [index, line] of body.slice(0, 3).entries()) {
+	// 提示 + 3 行尾部正文
+	assert.equal(body.length, 4, `窗口应为 1 行提示 + 3 行正文，实际 ${body.length}\n${body.join("\n")}`);
+	assert.match(body[0] ?? "", /… 还有 2 行（.*展开.*）/u, `隐藏内容应打统一提示：${body[0]}`);
+	assert.ok(!body.slice(1).join("\n").includes("# 标题"), "尾部窗口不再取最早标题");
+	// 段落空行不占窗口：原文里的两个空行不该挤掉正文
+	for (const [index, line] of body.slice(1).entries()) {
 		assert.notEqual(line.trim(), "", `第 ${index + 1} 行不该是空行：\n${body.join("\n")}`);
 	}
-	assert.match(body[2] ?? "", /## 第一节/, `3 行都应装内容：\n${body.join("\n")}`);
-	assert.match(body[3] ?? "", /… 还有 2 行（.*展开.*）/u, `隐藏内容应打统一提示：${body[3]}`);
+	assert.match(body[1] ?? "", /## 第一节/, `尾部窗口应从最近的非空正文开始：\n${body.join("\n")}`);
+	assert.match(body[3] ?? "", /正文第二段/, `尾部窗口应保留最新正文：\n${body.join("\n")}`);
 
 	// ③ 空内容 / 失败
 	const empty = panel
@@ -5720,7 +5747,7 @@ test("A1 回归：Loader 补丁重复打（/reload）也只包一层，unpatch �
 		const text = strip(loader.render(72).join("\n"));
 		loader.stop();
 		assert.equal(reads, 1, `补丁只能包一层，实际读了 ${reads} 次 __uiStylePatched`);
-		assert.match(text, /压缩上下文中/, `补丁仍应生效：${text}`);
+		assert.match(text, /手动压缩中/, `补丁仍应生效：${text}`);
 	} finally {
 		unpatchSummaryStatusIndicators();
 	}
@@ -6149,7 +6176,7 @@ test("命令菜单本地化：只替换 / 菜单描述，参数补全与非 / �
 // ticket 03：工具标题的「目标」与类别色
 // ---------------------------------------------------------------------------
 
-test("工具标题带目标：路径 / 命令首行 / pattern / 未知工具首个字符串参数", () => {
+test("工具目标进入内容窗口，不重复进标题", () => {
 	const cases = [
 		["read", { file_path: "/tmp/a.ts" }, "/tmp/a.ts"],
 		["write", { file_path: "/tmp/b.ts", content: "x\n" }, "/tmp/b.ts"],
@@ -6164,70 +6191,47 @@ test("工具标题带目标：路径 / 命令首行 / pattern / 未知工具首�
 	];
 	for (const [toolName, args, expected] of cases) {
 		const panel = resolvePanel(toolName, () => undefined);
-		const header = strip(panel.renderCall(args, theme, panelContext({ args })).render(120)[0] ?? "");
-		assert.ok(header.includes(expected), `${toolName} 标题应带目标 ${expected}：${header}`);
-		assert.ok(!header.includes("\n"), `${toolName} 标题不能内嵌换行`);
+		const ctx = panelContext({ args, durationMs: 20 });
+		const result = { content: [{ type: "text", text: "ok" }] };
+		panel.renderCall(args, theme, ctx);
+		const header = strip(panel.renderCall(args, theme, ctx).render(120)[0] ?? "");
+		const body = panel.renderResult(result, { expanded: false, isPartial: false }, theme, ctx).render(120).map(strip).join("\\n");
+		assert.ok(!header.includes(expected), `${toolName} 目标不得进标题：${header}`);
+		assert.ok(body.includes(expected), `${toolName} 目标应在内容首部：${body}`);
 	}
 
-	// 未知工具没有可用参数：不显示目标（标题只剩图标 + 原名）
 	const unknown = resolvePanel("mcp__foo__bar", () => undefined);
-	const noTarget = strip(unknown.renderCall({ q: 1 }, theme, panelContext({ args: { q: 1 } })).render(80)[0] ?? "");
-	assert.ok(noTarget.endsWith("mcp__foo__bar"), `无参数时不显示目标：${noTarget}`);
+	const args = { name: "alpha" };
+	const header = strip(unknown.renderCall(args, theme, panelContext({ args })).render(80)[0] ?? "");
+	const body = strip(unknown.renderResult({ content: [{ type: "text", text: "ok" }] }, { expanded: false, isPartial: false }, theme, panelContext({ args })).render(80).join("\\n"));
+	assert.ok(!header.includes("alpha"), `未知工具目标不进标题：${header}`);
+	assert.ok(body.includes("alpha"), `未知工具首个字符串参数应进内容：${body}`);
 });
 
-test("工具标题：长路径左省略保末尾、长命令右截断保动词", () => {
+test("工具目标长文本统一按内容窗口宽度处理", () => {
 	const read = resolvePanel("read", () => undefined);
 	const readArgs = { file_path: "/srv/projects/demo/src/long-file-name.ts" };
-	const readHeader = strip(read.renderCall(readArgs, theme, panelContext({ args: readArgs })).render(30)[0] ?? "");
-	assert.ok(readHeader.includes("…/"), `长路径从左侧省略：${readHeader}`);
-	assert.ok(readHeader.endsWith("long-file-name.ts"), `保住文件名：${readHeader}`);
-	assert.ok(visibleWidth(readHeader) <= 30, `不超宽：${visibleWidth(readHeader)}`);
+	const readLines = read.renderResult({ content: [{ type: "text", text: "ok" }] }, { expanded: false, isPartial: false }, theme, panelContext({ args: readArgs })).render(30).map(strip);
+	assert.ok(readLines.some((line) => line.includes("long-file-name.ts")), readLines.join("\\n"));
+	for (const line of readLines) assert.ok(visibleWidth(line) <= 30, `不超宽：${visibleWidth(line)}`);
 
 	const bash = resolvePanel("bash", () => undefined);
 	const bashArgs = { command: "npm test -- --watch=false --coverage" };
-	const bashHeader = strip(bash.renderCall(bashArgs, theme, panelContext({ args: bashArgs })).render(20)[0] ?? "");
-	assert.ok(bashHeader.includes("Bash npm"), `命令保住动词：${bashHeader}`);
-	assert.ok(bashHeader.endsWith("…"), `命令从右侧截断：${bashHeader}`);
-	assert.ok(visibleWidth(bashHeader) <= 20, `不超宽：${visibleWidth(bashHeader)}`);
+	const bashLines = bash.renderResult({ content: [{ type: "text", text: "ok" }] }, { expanded: false, isPartial: false }, theme, panelContext({ args: bashArgs })).render(20).map(strip);
+	assert.ok(bashLines.join("\\n").includes("npm test"), bashLines.join("\\n"));
+	for (const line of bashLines) assert.ok(visibleWidth(line) <= 20, `不超宽：${visibleWidth(line)}`);
 });
 
-test("工具标题：窄宽度按 行数 → 耗时 → 截短目标 → 去目标 降级", () => {
+test("工具标题统一只显示身份、时钟与总行数，任意宽度不超宽", () => {
 	const panel = resolvePanel("bash", () => undefined);
 	const args = { command: "npm test -- --watch=false" };
-	const result = { content: [{ type: "text", text: "a\nb\nc" }] };
-	const headerAt = (width) => {
+	for (let width = 1; width <= 200; width++) {
 		const ctx = panelContext({ args, durationMs: 1234 });
 		panel.renderCall(args, theme, ctx);
-		// 行数由结果区写进共享 state，再渲染标题
-		panel.renderResult(result, { expanded: false, isPartial: false }, theme, ctx);
-		return strip(panel.renderCall(args, theme, ctx).render(width)[0] ?? "");
-	};
-
-	const wide = headerAt(120);
-	assert.ok(wide.includes("npm test -- --watch=false"), `宽屏带完整目标：${wide}`);
-	assert.ok(wide.includes("1.2s"), `宽屏带耗时：${wide}`);
-	assert.ok(wide.includes("3 行"), `宽屏带行数：${wide}`);
-
-	const noLines = headerAt(45);
-	assert.ok(noLines.includes("npm test -- --watch=false"), `先丢行数、目标还在：${noLines}`);
-	assert.ok(noLines.includes("1.2s"), `先丢行数、耗时还在：${noLines}`);
-	assert.ok(!noLines.includes("行"), `行数已丢：${noLines}`);
-
-	const noClock = headerAt(40);
-	assert.ok(!noClock.includes("1.2s"), `再丢耗时：${noClock}`);
-	assert.ok(noClock.includes("npm test -- --watch=false"), `丢掉耗时后目标仍完整：${noClock}`);
-
-	const shortTarget = headerAt(30);
-	assert.ok(shortTarget.includes("…"), `目标被截短：${shortTarget}`);
-	assert.ok(shortTarget.includes("Bash npm"), `截短后仍保住动词：${shortTarget}`);
-
-	const noTarget = headerAt(10);
-	assert.ok(noTarget.trim().endsWith("Bash"), `最后去掉目标，只剩图标 + 工具名：${noTarget}`);
-	assert.ok(!noTarget.includes("npm") && !noTarget.includes("1.2s"), `目标与耗时都不在了：${noTarget}`);
-
-	// 任意宽度都不输出超宽行
-	for (let width = 1; width <= 200; width++) {
-		assert.ok(visibleWidth(headerAt(width)) <= width, `width=${width} 超宽`);
+		panel.renderResult({ content: [{ type: "text", text: "a\\nb\\nc" }] }, { expanded: false, isPartial: false }, theme, ctx);
+		const header = strip(panel.renderCall(args, theme, ctx).render(width)[0] ?? "");
+		assert.ok(!header.includes("npm test"), `目标不应在标题：${header}`);
+		assert.ok(visibleWidth(header) <= width, `width=${width} 超宽`);
 	}
 });
 

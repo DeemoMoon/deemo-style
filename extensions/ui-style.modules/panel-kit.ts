@@ -35,6 +35,7 @@ import type {
 } from "./pi-shapes.ts";
 import { hiddenLinesHint } from "./pi-shapes.ts";
 import { LiveTailView } from "./tail.ts";
+import type { ToolTarget } from "./tool-target.ts";
 import {
 	PanelHeaderView,
 	type PanelHeaderSpec,
@@ -43,7 +44,6 @@ import {
 	previewView,
 	LIVE_PANEL_LINES,
 } from "./panel-views.ts";
-import { toolTarget } from "./tool-target.ts";
 
 /**
  * 实时窗口最多往前取多少字符做清洗。
@@ -160,10 +160,10 @@ export interface PanelHeaderOptions {
 }
 
 /**
- * 面板标题视图（各面板 renderCall 共用）：现算耗时 + 目标 + running 行。
+ * 面板标题视图（各面板 renderCall 共用）：现算耗时 + 行数 + running 行；target 由结果正文窗口渲染。
  *
- * 目标从这次调用的 `context.args` 现算（`tool-target.ts`）：路径 / 命令首行 / pattern；
- * web 工具不给目标（query/URL 留在第二行的 `⎿` 行）。
+ * target 从这次调用的 `context.args` 现算（`tool-target.ts`）：路径 / 命令首行 / pattern，
+ * 作为 `⎿` 内容窗口首部；web 的 query/URL 留在调用块第二行。
  */
 export function panelHeader(options: PanelHeaderOptions): PanelHeaderView {
 	const { spec, context, theme, getDuration, state } = options;
@@ -175,7 +175,6 @@ export function panelHeader(options: PanelHeaderOptions): PanelHeaderView {
 		running: context.isPartial && context.executionStarted,
 		theme,
 		error: context.isError === true,
-		target: toolTarget(spec.toolName, context.args),
 	});
 }
 
@@ -206,8 +205,7 @@ export function emptyResult(context: ToolRenderContextLike, theme: Theme, label:
  * 各面板共用的结果区：
  *
  * - 展开（点击/ctrl+o）→ 完整内容（bash/grep 用 ⎿ 预览，ls 用圆角框）；
- * - 收起（默认）→ **尾部内容的窗口**（工具框 3 行），运行中带静态光标，
- *   完成后定格同样的 3 行（不再收成一行摘要）；
+ * - 收起（默认）→ **统一内容窗口**（运行尾 4 个 visual rows，完成提示置顶 + 3 尾行），运行中带静态光标；
  * - 没有内容 → 一行占位（(无输出) / 执行失败）。
  */
 export function panelResultBody(
@@ -217,7 +215,13 @@ export function panelResultBody(
 	context: ToolRenderContextLike,
 	/** 完整正文；只在需要时调用（收起态不会再 split→join 白跑一趟）。 */
 	sourceText: () => string,
-	extra: { emptyLabel?: string; colorize?: (line: string) => string; keyHint?: KeyHintFn } = {},
+	extra: {
+		emptyLabel?: string;
+		colorize?: (line: string) => string;
+		keyHint?: KeyHintFn;
+		/** 工具目标作为 `⎿` 内容首部，不再重复进标题。 */
+		target?: ToolTarget;
+	} = {},
 	view: ResultView = previewView,
 ): Component {
 	const state = settlePanelState(context, options);
@@ -225,21 +229,26 @@ export function panelResultBody(
 	const hintOptions = { ...extra, keyHint: context.keyHint };
 
 	// 完整正文只取一次；收起态直接用字符串，不再 split 成数组又 join 回来。
-	const fullText = options.isPartial ? undefined : sourceText().replace(/\n+$/u, "");
+	const target = extra.target?.text.trim();
+	const cleanBody = (body: string): string => body.replace(/\n+$/u, "");
+	const fullText = options.isPartial ? undefined : cleanBody(sourceText());
 
 	if (options.expanded) {
-		const expandedText = fullText ?? sourceText();
+		const body = fullText ?? cleanBody(sourceText());
+		const expandedText = target
+			? (body === "" ? target : `${target}\n${body}`)
+			: body;
 		const lines = expandedText === "" ? [] : expandedText.split("\n");
-		state.resultLines = lines.length;
+		state.resultLines = body === "" ? 0 : countTextLines(body);
 		// 展开分支要传 hintOptions：折叠提示的 "to expand" 键位要跟用户自定义走。
 		return view(lines, true, context.isError, theme, hintOptions);
 	}
 
 	// 运行中：partial 输出（bash/codemode）给实时尾窗；没有输出就让标题下的
-	// “执行中…”占位。完成后：同一块尾窗定格显示最后 3 行，有隐藏内容另加 1 行统一提示。
-	const text = options.isPartial ? liveOutputText(result) : (fullText ?? sourceText());
-	state.resultLines = options.isPartial || text === "" ? 0 : countTextLines(text);
-	if (!text.trim()) {
+	// “执行中…”占位。完成后：统一窗口定格显示提示 + 最后 3 个 visual rows。
+	const text = options.isPartial ? liveOutputText(result) : (fullText ?? cleanBody(sourceText()));
+	state.resultLines = text === "" ? 0 : countTextLines(text);
+	if (!text.trim() && !target) {
 		state.liveOutput = false;
 		if (options.isPartial) return setText(context, "");
 		const label = context.isError ? "执行失败" : (extra.emptyLabel ?? "(无输出)");
@@ -250,13 +259,16 @@ export function panelResultBody(
 		{ text: () => text, finished: () => !options.isPartial },
 		theme,
 		// 失败结果的正文整体转红：去掉背景色后，这是唯一还能一眼看出的错误信号。
-		// 完成后有隐藏内容时打统一提示（正文 3 行 + 可选 1 行提示）；运行中不打
+		// 完成后有隐藏内容时打统一提示（提示在顶部，正文 3 个尾部 visual rows）；运行中不打。
 		// （内容还在增长，一个跳动的行数每帧都会闪）。
 		{
 			maxLines: LIVE_PANEL_LINES,
 			cursor: true,
+			pinnedHead: target,
+			pinnedTarget: extra.target,
 			colorize: context.isError ? (line) => theme.fg("error", line) : undefined,
 			moreHint: options.isPartial ? undefined : (hidden: number) => hiddenLinesHint(hidden, context.keyHint),
+			unifiedWindow: true,
 		},
 	);
 }

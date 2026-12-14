@@ -2,6 +2,13 @@
 
 ## [未发布]
 
+### 统一块内容窗口（`feat/unified-block-window`）
+
+- 新增 `content-window.ts`：运行中取尾部 4 个 visual rows；完成态有隐藏内容时显示顶部提示 + 3 个尾部 visual rows；无隐藏不显示提示，展开显示全文；隐藏数按终端宽度折行后的 visual rows 计算。
+- 内置、注册与未知工具统一标题为身份 + 时钟 + 正文总行数；路径、命令、pattern、query/URL 从标题移入 `⎿` 内容首部，目标在窄终端仍按语义保住文件名或命令开头；标准工具（含 `ls`）显示时钟。
+- 思考块、压缩/分支摘要、web 工具与技能横幅接入共享窗口；技能标题改为 `技能名 · N tok`，压缩标题补充可信的 before/after token 与减少百分比。
+- 保持子代理窗口及 `!`/`!!` 命令框不变。用例总数更新为 **294**。
+
 ### 输入框运行状态统一呼吸配色（`fix/input-status-colors`）
 
 - 删除 `workingMessage` 的可选 `accent` 路径及仅供它使用的 `STATUS_ACCENT_BY_KIND` / `statusAccentFor`。输入框上方的正常「工作中」、分支「摘要生成中」以及压缩的「压缩上下文中 / 自动压缩中 / 溢出恢复中」现在都调用同一个两参数 `workingMessage(elapsed, text)`，统一为亮黄 ↔ 暗紫呼吸动画。

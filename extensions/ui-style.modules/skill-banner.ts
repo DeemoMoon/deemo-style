@@ -3,12 +3,12 @@
  *
  * 形状与其它块一致——「块标题 + 正文」，折叠与展开共用同一个标题：
  *
- *   \uE947 demo · 已载
- *     ⎿  把界面写整齐（frontmatter 的 description，最多折 2 行 + …）
+ *   \uE947 demo · 1.2k tok
+ *     ⎿  把界面写整齐（frontmatter 的 description，统一内容窗口）
  *
  * 折叠正文优先显示技能 description：从 `skillBlock.location` 指向的 SKILL.md
  * **frontmatter** 里读（单行与 `|` / `>` 块标量都支持）；读不到或为空时回退到
- * 技能正文前 3 行。描述按 location 缓存，渲染帧里不读文件。
+ * 技能正文前 3 行。描述按 location 缓存，渲染帧里不读文件；折叠窗口复用共享 visual-row 口径。
  *
  * 展开正文用自有 Markdown 渲染技能全文：不再出现 pi 的 `[skill]` 标签与重复的
  * `**名称**` 头（那两样是 pi 为了“看得出是什么”加的，标题已经说清楚了）。
@@ -27,7 +27,7 @@ import {
 } from "@earendil-works/pi-tui";
 // 消息块（原型补丁）没有 ToolRenderContext 的 keyHint：提示句式走 pi-shapes 的
 // hiddenLinesHint（内部退回包里的实现，vendored 部署下与 pi 同实例）。
-import { SkillInvocationMessageComponent } from "@earendil-works/pi-coding-agent";
+import { estimateTokens, SkillInvocationMessageComponent } from "@earendil-works/pi-coding-agent";
 import {
 	ICON_SKILL,
 	PALETTE_MUTED,
@@ -41,14 +41,13 @@ import {
 } from "./theme.ts";
 import { BlockHeaderView } from "./block-header.ts";
 import { connectorLines } from "./connector-text.ts";
+import { contentWindowRows } from "./content-window.ts";
 import { hiddenLinesHint } from "./pi-shapes.ts";
 import { textVersion } from "./content-version.ts";
 import {
-	collapsePreviewLines,
-	headLinesOfTexts,
 	normalizeNewlines,
 } from "./text-preview.ts";
-import { lruGet, lruSet } from "./text.ts";
+import { formatTokens, lruGet, lruSet } from "./text.ts";
 import {
 	patchPrototypeSlots,
 	prototypeOriginal,
@@ -56,15 +55,13 @@ import {
 } from "./prototype-patch.ts";
 
 /** 技能横幅折叠正文里描述的折行上限（超出在末行加 `…`）。 */
-export const SKILL_DESCRIPTION_LINES = 2;
+export const SKILL_DESCRIPTION_LINES = 3;
 
-/** 标题里的状态词：词汇表的唯一术语是「已载」，别写「已加载」。 */
-const SKILL_LOADED_TEXT = "已载";
-
-/** 标题标签：`技能名 · 已载`（折叠与展开共用同一份）。 */
-export function skillTitleLabel(name: string): string {
+/** 标题标签：`技能名 · N tok`（折叠与展开共用同一份）。 */
+export function skillTitleLabel(name: string, tokens?: number): string {
 	const trimmed = name.trim();
-	return trimmed === "" ? SKILL_LOADED_TEXT : `${trimmed} · ${SKILL_LOADED_TEXT}`;
+	const label = trimmed === "" ? "技能" : trimmed;
+	return tokens === undefined ? label : `${label} · ${formatTokens(tokens)} tok`;
 }
 
 interface SkillBlockLike {
@@ -217,7 +214,7 @@ interface SkillBannerViewOptions {
 /**
  * 技能横幅视图：块标题（`图标 技能名 · 已载`，摘要色）+ 正文。
  *
- * 折叠正文 = 描述（最多 2 行 + `…`），没有描述时 = 正文前 3 行 + 「还有 N 行」；
+ * 折叠正文 = 描述优先，统一窗口最多 3 个正文 visual rows；没有描述时 = 正文前 3 行；
  * 展开正文 = 技能全文（Markdown）。标题在两种状态下是同一个（走 `BlockHeaderView`）。
  */
 export class SkillBannerView extends BlockHeaderView {
@@ -229,8 +226,12 @@ export class SkillBannerView extends BlockHeaderView {
 	private readonly version: number;
 
 	constructor(options: SkillBannerViewOptions) {
+		const tokens = estimateTokens({
+			role: "assistant",
+			content: [{ type: "text", text: options.body }],
+		} as never);
 		super(
-			{ icon: ICON_SKILL, label: skillTitleLabel(options.name), accent: PALETTE_SUMMARY },
+			{ icon: ICON_SKILL, label: skillTitleLabel(options.name, tokens), accent: PALETTE_SUMMARY },
 			() => ({}),
 			{ running: false },
 		);
@@ -249,38 +250,36 @@ export class SkillBannerView extends BlockHeaderView {
 		return this.expanded ? this.expandedBody(width) : this.collapsedBody(width);
 	}
 
-	/** 折叠正文：优先技能描述，读不到才回退正文前 3 行。 */
+	/** 折叠正文：优先描述；没有描述时取技能正文前 3 行。提示固定在顶部。 */
 	private collapsedBody(width: number): string[] {
-		if (this.description !== "") {
-			// 描述是“这个技能干什么”的一句话，没有「还有 N 行」可数，也就不出提示行。
-			return connectorLines(wrapSkillDescription(this.description, contentWidthOf(width)), {
+		const previewText = this.description !== "" ? this.description : this.body;
+		const contentWidth = contentWidthOf(width);
+		const window = contentWindowRows(previewText, contentWidth, {
+			running: false,
+			maxRows: SKILL_PREVIEW_LINES + 1,
+			direction: "head",
+			hint: (hidden) => hiddenLinesHint(hidden),
+		});
+		const style = (line: string) => `${sgr(PALETTE_MUTED)}${line}${RESET_FG}`;
+		const lines: string[] = [];
+		if (window.hint !== undefined) {
+			lines.push(...connectorLines(style(window.hint), {
 				width,
 				wrap: false,
-				style: (line) => `${sgr(PALETTE_MUTED)}${line}${RESET_FG}`,
-			});
-		}
-
-		const preview = collapsePreviewLines(
-			headLinesOfTexts([this.body], SKILL_PREVIEW_LINES + 1),
-			SKILL_PREVIEW_LINES,
-			contentWidthOf(width),
-			(line) => line,
-		);
-		const lines = connectorLines(preview.lines, {
-			width,
-			wrap: false,
-			style: (line) => `${sgr(PALETTE_MUTED)}${line}${RESET_FG}`,
-		});
-		if (preview.remaining > 0) {
-			// 提示行也要按宽度换行：固定文本 + 中文字形在窄终端下会超宽（pi 会报错）。
-			// 句式与其它块一致：`… 还有 N 行（键位 展开）`，且不占正文前 3 行额度。
-			lines.push(
-				...connectorLines(hiddenLinesHint(preview.remaining), {
-					width,
-					useFirst: false,
-					style: (line) => `${sgr(PALETTE_MUTED)}${line}${RESET_FG}`,
-				}),
-			);
+				style: (line) => line,
+			}));
+			lines.push(...connectorLines(window.rows.map(style), {
+				width,
+				wrap: false,
+				useFirst: false,
+				style: (line) => line,
+			}));
+		} else {
+			lines.push(...connectorLines(window.rows.map(style), {
+				width,
+				wrap: false,
+				style: (line) => line,
+			}));
 		}
 		return lines;
 	}
