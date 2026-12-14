@@ -45,17 +45,17 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `skill-banner.ts` | 技能调用横幅原型补丁 |
 | `bash-exec.ts` | `!` 内联命令的绿色圆角框（原型补丁） |
 | `user-message.ts` | 用户消息样式 + markdown 变换（加粗/图标/h3~h6 改写）；主题 token 的改写走 `patchMapSlots`（可逆，且 pi 换外观产生的多个 Theme 实例逐个还原） |
-| `editor.ts` | 圆角输入框 + 输入符号 + 工作中呼吸文案；圆角框的 `borderColor` 由自己按档位算（`thinkingBorderRgb()`：off 默认 / low 青 / high 黄 / max 红），pi 写入的 7 档 ramp 被忽略；`!` 模式用 `bashMode`；命令菜单选中箭头的 `selectList.selectedText` 是槽位补丁，`session_shutdown` 时还原 |
+| `editor.ts` | 圆角输入框 + 输入符号 + 工作中呼吸文案；圆角框的 `borderColor` 由自己按档位算（`thinkingBorderRgb()`：off 默认 / low 青 / high 黄 / max 红），pi 写入的 7 档 ramp 被忽略；输入符号 `❯`/`⌘`(`/`)/`»`(`!`) 分别用用户色/主色/内置工具色（边框色与符号色互不影响，`!` 边框仍走 `bashMode`）；命令菜单选中箭头的 `selectList.selectedText` 是槽位补丁，`session_shutdown` 时还原 |
 | `tps-estimator.ts` | **速度估算**（纯状态机）：流式中按 `已输出字符 × tokensPerChar` 估 tok/s、provider 给了真实 output 就取大；消息结束时用真实 output 算平均速度并校准 tokens/char（样本 <40 字符或没真实 output 不动，比例夹在 [0.12, 1.4]）；首字延迟**只记第一份**；实时速度跑够 0.5s 才显示，太快（<0.2s）不给平均速度。另有 `estimateContentChars`（文本/思考/工具参数，带总量闸门） |
-| `infobar.ts` | 输入框上方信息条；速度图标 3 档字形**各配一色**（≤60 青 / 61~150 黄 / ≥151 红，速度表的"热"隐喻）；沙漏不上色 |
+| `infobar.ts` | 输入框上方信息条；速度图标 3 档字形**各配一色**（≤60 慢 = 错误红 / 61~150 中 = 警告橙 / ≥151 快 = 成功绿，与上下文阈值同一语言：绿好红差）；沙漏不上色 |
 | `statusline.ts` | 输入框下方状态栏；**第一行左右两块等宽对称**（以左侧元信息宽度为标准）：左 = 模型/思考/缓存（贴左），右 = 上下文百分比 + 色条（贴右），中间留空；第二行会话名/git/目录 + `Skill(已载/启用/总)`（原第三行并入，技能只报计数不铺名字）。档位文字不上色，命中率只在 ≥90% 高亮，上下文百分比与色条同色 |
 | `skill-status.ts` | **技能三态 + 状态栏计数**（纯逻辑 + 着色）：`disabled` 未启用 / `enabled` 启用（仅名+述）/ `loaded` 完全加载；`buildSkillStatuses()`（扫描清单 + 已加载集合 → 三态，含「清单未到」与「清单外仍加载」两条兑底）/ `countSkillStates()`（三态 → `{loaded, enabled, total}`，`enabled` **不含已载**）/ `formatSkillCounts()`（`Skill(1/2/3)`，只给 loaded 上绿，未知写 `-`、真零回空串）/ `extractLoadedSkillNames()`（从 `<skill>` 块认出已加载技能） |
 | `context-panel.ts` | **上下文占用面板**（`/context` 命令，只读浮层，内宽默认 90、窄终端按列宽收缩）：16×9 占用网格（非零类至少占 1 格；与右侧汇总隔 3 列，行数与汇总齐平）+ 7 类汇总 + 压缩预留/剩余 + 按类明细；把细分来源归并成 7 类（`collectContextCategories`），精确取数：系统提示选项（分段/文件/技能）+ 工具清单 + 压缩设置；快捷键拿不到系统提示选项，故只开命令 |
 | `context-panel-view.ts` | 上下文面板**纯逻辑**：格子分配（最大余数）、占窗口百分比、Top 8 + 其余、明细三列 |
 | `resources-panel.ts` | **技能 / 扩展 / MCP 面板**（`alt+r`，只读浮层）：技能按已载/启用/未启用三组全列（已载显示正文大小、启用显示描述大小、未启用灰色无大小）、扩展与 MCP 仅在贡献工具时带工具数与声明大小；打开时取一次快照 |
 | `resources-panel-view.ts` | 资源面板**纯逻辑**：三态分组与字母序、`<skill>` 块正文体量、扩展/MCP 工具归因与声明大小、按宽度换行 |
-| `levels.ts` | 思考档位（顺序 / 模型能力过滤），状态栏与信息面板共用；`thinkingBorderRgb()` 给出**输入框边框**的四档颜色（off 默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红），档位文字本身不上色 |
-| `context-bar.ts` | 上下文色条（状态栏）+ 档位阈值 / 命中率文案（`renderContextBar` / `levelOf` / `hitRateText`，子代理底行也共用）；`LEVEL_COLORS` = 青/黄/红，占用率 <70/<90/≥90，**整条一色不渐变**；命中率只在 ≥90% 给青色高亮（`hitRateAccent()`，其余中性） |
+| `levels.ts` | 思考档位（顺序 / 模型能力过滤），状态栏与信息面板共用；`thinkingBorderRgb()` 给出**输入框边框**的四档颜色（off 默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红，用思考档位专用常量 `THINKING_BORDER_*`，不与状态三色共用），档位文字本身不上色 |
+| `context-bar.ts` | 上下文色条（状态栏）+ 档位阈值 / 命中率文案（`renderContextBar` / `levelOf` / `hitRateText`，子代理底行也共用）；`LEVEL_COLORS` = 成功绿/警告橙/错误红（`PALETTE_OK/WARN/BAD`），占用率 <70/<90/≥90，**整条一色不渐变**；命中率只在 ≥90% 给成功绿高亮（`hitRateAccent()`，其余中性） |
 | `context-breakdown.ts` | **上下文构成拆分**（面板用，纯函数；`!!`/`excludeFromContext` 与 pi 一样不计入）：system 消息的 `sections`/`toolsAdded` + 投影消息按来源归类成 系统提示词 / 工具定义 / 项目上下文 / 技能 / 扩展 / 用户 / 助手 / 思考 / 工具调用 / 工具结果 / 图片；字符口径与 pi 的 `estimateTokens()` 一致，再按 `getContextUsage().tokens` 归一化 |
 | `session-stats.ts` | **会话统计口径**（token / 费用 / 缓存命中率 / 轮次 / 用时），状态栏与信息面板共用；`collectUsageByKind()` 把 `type:"usage"` 外部用量（`pi.appendUsage` 的子代理 / cache_warm）按 kind 汇总；`createSessionStatsComputer()` / `createUsageByKindComputer()` 两个增量器（都额外校验末条，末条被就地改写立即生效） |
 | `overlay.ts` | **overlay 面板基建**：外框（复用 `framePanel`）、滚动窗口（`clampScroll`）、导航键（`↑↓/jk`、`PgUp/PgDn`、`Home/End`、`g/G`、`Esc/q`，纯函数 `overlayNavAction`）、鼠标滚轮、宽度变化时 `rebuild(innerWidth)` 重排。**尺寸与定位统一在这里**：宽度按内容（或调用方固定内宽）、高度 `min(内容, 区域−2)`、位置在「终端顶部 ~ 输入框上边框」区域里居中再上移 2 行（相对定位：`margin` 圈区域 + `row:"50%"` + `offsetY`；区域由 `overlayRegion()` 扫一帧 `getScreenLines()` 得到）。调用方只给「标题 + 行 + 可选按键 + 可选固定内宽」 |

@@ -142,30 +142,27 @@ export const ACCENT_BLUE: Rgb = [95, 135, 215]; // bash / powershell / 技能横
 export const ACCENT_CYAN: Rgb = [95, 215, 215]; // read / web（都是"读外部内容"）
 export const ACCENT_GREEN: Rgb = [95, 191, 127]; // write / ls / `!` 命令框
 export const ACCENT_VIOLET: Rgb = [177, 142, 250]; // edit / grep / find
-/** 状态档位色（ctx 色条 / diff / 错误 / 警告）。 */
+/** 状态档位色（旧：diff / 错误 / 警告；新票逐步换到 PALETTE_*）。 */
 export const OK_GREEN: Rgb = [63, 185, 80];
 export const WARN_YELLOW: Rgb = [227, 179, 65];
 export const BAD_RED: Rgb = [248, 81, 73];
 
 /**
- * 状态栏的「危险距离」三色：ok = 青、warn = 黄、bad = 红。
+ * 思考档位边框的三色：**只服务输入框圆角边框**，与状态三色（`PALETTE_OK/WARN/BAD`）无关。
  *
- * 只给"上下文占用（色条 + 百分比）"和"速度档"用；缓存命中率只在 ≥90% 时用青色
- * 高亮一次（其余中性）；思考档位的**文字不上色**，只有输入框边框按档位取这三色
- * （见 `levels.ts` 的 `thinkingBorderRgb()`）。
- *
- * 黄用工具面板那个 `WARN_YELLOW`：黄与红拉开 ~36° 色相、亮度也拉开，
- * 小字号/单格色条下才分得清（原来的橙与红只差 13°、亮度差 0.2%）。
+ * 青 = 低档（minimal/low）、黄 = 中档（medium/high）、红 = 高档（xhigh/max）；档位文字不上色，
+ * 只有边框按档位取这三色（见 `levels.ts` 的 `thinkingBorderRgb()`）。**值保持不变**，
+ * 不要再拿去当状态色（上下文/速度/缓存另用统一色板）。
  */
-export const LEVEL_CYAN: Rgb = [99, 187, 208];
-export const LEVEL_YELLOW: Rgb = WARN_YELLOW;
-export const LEVEL_RED: Rgb = [240, 63, 36];
+export const THINKING_BORDER_CYAN: Rgb = [99, 187, 208];
+export const THINKING_BORDER_YELLOW: Rgb = [227, 179, 65];
+export const THINKING_BORDER_RED: Rgb = [240, 63, 36];
 /** 预览内容 / 分隔符的暗灰。 */
 export const MUTED = "\x1b[38;2;128;128;128m";
 /** 更暗一档的灰：未占用格子 / `!!` 边框。 */
 export const DIM_GRAY_RGB: Rgb = [110, 110, 110];
 export const DIM_GRAY = sgr(DIM_GRAY_RGB);
-/** 天青（速度图标低档色 / 编辑器命令符号）。Rgb 原值只在本文件用来做 `sgr()`，不对外导出。 */
+/** 天青（命令菜单 `→` 选中箭头）。Rgb 原值只在本文件用来做 `sgr()`，不对外导出。 */
 const SKY_BLUE_RGB: Rgb = [125, 211, 252];
 export const SKY_BLUE = sgr(SKY_BLUE_RGB);
 /** 思考块的淡黄色（扫光要 Rgb 原值，SGR 交给 sgr() 生成，别写成两份常量）。 */
@@ -184,13 +181,14 @@ const CARMINE_ON_LIGHT_RGB: Rgb = [166, 38, 57];
 export const CARMINE_DARK = sgr(CARMINE_ON_DARK_RGB);
 export const CARMINE_LIGHT = sgr(CARMINE_ON_LIGHT_RGB);
 
-// ---- 统一色板（新语义；全部 Rgb 元组，供后续票接线） ---------------------
+// ---- 统一色板（新语义；全部 Rgb 元组，供各票接线） ---------------------
 //
 // 与上面的「旧工具色 / 旧状态色 / 旧灰阶」并存：旧常量一律保留、调用点不改，
 // 新色板是后续把颜色收敛成「唯一灰 + 身份色 + 状态三色 + 类别色」的唯一来源。
 // 值见 `.scratch/ui-consistency/spec.md`（文档写十六进制，代码写 Rgb）。
 //
-// ⚠ 本票只是 prefactor：这里只声明常量，不接任何消费者；注入逻辑见 `theme-palette.ts`。
+// ⚠ 色板按票逐步接线：本轮已把上下文/速度/缓存/技能「已载」与输入符号接到新色板；面板/摘要/
+//   子代理仍用旧色，待后续票替换。注入逻辑见 `theme-palette.ts`（尚未接入生命周期）。
 
 /** 唯一灰：次要文字 / 提示 / 边框 / 只读工具 / 禁用项；`muted` 与 `dim` token 都映射到它。 */
 export const PALETTE_MUTED: Rgb = [178, 187, 206];

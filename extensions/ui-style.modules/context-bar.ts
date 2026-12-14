@@ -5,7 +5,7 @@
  * （[110,110,110] vs [74,74,74]），阈值还各自硬编码。统一到这里。
  */
 
-import { LEVEL_CYAN, LEVEL_RED, LEVEL_YELLOW, sgr, RESET_FG } from "./theme.ts";
+import { PALETTE_BAD, PALETTE_OK, PALETTE_WARN, sgr, RESET_FG } from "./theme.ts";
 import { lruGet, lruSet } from "./text.ts";
 import type { Rgb } from "./theme.ts";
 
@@ -13,9 +13,11 @@ import type { Rgb } from "./theme.ts";
 export type Level = "ok" | "warn" | "bad";
 
 /**
- * 上下文占用的档位阈值：**<70 青、<90 黄、≥90 红**（占用率越高越糟）。
+ * 上下文占用的档位阈值：**<70 成功绿、<90 警告橙、≥90 错误红**（占用率越高越糟）。
  *
- * 为什么抬到 70/90：200k 窗口下 80%+ 是很常见的工作区，阈值太低会让黄/红长期
+ * 颜色用统一色板的 `PALETTE_OK/WARN/BAD`（与 diff、错误、速度、缓存同一语言：
+ * 绿 = 安全/成功，橙 = 接近阈值，红 = 超限/错误）。
+ * 为什么抬到 70/90：200k 窗口下 80%+ 是很常见的工作区，阈值太低会让橙/红长期
  * 常驻，真到"该压缩了"的时候反而不剩信号。颜色只用来表达"离危险有多远"。
  */
 export const CONTEXT_WARN_AT = 70;
@@ -31,27 +33,27 @@ export function levelOf(percent: number | null | undefined): Level {
 }
 
 /**
- * 档位 → 颜色：色条的**整条**与百分比文字共用这一套。
- * 见 theme.ts 的 `LEVEL_CYAN / LEVEL_YELLOW / LEVEL_RED`。
+ * 档位 → 颜色：色条的**整条**与百分比文字共用这一套（统一色板）。
+ * ok = 成功绿、warn = 警告橙、bad = 错误红（见 theme.ts 的 `PALETTE_OK/WARN/BAD`）。
  */
 export const LEVEL_COLORS: Record<Level, Rgb> = {
-	ok: LEVEL_CYAN,
-	warn: LEVEL_YELLOW,
-	bad: LEVEL_RED,
+	ok: PALETTE_OK,
+	warn: PALETTE_WARN,
+	bad: PALETTE_BAD,
 };
 
 /**
- * 缓存命中率：**≥90% 才给青色高亮**，其余一律中性（不上色）。
+ * 缓存命中率：**≥90% 才给成功绿高亮**，其余一律中性（不上色）。
  *
- * 为什么不用黄/红：命中率是性能指标、用户当场无法改变，给它报警只会制造焦虑；
- * 而且它和"上下文占用"方向相反，同屏出现时共用一套红黄绿会互相误读。
+ * 为什么不用橙/红：命中率是性能指标、用户当场无法改变，给它报警只会制造焦虑；
+ * 而且它和"上下文占用"方向相反，同屏出现时共用一套红橙绿会互相误读。
  */
 export const HIT_RATE_GOOD_AT = 90;
 
 /** 命中率 → 高亮色（不到 90% 返回 undefined = 用调用方的默认文字色）。 */
 export function hitRateAccent(rate: number | null | undefined): Rgb | undefined {
 	if (typeof rate !== "number" || !Number.isFinite(rate)) return undefined;
-	return rate >= HIT_RATE_GOOD_AT ? LEVEL_CYAN : undefined;
+	return rate >= HIT_RATE_GOOD_AT ? PALETTE_OK : undefined;
 }
 
 /** 上下文百分比 → 色条填充色（按档位）。 */
@@ -61,14 +63,14 @@ export function levelRgb(percent: number | null | undefined): Rgb {
 
 /**
  * 上下文占用**百分比文字**的颜色：与色条同一套档位色（`LEVEL_COLORS`），
- * <70 青 / 70~89 黄 / ≥90 红。
+ * <70 绿 / 70~89 橙 / ≥90 红。
  */
 export function contextPercentRgb(percent: number | null | undefined): Rgb {
 	return LEVEL_COLORS[levelOf(percent)];
 }
 
 /**
- * 命中率文案（`41.5%`）：≥90% 用青色高亮，其余保持默认文字色（不上色）。
+ * 命中率文案（`41.5%`）：≥90% 用成功绿高亮，其余保持默认文字色（不上色）。
  * 没有缓存读写时返回 `--`。
  *
  * 子代理的块底行与并行状态行都用它，**别各写一套**：
@@ -97,8 +99,8 @@ const barCache = new Map<string, string>();
  * （避免"四舍五入多填一格"的边界错位）。
  *
  * **整条一个颜色**（按整体占用率取档），不再逐格渐变：逐格取档会让一条色条里
- * 同时出现青/黄/红三种颜色，颜色从"状态信号"退化成"纹理"；现在 <70 青、
- * <90 黄、≥90 红，一档一色，红色只在真的该压缩时出现。
+ * 同时出现绿/橙/红三种颜色，颜色从"状态信号"退化成"纹理"；现在 <70 绿、
+ * <90 橙、≥90 红，一档一色，红色只在真的该压缩时出现。
  *
  * **未占用格子使用调用方的当前前景色（不单独上色）**：
  *   - 没必要为一个空格子再固定一个颜色（`90,90,90` 在浅色主题下也不好看）；

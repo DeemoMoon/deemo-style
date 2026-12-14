@@ -6,10 +6,11 @@
  *
  * 档位**文字不上色**（状态栏、信息面板都走各自的 text 色）。唯一的档位配色是
  * **输入框圆角边框**（见 `thinkingBorderRgb()`）：off 用终端默认色，其余档用
- * 状态栏那套统一三色（青 / 黄 / 红），不再跟 pi 的 7 档 ramp 走。
+ * 思考档位专用三色（青 / 黄 / 红，见 theme.ts 的 `THINKING_BORDER_*`），不再跟
+ * pi 的 7 档 ramp 走，也不与上下文/速度的状态三色共用常量。
  */
 
-import { LEVEL_CYAN, LEVEL_RED, LEVEL_YELLOW } from "./theme.ts";
+import { THINKING_BORDER_CYAN, THINKING_BORDER_RED, THINKING_BORDER_YELLOW } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 
 /** 从低到高的全部档位（pi 的定义顺序）。 */
@@ -18,7 +19,7 @@ export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhig
 export type ThinkingLevelName = (typeof THINKING_LEVELS)[number];
 
 /**
- * 思考档位 → 输入框边框色（状态栏统一三色，四档映射）：
+ * 思考档位 → 输入框边框色（思考档位专用三色，四档映射）：
  *
  *   off                → undefined（用终端/主题的默认边框色）
  *   minimal / low      → 青 `rgb(99,187,208)`
@@ -31,13 +32,13 @@ export function thinkingBorderRgb(level: string | undefined): Rgb | undefined {
 	switch (level) {
 		case "minimal":
 		case "low":
-			return LEVEL_CYAN;
+			return THINKING_BORDER_CYAN;
 		case "medium":
 		case "high":
-			return LEVEL_YELLOW;
+			return THINKING_BORDER_YELLOW;
 		case "xhigh":
 		case "max":
-			return LEVEL_RED;
+			return THINKING_BORDER_RED;
 		default:
 			return undefined;
 	}

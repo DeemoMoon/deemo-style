@@ -24,9 +24,11 @@ import {
 	ACCENT_VIOLET,
 	BREATH_PURPLE_RGB,
 	BREATH_YELLOW_RGB,
-	CORAL,
 	mixRgb,
 	MUTED,
+	PALETTE_ACCENT,
+	PALETTE_TOOL_CORE,
+	PALETTE_USER,
 	perCharGradient,
 	RESET_FG,
 	sgr,
@@ -312,10 +314,11 @@ class RoundedEditor extends CustomEditor {
 
 	private prompt(): string {
 		const lead = this.leadingChar();
-		// 以 / 开头调出命令时用苹果菜单符号；以 ! 开头运行 bash 时用命令行符号，并跟边框同色
-		if (lead === "/") return `${SKY_BLUE}⌘${RESET_FG}`;
-		if (lead === "!") return this.paintBash("»");
-		return `${CORAL}❯${RESET_FG}`;
+		// 输入符号跟对应内容呼应：`❯` 用户色、`/`（⌘）主色、`!`（»）内置工具族色。
+		// 边框颜色另在外层按档位/bashMode 取，二者互不影响。
+		if (lead === "/") return `${sgr(PALETTE_ACCENT)}⌘${RESET_FG}`;
+		if (lead === "!") return `${sgr(PALETTE_TOOL_CORE)}»${RESET_FG}`;
+		return `${sgr(PALETTE_USER)}❯${RESET_FG}`;
 	}
 
 	private firstContentLine(line: string): string {
