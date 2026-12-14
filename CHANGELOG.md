@@ -2,7 +2,13 @@
 
 ## [未发布]
 
-### 压缩标题换色（`fix/compaction-color`）
+### 输入框运行状态统一呼吸配色（`fix/input-status-colors`）
+
+- 删除 `workingMessage` 的可选 `accent` 路径及仅供它使用的 `STATUS_ACCENT_BY_KIND` / `statusAccentFor`。输入框上方的正常「工作中」、分支「摘要生成中」以及压缩的「压缩上下文中 / 自动压缩中 / 溢出恢复中」现在都调用同一个两参数 `workingMessage(elapsed, text)`，统一为亮黄 ↔ 暗紫呼吸动画。
+- 块标题类别色不受影响：压缩标题仍为 `PALETTE_COMPACTION` `#813C85`，分支摘要块与技能横幅标题仍为 `PALETTE_SUMMARY` `#AD6598`。
+- 用例总数保持 **290**（pure 146 + behavior 144）：更新运行状态行为用例，覆盖正常、摘要及三种压缩文案的标准呼吸色，并继续断言压缩 / 分支 / 技能标题色。
+
+### 压缩标题换色（`fix/compaction-color`)
 
 - 新增 `PALETTE_COMPACTION` `#813C85`（RGB 129,60,133）：**压缩**块标题（进行中「压缩上下文中 / 自动压缩中 / 溢出恢复中」与完成后「压缩完成 / 自动压缩完成 / 溢出恢复完成」）与输入框压缩指示都用这一色；分支摘要与技能横幅继续用 `PALETTE_SUMMARY` `#AD6598`。
 - 输入框指示按 `kind` 拆分取色：`branchSummary` → `PALETTE_SUMMARY`、`compaction` → `PALETTE_COMPACTION`（原来那个已无人使用的 `STATUS_ACCENT` 改成 `STATUS_ACCENT_BY_KIND` 映射表）；`workingMessage` 新增可选 `accent`，给定后在「该色 ↔ 提亮一档」之间呼吸（暗端就是 accent 本身），不传时仍是原来的亮黄↔暗紫「工作中」。

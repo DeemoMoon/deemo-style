@@ -26,15 +26,12 @@ import {
 	mixRgb,
 	PALETTE_ACCENT,
 	PALETTE_MUTED,
-	PALETTE_COMPACTION,
-	PALETTE_SUMMARY,
 	PALETTE_TOOL_CORE,
 	perCharGradient,
 	RESET_FG,
 	sgr,
 	userColorFor,
 } from "./theme.ts";
-import type { Rgb } from "./theme.ts";
 import { cosWave } from "./text.ts";
 import { BREATH_PERIOD_MS, subscribeAnimationTick, WORKING_INTERVAL_MS } from "./motion.ts";
 import {
@@ -79,9 +76,6 @@ const WORKING_TEXT = "工作中";
  * 走一遍，这就是“呼吸”的观感。纯前景色，无背景色，宽度不变。
  *
  * 采样节拍与周期都在 `motion.ts`：节拍 `ANIMATION_TICK_MS`、周期 `BREATH_PERIOD_MS`。
- *
- * 压缩 / 分支指示传自己的 `accent`：节奏照旧，只是两极换成该色与它的提亮版
- * （见下方 `workingMessage`）。
  */
 
 /** 整行跨度上的色带数：0.5 = 行首与行尾恰好是两极，看着最像“滚”。 */
@@ -93,27 +87,17 @@ function breathRoll(elapsedMs: number): number {
 	return phase < 0.5 ? phase * 2 : (1 - phase) * 2;
 }
 
-/** 呼吸文案的提亮幅度（0=原色，1=白）；压缩/分支指示只比原色亮一档。 */
-const BREATH_LIGHTEN = 0.45;
-
-/** 把颜色往白里提一档（只抬通道，不改色相）。255 是通道上限，不是颜色值。 */
-function lightenRgb(rgb: Rgb, t: number): Rgb {
-	const lift = (channel: number): number => Math.round(channel + (255 - channel) * t);
-	return [lift(rgb[0]), lift(rgb[1]), lift(rgb[2])] as const;
-}
-
 /**
  * 工作中文案：亮黄 ↔ 暗紫 左右滚动的呼吸换色（逐字符着色）。
  *
- * 传 `accent` 时改为在该色与它的提亮版之间呼吸（压缩 / 分支指示用），
- * 色带的暗端就是 `accent` 本身（首字符），所以标题色始终以它为准。
+ * 输入框上方的普通生成、分支摘要与三种压缩状态共用这一配色；块标题另按类别取色。
  */
-export function workingMessage(elapsedMs: number, text = WORKING_TEXT, accent?: Rgb): string {
+export function workingMessage(elapsedMs: number, text = WORKING_TEXT): string {
 	const chars = Array.from(text);
 	const roll = breathRoll(elapsedMs);
 	const span = Math.max(1, chars.length - 1);
-	const from = accent ?? BREATH_YELLOW_RGB;
-	const to = accent === undefined ? BREATH_PURPLE_RGB : lightenRgb(accent, BREATH_LIGHTEN);
+	const from = BREATH_YELLOW_RGB;
+	const to = BREATH_PURPLE_RGB;
 	const body = perCharGradient(chars, (index) => {
 		const phase = roll + (index / span) * BREATH_TURNS;
 		return sgr(mixRgb(from, to, cosWave(phase)));
@@ -149,20 +133,6 @@ interface LoaderLike {
 export const BRANCH_SUMMARY_TEXT = "摘要生成中";
 
 /**
- * 指示器标题色：与各自的块标题同色——压缩用压缩族色，分支摘要用摘要色。
- *
- * Loader 补丁只能读 `kind`（没有结构化上下文），所以这张表是 kind → 色的唯一映射。
- */
-const STATUS_ACCENT_BY_KIND: Record<string, Rgb> = {
-	branchSummary: PALETTE_SUMMARY,
-	compaction: PALETTE_COMPACTION,
-};
-
-function statusAccentFor(kind: string | undefined): Rgb | undefined {
-	return kind === undefined ? undefined : STATUS_ACCENT_BY_KIND[kind];
-}
-
-/**
  * 指示器文案。
  *
  * - 分支摘要：固定 `摘要生成中`
@@ -196,7 +166,7 @@ export function patchSummaryStatusIndicators(): void {
 			const elapsed = Date.now() - (this.__uiStyleStart ?? Date.now());
 			// 输入框里的指示**只保留月相 + 呼吸文案**（不带时钟/耗时）：这一行紧贴输入框，
 			// 数字跳动会干扰打字；耗时由压缩块标题负责展示。
-			this.message = `${workingMessage(elapsed, text, statusAccentFor(this.kind))} ${sgr(PALETTE_MUTED)}(${keyText("app.interrupt")} 取消)${RESET_FG}`;
+			this.message = `${workingMessage(elapsed, text)} ${sgr(PALETTE_MUTED)}(${keyText("app.interrupt")} 取消)${RESET_FG}`;
 		}
 		originalUpdateDisplay.call(this);
 	};
@@ -428,7 +398,7 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 		// 不自己开定时器：跟信息条、沙漏共用 motion.ts 的统一节拍（ANIMATION_TICK_MS），
 		// 这样任务期间的整屏重渲染次数不再叠加。
 		const paint = (now: number): void => {
-			ctx.ui.setWorkingMessage(workingMessage(now - breathingStartedAt));
+			ctx.ui.setWorkingMessage(workingMessage(now - breathingStartedAt, WORKING_TEXT));
 		};
 		paint(Date.now());
 		unsubscribeBreath = subscribeAnimationTick("working-message", paint);
@@ -436,7 +406,7 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 
 	const applyWorkingStyle = (ctx: ExtensionContext): void => {
 		ctx.ui.setWorkingIndicator({ frames: WORKING_FRAMES, intervalMs: WORKING_INTERVAL_MS });
-		ctx.ui.setWorkingMessage(workingMessage(0));
+		ctx.ui.setWorkingMessage(workingMessage(0, WORKING_TEXT));
 	};
 
 	pi.on("session_start", (_event, ctx) => {
