@@ -38,7 +38,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `panel-kit.ts` | 工具面板的**工具集**（回答「什么时候画什么」）：`usePanelClock`（从块出现计到结果返回）、`settlePanelState`（收尾定格）、`panelHeader` / `panelResultBody` / `panelRenderCall`（通用装配；`panelHeader` 的具名 options，按 `context.args` 现算标题目标）、`emptyResult`、`liveOutputText` / `cleanedTailText`（partial 只取尾部 8KB 再清洗）；完成后折叠尾窗补 1 行统一提示 |
 | `web-tool-panel.ts` | `web_search` / `web_fetch` 的面板：标题 + 参数行（`query` / URL）+ **3 行头部窗口**（搜索结果是清单、网页正文从头读，与其它工具的尾窗相反）+ 完成后可选 1 行统一提示；失败时标题仍是 `Search` / `Fetch`（末尾 ✗）、正文红，空输出只写中性空态 `(无结果)` / `(无内容)` |
 | `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 过程摘要），可单测；块缓存签名收 `now`（不读墙钟）（结论取头 `conclusionHead` 已移回 `text.ts`） |
-| `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 摘要色标题 + `⎿` 固定 5 行窗口 + 可选 1 行统一提示（折叠）/ 全文（展开）；另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」，提示用警告色） |
+| `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 标题色按块区分（压缩 `PALETTE_COMPACTION`、分支摘要 `PALETTE_SUMMARY`）+ `⎿` 固定 5 行窗口 + 可选 1 行统一提示（折叠）/ 全文（展开）；另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」，提示用警告色） |
 | `subagent-block.ts` | **子代理块渲染**：`AgentBlockView`（块标题（注册工具色）→ 警告色「任务」→ 滚动输出 / 结论头 4 行 + 可选 1 行统一提示 → 过程摘要 → 底行）与行拼装助手；单个/并行/链式共用 |
 | `subagent-result-overlay.ts` | 子代理结果弹窗（只读结论 + 鼠标/键盘/滚轮） |
 | `subagent-panel.ts` | **子代理面板外壳**：`HeaderView`（call 区标题+任务）、进度点与状态行、窗口选择（并行固定前 3 块 / 链式只看当前步）、块渲染缓存、渲染器注册 |
