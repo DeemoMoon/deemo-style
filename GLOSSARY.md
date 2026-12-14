@@ -29,6 +29,10 @@ _Avoid_: 摘要、截断
 块正文左侧的 `⎿` 对齐前缀；正文宽度由 `contentWidthOf()` 统一口径。
 _Avoid_: 缩进（`UI_INDENT` 指整块缩进，不是这一列）、gutter（`GUTTER` 是更外层的对齐列）
 
+**技能描述（skill description）**：
+技能横幅折叠正文显示的那句“这个技能干什么”：读自 `skillBlock.location` 指向文件的 **frontmatter `description`**（单行或 `|` / `>` 块标量），按 location 缓存、只读一次；折行最多 2 行、超出加 `…`。读不到或为空才回退**正文前 3 行**。标题里的状态词只叫「已载」。
+_Avoid_: 技能简介（描述是 frontmatter 字段名，不是另起的译名）、已加载
+
 ## 动画与主题
 
 **节拍（tick）**：

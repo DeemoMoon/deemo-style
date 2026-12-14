@@ -23,7 +23,7 @@ const extension = await jiti.import(fileURLToPath(new URL("../extensions/ui-styl
 });
 
 const { SHIMMER_PERIOD_MS } = await jiti.import("../extensions/ui-style.modules/motion.ts");
-const { PALETTE_TOOL_CORE, PALETTE_TOOL_REGISTERED } = await jiti.import("../extensions/ui-style.modules/theme.ts");
+const { PALETTE_TOOL_CORE, PALETTE_TOOL_REGISTERED, PALETTE_SUMMARY } = await jiti.import("../extensions/ui-style.modules/theme.ts");
 
 const handlers = new Map();
 const toolRenderers = [];
@@ -442,11 +442,139 @@ test("技能横幅：折叠 3 行预览，展开显示全部", () => {
 	});
 	const collapsed = strip(banner.render(80).join("\n"));
 	assert.ok(collapsed.includes("demo"));
-	assert.ok(collapsed.includes("已加载"));
+	assert.ok(collapsed.includes("已载"), `术语是「已载」：${collapsed}`);
 	assert.match(collapsed, /还有 \d+ 行/);
 
 	banner.setExpanded(true);
 	assert.ok(strip(banner.render(80).join("\n")).includes("第 12 行"));
+});
+
+test("技能横幅：折叠标题是「图标␣技能名 · 已载」，正文是 location 文件 frontmatter 的描述", () => {
+	const dir = mkdtempSync(join(tmpdir(), "ui-style-skill-desc-"));
+	const file = join(dir, "SKILL.md");
+	writeFileSync(
+		file,
+		"---\nname: demo\ndescription: 把界面写整齐\n---\n\n# demo\n\n正文第一行\n正文第二行\n",
+	);
+	const banner = new piMain.SkillInvocationMessageComponent({
+		name: "demo",
+		location: file,
+		content: "References are relative to /tmp.\n\n# demo\n\n正文第一行\n正文第二行\n",
+	});
+	const lines = strip(banner.render(80).join("\n"))
+		.split("\n")
+		.filter((line) => line.trim() !== "");
+
+	// 标题：块缩进 1 列 + 图标(1) + 空格 → 技能名从第 3 列开始，不再有图标后的分隔点
+	assert.equal(lines[0]?.indexOf("demo"), 3, `标题形状不对：${JSON.stringify(lines[0])}`);
+	assert.ok(lines[0]?.includes("demo · 已载"), `标题应为「技能名 · 已载」：${lines[0]}`);
+	assert.equal(lines[0]?.includes("已加载"), false, `术语不能是「已加载」：${lines[0]}`);
+
+	// 正文：描述进预览，正文不再占折叠预览
+	assert.ok(lines.some((line) => line.includes("把界面写整齐")), lines.join("\n"));
+	assert.ok(!lines.some((line) => line.includes("正文第一行")), `有描述时不该显示正文：${lines.join("\n")}`);
+
+	// 连接符与工具/思考/摘要同列：块缩进(1) + 前导空格(2)
+	const connectorLine = lines.find((line) => line.includes("⎿")) ?? "";
+	assert.equal(connectorLine.indexOf("⎿"), 3, `连接符列不对：${JSON.stringify(connectorLine)}`);
+
+	// 标题用摘要族色（技能横幅与压缩/分支摘要同色）
+	const raw = banner.render(80);
+	const titleIndex = raw.map(strip).findIndex((line) => line.includes("demo · 已载"));
+	const coloredTitle = raw[titleIndex] ?? "";
+	const fg = /\x1b\[38;2;(\d+;\d+;\d+)m/u.exec(coloredTitle)?.[1];
+	assert.equal(fg, PALETTE_SUMMARY.join(";"), `标题应为摘要色：${JSON.stringify(coloredTitle)}`);
+});
+
+test("技能横幅：描述缺失或文件读不到时回退正文前 3 行", () => {
+	const dir = mkdtempSync(join(tmpdir(), "ui-style-skill-fallback-"));
+	const noDescription = join(dir, "SKILL.md");
+	writeFileSync(noDescription, "---\nname: demo\n---\n\n正文\n");
+	const body = Array.from({ length: 12 }, (_, i) => `第 ${i + 1} 行`).join("\n");
+
+	const fromFile = new piMain.SkillInvocationMessageComponent({
+		name: "demo",
+		location: noDescription,
+		content: body,
+	});
+	const lines = strip(fromFile.render(80).join("\n")).split("\n");
+	for (const index of [1, 2, 3]) assert.ok(lines.some((line) => line.includes(`第 ${index} 行`)), `缺描述应显示正文前 3 行：${lines.join("\n")}`);
+	assert.ok(!lines.some((line) => line.includes("第 4 行")), `只回退前 3 行：${lines.join("\n")}`);
+
+	const missingFile = new piMain.SkillInvocationMessageComponent({
+		name: "demo",
+		location: join(dir, "not-there.md"),
+		content: body,
+	});
+	const missingLines = strip(missingFile.render(80).join("\n"));
+	assert.ok(missingLines.includes("第 1 行"), `读不到文件也要回退到正文：${missingLines}`);
+	assert.match(missingLines, /还有 \d+ 行/);
+});
+
+test("技能横幅：描述按 location 只读一次（长会话里不每帧读文件）", async () => {
+	const { readSkillDescription, resetSkillDescriptionCache } = await import(
+		"../extensions/ui-style.modules/skill-banner.ts"
+	);
+	const location = `/cache-test/${Date.now()}/SKILL.md`;
+	let reads = 0;
+	const read = () => {
+		reads += 1;
+		return "---\ndescription: 缓存住的描述\n---\n";
+	};
+	try {
+		assert.equal(readSkillDescription(location, read), "缓存住的描述");
+		assert.equal(readSkillDescription(location, read), "缓存住的描述");
+		assert.equal(readSkillDescription(location, read), "缓存住的描述");
+		assert.equal(reads, 1, `同一 location 只该读一次，实际 ${reads} 次`);
+
+		// 读不到也缓存：不能每帧重试 fs
+		let failures = 0;
+		const failing = () => {
+			failures += 1;
+			throw new Error("ENOENT");
+		};
+		const missing = `${location}-missing`;
+		assert.equal(readSkillDescription(missing, failing), "");
+		assert.equal(readSkillDescription(missing, failing), "");
+		assert.equal(failures, 1, `读失败也只该试一次，实际 ${failures} 次`);
+	} finally {
+		resetSkillDescriptionCache();
+	}
+});
+
+test("技能横幅：展开态保留同一标题、没有 [skill] 与重复名称、正文是技能全文", () => {
+	const dir = mkdtempSync(join(tmpdir(), "ui-style-skill-expanded-"));
+	const file = join(dir, "SKILL.md");
+	writeFileSync(file, "---\nname: demo\ndescription: 把界面写整齐\n---\n\n# demo\n");
+	const body = `References are relative to /tmp.\n\n${Array.from({ length: 12 }, (_, i) => `第 ${i + 1} 行`).join("\n")}`;
+	const banner = new piMain.SkillInvocationMessageComponent({ name: "demo", location: file, content: body });
+	banner.setExpanded(true);
+	const rendered = strip(banner.render(80).join("\n"));
+	const lines = rendered.split("\n").filter((line) => line.trim() !== "");
+
+	assert.ok(lines[0]?.includes("demo · 已载"), `展开态标题不该消失：${lines[0]}`);
+	assert.equal(rendered.includes("[skill]"), false, `不该再出现 [skill]：${rendered}`);
+	assert.equal(rendered.includes("**demo**"), false, `不该重复技能名：${rendered}`);
+	assert.equal(rendered.includes("References are relative to"), false, `pi 的样板话不该出现：${rendered}`);
+	assert.ok(rendered.includes("第 12 行"), `展开应显示全文：${rendered}`);
+});
+
+test("技能横幅在 1~200 列都渲染出合法行（折叠/展开）", () => {
+	const dir = mkdtempSync(join(tmpdir(), "ui-style-skill-width-"));
+	const file = join(dir, "SKILL.md");
+	writeFileSync(file, `---\nname: demo\ndescription: ${"很长的描述".repeat(20)}\n---\n\n`);
+	const body = Array.from({ length: 12 }, (_, i) => `第 ${i + 1} 行，带一些长度`).join("\n");
+
+	for (const width of [1, 2, 3, 4, 6, 10, 20, 40, 80, 200]) {
+		for (const expanded of [false, true]) {
+			const banner = new piMain.SkillInvocationMessageComponent({ name: "demo", location: file, content: body });
+			banner.setExpanded(expanded);
+			for (const line of banner.render(width)) {
+				assert.ok(!line.includes("\n"), `width=${width} 内嵌换行`);
+				assert.ok(visibleWidth(line) <= width, `width=${width} 行宽 ${visibleWidth(line)}：${strip(line)}`);
+			}
+		}
+	}
 });
 
 test("技能横幅补丁的前提：setPaddingX 是原型自有方法（否则 unpatch 会留下 own 属性遮蔽）", () => {

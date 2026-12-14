@@ -101,6 +101,12 @@ import {
 	layoutBlockHeader,
 } from "../extensions/ui-style.modules/block-header.ts";
 import {
+	parseSkillDescription,
+	skillTitleLabel,
+	wrapSkillDescription,
+	SKILL_DESCRIPTION_LINES,
+} from "../extensions/ui-style.modules/skill-banner.ts";
+import {
 	patchMapSlots,
 	patchPrototypeSlots,
 	prototypeOriginal,
@@ -3074,4 +3080,50 @@ test("blockHeaderLine：错误只追加 ✗，标题色不变（类别色）", (
 	const fg = (line: string) => line.match(/\x1b\[38;2;(\d+;\d+;\d+)m/u)?.[1];
 	assert.equal(fg(failed), fg(plain), "错误不改标题色");
 	assert.equal(fg(failed), PALETTE_TOOL_CORE.join(";"));
+});
+
+// ---------------------------------------------------------------------------
+// 技能横幅：标题标签 / frontmatter 描述 / 描述折行
+// ---------------------------------------------------------------------------
+
+test("skillTitleLabel：折叠与展开共用「技能名 · 已载」（术语是已载，不是已加载）", () => {
+	assert.equal(skillTitleLabel("tdd"), "tdd · 已载");
+	assert.equal(skillTitleLabel(""), "已载", "没有技能名时只留状态词");
+	assert.equal(skillTitleLabel("tdd").includes("已加载"), false);
+});
+
+test("parseSkillDescription：单行与块标量（| / >）都读得出；缺失或读不到返回空", () => {
+	const oneLine = "---\nname: demo\ndescription: 用来写测试的技能\n---\n\n# demo\n";
+	assert.equal(parseSkillDescription(oneLine), "用来写测试的技能");
+
+	// `|` 字面块：缩进的后续行都并进描述（压成一行显示）
+	const literal = "---\nname: demo\ndescription: |\n  第一行\n  第二行\n---\n正文\n";
+	assert.equal(parseSkillDescription(literal), "第一行 第二行");
+
+	// `>` 折叠块：出现在别的键之前也要读完
+	const folded = "---\ndescription: >-\n  一行\n  两行\nname: demo\n---\n正文";
+	assert.equal(parseSkillDescription(folded), "一行 两行");
+
+	// 引号包起来的值去掉引号
+	assert.equal(parseSkillDescription('---\ndescription: "带引号的描述"\n---\n'), "带引号的描述");
+
+	// 没有 description / 值为空 / 压根没有 frontmatter
+	assert.equal(parseSkillDescription("---\nname: demo\n---\n正文"), "");
+	assert.equal(parseSkillDescription("---\ndescription:\n---\n正文"), "");
+	assert.equal(parseSkillDescription("没有 frontmatter 的正文"), "");
+});
+
+test("wrapSkillDescription：最多折 2 行，超出在末行加 …", () => {
+	assert.equal(SKILL_DESCRIPTION_LINES, 2);
+
+	const short = "一句话描述";
+	assert.deepEqual(wrapSkillDescription(short, 40), [short], "放得下就一行");
+
+	const long = "很长的技能描述".repeat(20);
+	const lines = wrapSkillDescription(long, 20);
+	assert.equal(lines.length, 2, `最多 ${SKILL_DESCRIPTION_LINES} 行：${lines.join(" / ")}`);
+	assert.ok(lines[1]?.endsWith("…"), `超出要加省略号：${lines[1]}`);
+	for (const line of lines) assert.ok(visibleWidth(line) <= 20, `超宽：${visibleWidth(line)} ${line}`);
+
+	assert.deepEqual(wrapSkillDescription("   ", 40), [], "空描述不占行");
 });

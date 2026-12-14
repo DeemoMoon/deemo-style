@@ -1,11 +1,27 @@
 /**
- * 六、技能调用横幅样式（原型补丁：无背景 + 图标标题 + ⎿ 预览）
+ * 六、技能调用横幅（原型补丁：无背景 + 共享块标题 + 技能描述预览）
+ *
+ * 形状与其它块一致——「块标题 + 正文」，折叠与展开共用同一个标题：
+ *
+ *   \uE947 demo · 已载
+ *     ⎿  把界面写整齐（frontmatter 的 description，最多折 2 行 + …）
+ *
+ * 折叠正文优先显示技能 description：从 `skillBlock.location` 指向的 SKILL.md
+ * **frontmatter** 里读（单行与 `|` / `>` 块标量都支持）；读不到或为空时回退到
+ * 技能正文前 3 行。描述按 location 缓存，渲染帧里不读文件。
+ *
+ * 展开正文用自有 Markdown 渲染技能全文：不再出现 pi 的 `[skill]` 标签与重复的
+ * `**名称**` 头（那两样是 pi 为了“看得出是什么”加的，标题已经说清楚了）。
  */
 
+import { readFileSync } from "node:fs";
 import {
+	Markdown,
 	MouseRegion,
 	truncateToWidth,
+	wrapTextWithAnsi,
 	type Component,
+	type MarkdownTheme,
 	type TuiMouseEvent,
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
@@ -13,39 +29,285 @@ import {
 // 仅在「扩展与 pi 同一个包实例」的 vendored 部署下等价（见 README 安装说明）。
 import { SkillInvocationMessageComponent, keyHint } from "@earendil-works/pi-coding-agent";
 import {
-	ACCENT_BLUE,
-	BOLD_OFF,
-	BOLD_ON,
 	ICON_SKILL,
 	MUTED,
-	PREVIEW_CONNECTOR_GAP,
+	PALETTE_SUMMARY,
 	RESET_FG,
-	sgr,
 	SKILL_PREVIEW_LINES,
+	UI_INDENT,
 	UI_INDENT_WIDTH,
+	contentWidthOf,
 } from "./theme.ts";
-import {
-	connectorLines,
-} from "./connector-text.ts";
+import { BlockHeaderView } from "./block-header.ts";
+import { connectorLines } from "./connector-text.ts";
+import { textVersion } from "./content-version.ts";
 import {
 	collapsePreviewLines,
 	headLinesOfTexts,
+	normalizeNewlines,
 } from "./text-preview.ts";
-import { CachedView } from "./tail.ts";
+import { lruGet, lruSet } from "./text.ts";
 import {
 	patchPrototypeSlots,
 	prototypeOriginal,
 	unpatchPrototypeSlots,
 } from "./prototype-patch.ts";
 
+/** 技能横幅折叠正文里描述的折行上限（超出在末行加 `…`）。 */
+export const SKILL_DESCRIPTION_LINES = 2;
+
+/** 标题里的状态词：词汇表的唯一术语是「已载」，别写「已加载」。 */
+const SKILL_LOADED_TEXT = "已载";
+
+/** 标题标签：`技能名 · 已载`（折叠与展开共用同一份）。 */
+export function skillTitleLabel(name: string): string {
+	const trimmed = name.trim();
+	return trimmed === "" ? SKILL_LOADED_TEXT : `${trimmed} · ${SKILL_LOADED_TEXT}`;
+}
+
 interface SkillBlockLike {
 	name?: string;
+	location?: string;
 	content?: string;
+}
+
+/** frontmatter 块（`---` 之间的那段）；没有就返回 undefined。 */
+const FRONTMATTER_RE = /^\s*---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+const DESCRIPTION_KEY_RE = /^description\s*:/i;
+
+/** 去掉一层引号（YAML 的单/双引号）。 */
+function unquote(value: string): string {
+	if (
+		(value.startsWith('"') && value.endsWith('"')) ||
+		(value.startsWith("'") && value.endsWith("'"))
+	) {
+		return value.slice(1, -1);
+	}
+	return value;
+}
+
+/** 把任意空白（含块标量里的换行）压成单空格：描述一律单行显示。 */
+function collapseSpaces(text: string): string {
+	return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * 读 SKILL.md frontmatter 里的 `description`（纯函数）。
+ *
+ * 两种写法都支持：单行 `description: 一句话`，块标量 `description: |` / `>`
+ * （后续缩进行并入描述）。没有 frontmatter、没有 description、值为空都返回 ""。
+ */
+export function parseSkillDescription(markdown: string): string {
+	const block = FRONTMATTER_RE.exec(normalizeNewlines(markdown))?.[1];
+	if (block === undefined) return "";
+
+	const lines = block.split("\n");
+	const start = lines.findIndex((line) => DESCRIPTION_KEY_RE.test(line));
+	if (start === -1) return "";
+
+	const inline = unquote((lines[start] ?? "").replace(DESCRIPTION_KEY_RE, "").trim());
+	// 不是块标量（`|` / `>`，可带 `-` / `+` 收尾修饰）就是单行值。
+	if (!/^[|>][+-]?$/.test(inline)) return collapseSpaces(inline);
+
+	const collected: string[] = [];
+	for (let i = start + 1; i < lines.length; i += 1) {
+		const line = lines[i] ?? "";
+		if (line.trim() === "") {
+			collected.push("");
+			continue;
+		}
+		// 缩进结束 = 块标量结束（下一行是下一个键）。
+		if (!/^\s/.test(line)) break;
+		collected.push(line.trim());
+	}
+	return collapseSpaces(collected.join("\n"));
+}
+
+/** 描述缓存（按 location；最多 128 条，LRU 淘汰）。 */
+const DESCRIPTION_CACHE = new Map<string, string>();
+const DESCRIPTION_CACHE_MAX = 128;
+
+function readTextFile(file: string): string | undefined {
+	try {
+		return readFileSync(file, "utf8");
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * 读技能 location 文件里的描述（按 location 缓存）。
+ *
+ * 读不到或没有描述时缓存空串：**失败也要缓存**，否则每帧重试 fs 就是长会话里的
+ * 白跑。`read` 参数只是为了能测“只读一次”（默认读文件）。
+ */
+export function readSkillDescription(
+	location: string,
+	read: (file: string) => string | undefined = readTextFile,
+): string {
+	if (location === "") return "";
+	const cached = lruGet(DESCRIPTION_CACHE, location);
+	if (cached !== undefined) return cached;
+
+	let description = "";
+	try {
+		const content = read(location);
+		description = content === undefined ? "" : parseSkillDescription(content);
+	} catch {
+		description = "";
+	}
+	lruSet(DESCRIPTION_CACHE, location, description, DESCRIPTION_CACHE_MAX);
+	return description;
+}
+
+/** 清空描述缓存（会话结束 / 重扫技能时用）。 */
+export function resetSkillDescriptionCache(): void {
+	DESCRIPTION_CACHE.clear();
+}
+
+/**
+ * 描述折行：最多 `maxLines` 行，超出时**末行加 `…`**（不是静默截断）。
+ *
+ * 宽度进来的是正文可用宽度（已扣掉缩进与连接符），这里不再自己算。
+ */
+export function wrapSkillDescription(
+	text: string,
+	width: number,
+	maxLines: number = SKILL_DESCRIPTION_LINES,
+): string[] {
+	const plain = collapseSpaces(text);
+	if (plain === "" || maxLines <= 0) return [];
+
+	const limit = Math.max(1, width);
+	const segments = wrapTextWithAnsi(plain, limit);
+	if (segments.length <= maxLines) return segments;
+
+	const kept = segments.slice(0, maxLines);
+	const lastIndex = kept.length - 1;
+	const last = kept[lastIndex] ?? "";
+	// 末行先收进 1 列给省略号，再补 `…`：来源行可能正好占满整个宽度。
+	const budget = Math.max(0, limit - 1);
+	kept[lastIndex] = `${budget === 0 ? "" : truncateToWidth(last, budget, "")}…`;
+	return kept;
+}
+
+/** 去掉 pi 固定加在技能内容开头的样板话，避免预览里 2 行是废话。 */
+function stripSkillBoilerplate(body: string): string {
+	const lines = body.split("\n");
+	if (lines[0]?.startsWith("References are relative to ") && (lines[1] ?? "").trim() === "") {
+		return lines.slice(2).join("\n");
+	}
+	return body;
+}
+
+/** 展开态没有 Markdown 主题时的兜底：按宽度折行的纯文本。 */
+function plainLines(text: string, width: number): string[] {
+	const limit = Math.max(1, width);
+	return normalizeNewlines(text)
+		.split("\n")
+		.flatMap((line) => wrapTextWithAnsi(line, limit));
+}
+
+interface SkillBannerViewOptions {
+	name: string;
+	/** 已去掉 pi 样板话的技能正文。 */
+	body: string;
+	/** frontmatter 里读到的描述；"" 表示没有（回退正文预览）。 */
+	description: string;
+	expanded: boolean;
+	/** pi 的实例自带一份 MarkdownTheme（拿不到时退回纯文本）。 */
+	markdownTheme?: MarkdownTheme;
+}
+
+/**
+ * 技能横幅视图：块标题（`图标 技能名 · 已载`，摘要色）+ 正文。
+ *
+ * 折叠正文 = 描述（最多 2 行 + `…`），没有描述时 = 正文前 3 行 + 「还有 N 行」；
+ * 展开正文 = 技能全文（Markdown）。标题在两种状态下是同一个（走 `BlockHeaderView`）。
+ */
+export class SkillBannerView extends BlockHeaderView {
+	private readonly body: string;
+	private readonly description: string;
+	private readonly expanded: boolean;
+	private readonly markdownTheme: MarkdownTheme | undefined;
+	/** 内容版本号：构造时算一次（缓存的 cacheKey 每帧都会被调用）。 */
+	private readonly version: number;
+
+	constructor(options: SkillBannerViewOptions) {
+		super(
+			{ icon: ICON_SKILL, label: skillTitleLabel(options.name), accent: PALETTE_SUMMARY },
+			() => ({}),
+			{ running: false },
+		);
+		this.body = options.body;
+		this.description = options.description;
+		this.expanded = options.expanded;
+		this.markdownTheme = options.markdownTheme;
+		this.version = textVersion(options.body);
+	}
+
+	protected override extraCacheKey(): string {
+		return [this.expanded ? "1" : "0", this.description, String(this.version)].join("\u0000");
+	}
+
+	protected override extraLines(width: number): string[] {
+		return this.expanded ? this.expandedBody(width) : this.collapsedBody(width);
+	}
+
+	/** 折叠正文：优先技能描述，读不到才回退正文前 3 行。 */
+	private collapsedBody(width: number): string[] {
+		if (this.description !== "") {
+			// 描述是“这个技能干什么”的一句话，没有「还有 N 行」可数，也就不出提示行。
+			return connectorLines(wrapSkillDescription(this.description, contentWidthOf(width)), {
+				width,
+				wrap: false,
+				style: (line) => `${MUTED}${line}${RESET_FG}`,
+			});
+		}
+
+		const preview = collapsePreviewLines(
+			headLinesOfTexts([this.body], SKILL_PREVIEW_LINES + 1),
+			SKILL_PREVIEW_LINES,
+			contentWidthOf(width),
+			(line) => line,
+		);
+		const lines = connectorLines(preview.lines, {
+			width,
+			wrap: false,
+			style: (line) => `${MUTED}${line}${RESET_FG}`,
+		});
+		if (preview.remaining > 0) {
+			// 提示行也要按宽度换行：固定文本 + 中文字形在窄终端下会超宽（pi 会报错）。
+			lines.push(
+				...connectorLines(
+					`${keyHint("app.tools.expand", "展开")} · 还有 ${preview.remaining} 行`,
+					{
+						width,
+						useFirst: false,
+						style: (line) => `${MUTED}${line}${RESET_FG}`,
+					},
+				),
+			);
+		}
+		return lines;
+	}
+
+	/** 展开正文：自有 Markdown 渲染技能全文（不再叠 pi 的 `[skill]` / `**名称**`）。 */
+	private expandedBody(width: number): string[] {
+		if (this.body.trim() === "") return [];
+		// 先扣掉块缩进再渲染：Markdown 拿到的是正文的**真实**可用宽度。
+		const inner = Math.max(1, width - UI_INDENT_WIDTH);
+		const rendered = this.markdownTheme
+			? new Markdown(this.body, 0, 0, this.markdownTheme).render(inner)
+			: plainLines(this.body, inner);
+		return rendered.map((line) => `${UI_INDENT}${line}`);
+	}
 }
 
 interface SkillBannerPrototype {
 	expanded: boolean;
 	skillBlock: SkillBlockLike;
+	markdownTheme?: MarkdownTheme;
 	clear(): void;
 	addChild(component: Component): void;
 	setBgFn(bgFn?: (text: string) => string): void;
@@ -55,122 +317,44 @@ interface SkillBannerPrototype {
 	[key: `ui-style:${string}`]: unknown;
 }
 
-/** 技能横幅标题里图标与技能名之间的分隔符。 */
-const SKILL_TITLE_SEPARATOR = " · ";
-/** 技能横幅正文的起始列 = 图标(1) + 分隔符，⎿ 预览对齐到技能名首字。 */
-const SKILL_BODY_COLUMN = 1 + SKILL_TITLE_SEPARATOR.length;
-/** 技能预览首行/续行前缀：首行把 ⎿ 放在正文列上，续行把正文对齐到同一列。 */
-const SKILL_PREVIEW_FIRST = `${" ".repeat(SKILL_BODY_COLUMN)}⎿${PREVIEW_CONNECTOR_GAP}`;
-const SKILL_PREVIEW_REST = " ".repeat(
-	SKILL_BODY_COLUMN + 1 + PREVIEW_CONNECTOR_GAP.length,
-);
-
-/** 第一行标题：图标 · 技能名 · 已加载（蓝色，技能名加粗）。 */
-function skillHeader(name: string): string {
-	const accent = sgr(ACCENT_BLUE);
-	return (
-		`${accent}${ICON_SKILL}${SKILL_TITLE_SEPARATOR}` +
-		`${BOLD_ON}${name}${BOLD_OFF}${SKILL_TITLE_SEPARATOR}已加载${RESET_FG}`
-	);
-}
-
-/** 去掉 pi 固定加在技能内容开头的样板话，避免 4 行预览里 2 行是废话。 */
-function stripSkillBoilerplate(body: string): string {
-	const lines = body.split("\n");
-	if (lines[0]?.startsWith("References are relative to ") && (lines[1] ?? "").trim() === "") {
-		return lines.slice(2).join("\n");
-	}
-	return body;
-}
-
-/**
- * 折叠态的横幅视图：第一行标题，随后用与思考块相同的 ⎿ 连接线
- * 显示技能内容的前 4 行，更多折叠进"点击展开"提示。
- */
-class SkillPreviewView extends CachedView {
-	private readonly name: string;
-	private readonly body: string;
-
-	constructor(name: string, body: string) {
-		super();
-		this.name = name;
-		this.body = stripSkillBoilerplate(body);
-	}
-
-	protected renderLines(width: number): string[] {
-		const header = truncateToWidth(skillHeader(this.name), Math.max(0, width), "…");
-		if (width < 9) return [header];
-
-		// ⎿ 对齐技能名首字：图标(1) + " · "(3) = 4 列，再空 2 列后接正文。
-		const firstPrefix = SKILL_PREVIEW_FIRST;
-		const nextPrefix = SKILL_PREVIEW_REST;
-		const contentWidth = Math.max(1, width - firstPrefix.length);
-		const lines: string[] = [header];
-		const body = collapsePreviewLines(
-			headLinesOfTexts([this.body], SKILL_PREVIEW_LINES + 1),
-			SKILL_PREVIEW_LINES,
-			contentWidth,
-			(line) => line,
-		);
-		const bodyLines = connectorLines(body.lines, {
-			width,
-			indent: "",
-			first: firstPrefix,
-			rest: nextPrefix,
-			wrap: false,
-			contentWidth,
-			styleSegment: (segment) => `${MUTED}${segment}${RESET_FG}`,
-		});
-		lines.push(...bodyLines);
-		if (body.remaining > 0) {
-			// 提示行也要按宽度换行：固定文本 + 中文字形在窄终端下会超宽（pi 会报错）。
-			lines.push(
-				...connectorLines(
-					`${keyHint("app.tools.expand", "展开")} · 还有 ${body.remaining} 行`,
-					{
-						width,
-						indent: "",
-						first: nextPrefix,
-						rest: nextPrefix,
-						useFirst: false,
-						contentWidth,
-						style: (line) => `${MUTED}${line}${RESET_FG}`,
-					},
-				),
-			);
-		}
-		return lines;
-	}
-}
-
 export function patchSkillBanner(): void {
 	const proto = SkillInvocationMessageComponent.prototype as unknown as SkillBannerPrototype;
 	// 从 original 槽位取 pi 的实现（避免 /reload 时把旧补丁当成 original）。
 	const originalUpdateDisplay = prototypeOriginal(proto, "ui-style:skill", "updateDisplay");
 	const originalSetPaddingX = prototypeOriginal(proto, "ui-style:skill", "setPaddingX");
 
-	// 强制缩进在每次重建时生效：pi 创建组件后不一定调用 setPaddingX，
-	// 只补丁方法不主动触发的话缩进不会生效。
+	// 缩进由视图统一给（块族 UI_INDENT，与摘要块同口径）：内边距恒为 0，
+	// 否则标题会缩进两次；pi 创建组件后不一定调用 setPaddingX，所以补丁里也要压。
 	const patchedSetPaddingX = function (this: SkillBannerPrototype, _padding: number): void {
-		originalSetPaddingX.call(this, UI_INDENT_WIDTH);
+		originalSetPaddingX.call(this, 0);
 	};
 
 	const patchedUpdateDisplay = function (this: SkillBannerPrototype): void {
 		try {
-			this.setPaddingX(UI_INDENT_WIDTH);
-			originalUpdateDisplay.call(this);
-			// 去掉整条紫色背景（展开态同样生效）。
+			this.setPaddingX(0);
+			// 去掉整条背景（折叠/展开都一样）。
 			this.setBgFn(undefined);
-			// 展开态保留 pi 原样（[skill] 标签 + 完整 SKILL.md，仅无背景）。
-			if (this.expanded) return;
 
-			// 折叠态：重建为“图标 · 技能名 · 已加载 + ⎿ 4 行预览”。
-			const name = this.skillBlock.name ?? "";
-			const body = this.skillBlock.content ?? "";
+			const block = this.skillBlock ?? {};
+			const name = typeof block.name === "string" ? block.name : "";
+			const location = typeof block.location === "string" ? block.location : "";
+			const body = stripSkillBoilerplate(
+				typeof block.content === "string" ? block.content : "",
+			);
+			const expanded = this.expanded === true;
+			// 描述只在折叠态用；按 location 缓存，渲染帧里不读文件。
+			const description = expanded ? "" : readSkillDescription(location);
+
 			this.clear();
 			this.addChild(
 				new MouseRegion(
-					new SkillPreviewView(name, body) as unknown as Component,
+					new SkillBannerView({
+						name,
+						body,
+						description,
+						expanded,
+						markdownTheme: this.markdownTheme,
+					}) as unknown as Component,
 					(event: TuiMouseEvent): TuiMouseEventResult | undefined => {
 						if (event.type !== "click" || event.button !== "left") return undefined;
 						try {
@@ -183,9 +367,7 @@ export function patchSkillBanner(): void {
 				),
 			);
 		} catch {
-			// 前半段（setPaddingX / 原生 updateDisplay）也纳入回退：
-			// 宁可显示未定制的横幅，也不要把这块整个打没。
-			this.clear();
+			// 自建视图失败：退回 pi 自己的渲染，至少不会空白。
 			try {
 				originalUpdateDisplay.call(this);
 			} catch {
@@ -204,4 +386,3 @@ export function unpatchSkillBanner(): void {
 	const proto = SkillInvocationMessageComponent.prototype as unknown as SkillBannerPrototype;
 	unpatchPrototypeSlots(proto, "ui-style:skill", ["updateDisplay", "setPaddingX"]);
 }
-
