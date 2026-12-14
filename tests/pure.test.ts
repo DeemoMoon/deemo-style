@@ -83,7 +83,8 @@ import {
 	LEADING_SPACES,
 } from "../extensions/ui-style.modules/ansi.ts";
 import { textVersion } from "../extensions/ui-style.modules/content-version.ts";
-import { tailVisualRows } from "../extensions/ui-style.modules/tail.ts";
+import { tailVisualRows, tailWindow, visualRowCount } from "../extensions/ui-style.modules/tail.ts";
+import { hiddenLinesHint } from "../extensions/ui-style.modules/pi-shapes.ts";
 import {
 	shortenHome,
 	stripHomePrefix,
@@ -291,7 +292,8 @@ test("formatIndentedPreview：空/错误/展开/折叠四种形态", () => {
 	assert.equal(folded[0], "  ⎿  a");
 	assert.equal(folded[1], "     b");
 	assert.equal(folded[2], "     c");
-	assert.match(folded[3] ?? "", /\.\.\. 还有 1 行（.*展开.*）/);
+	assert.match(folded[3] ?? "", /… 还有 1 行（.*展开.*）/u);
+	assert.ok(!folded[3]?.includes("..."), "提示统一用中文省略号");
 });
 
 test("BlockClock：开始幂等、结束定格", () => {
@@ -469,6 +471,36 @@ test("tailVisualRows：按可视行封顶（长段落不会把窗口撑爆）", 
 	assert.equal(short.more, false);
 
 	assert.deepEqual(tailVisualRows("", 5, 40), { rows: [], more: false });
+});
+
+test("visualRowCount / tailWindow：尾窗的「还有 N 行」按可视行计（不占正文额度）", () => {
+	// 一整段无换行的长文本：源行是 1，但可视行很多
+	const long = "很长的思考内容，".repeat(375);
+	const total = visualRowCount(long, 40);
+	assert.ok(total > 40, `应折成很多可视行，实际 ${total}`);
+	assert.equal(visualRowCount("", 40), 0);
+	assert.equal(visualRowCount("a\nb\n\n", 40), 2, "尾部空行不计");
+
+	// 窗口只取最后 6 行，提示另外加一行（不挤占正文 6 行）
+	const window = tailWindow(long, 6, 40);
+	assert.equal(window.rows.length, 6, "正文额度仍是 6 行");
+	assert.equal(window.more, true);
+	assert.equal(total - window.rows.length, visualRowCount(long, 40) - 6, "隐藏行数 = 总可视行 - 正文行");
+
+	// 内容装得下：不打提示
+	const fits = tailWindow("a\nb", 5, 40);
+	assert.equal(fits.more, false);
+	assert.deepEqual(fits.rows, ["a", "b"]);
+});
+
+test("hiddenLinesHint：唯一的折叠提示句式「… 还有 N 行（键位 展开）」", () => {
+	const hint = hiddenLinesHint(7, (binding, description) => `\u0001${binding}\u0002${description}`);
+	assert.equal(hint, "… 还有 7 行（\u0001app.tools.expand\u0002展开）");
+	// 不给 keyHint 时退回包里的实现，句式与中文省略号都不变
+	const fallback = hiddenLinesHint(3);
+	// 单测里 keyText() 可能拿到空键位字符串：去掉 ANSI 后仍是「… 还有 3 行（… 展开）」
+	assert.match(fallback.replace(/\x1b\[[0-9;]*m/gu, ""), /^… 还有 3 行（[^）]*展开）$/u);
+	assert.ok(!fallback.includes("..."), fallback);
 });
 
 
@@ -1403,7 +1435,7 @@ test("#2 LiveTailView：等长但内容不同的文本必须重绘", async () =>
 	assert.ok(stripAnsi(second.join("\n")).includes("cccc"), second.join("\n"));
 });
 
-test("#2 LiveTailView：moreHint 折行时也只占一行（不突破 maxLines）", async () => {
+test("#2 LiveTailView：moreHint 折行时也只占一行，且不占用 maxLines 的正文额度", async () => {
 	const { LiveTailView } = await import("../extensions/ui-style.modules/tail.ts");
 	const text = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
 	// 40 列下必然折成好几行的长提示：只允许取第一行
@@ -1411,12 +1443,22 @@ test("#2 LiveTailView：moreHint 折行时也只占一行（不突破 maxLines�
 	const view = new LiveTailView(
 		{ text: () => text, finished: () => true },
 		plainTheme,
-		{ maxLines: 2, moreHint: hint },
+		{ maxLines: 2, moreHint: () => hint },
 	);
 	const lines = view.render(40);
-	// 提示行占一行额度：maxLines=2 → 1 行提示 + 1 行内容
-	assert.equal(lines.length, 2, `提示折行会突破高度：\n${lines.join("\n")}`);
+	// 2 行正文 + 1 行提示：提示不挤占正文额度（契约：正文 N 行 + 可选 1 行提示）
+	assert.equal(lines.length, 3, `提示不该挤占正文：\n${lines.join("\n")}`);
 	assert.ok(stripAnsi(lines[0] ?? "").includes("更早的内容已折叠"), "首行应是折叠提示");
+	assert.ok(stripAnsi(lines[1] ?? "").includes("line 18"), lines.join("\n"));
+	assert.ok(stripAnsi(lines[2] ?? "").includes("line 19"), lines.join("\n"));
+
+	// 没有隐藏内容时不打提示（hint 回调也不会被调用）
+	const short = new LiveTailView(
+		{ text: () => "a\nb", finished: () => true },
+		plainTheme,
+		{ maxLines: 2, moreHint: () => "不该出现" },
+	);
+	assert.equal(short.render(40).length, 2, "内容装得下时不加提示行");
 });
 
 test("bash-exec 显示上限按 UTF-8 真实字节算，且切尾不切代理对", async () => {

@@ -125,7 +125,7 @@ export class WidthKeyCache {
 
 /**
  * 取文本最后 `maxLines` 行（反向扫描，O(窗口) 而不是 O(全文)）。
- * `more` = 前面还有没显示的内容（用来放"… 上面还有内容"提示）。
+ * `more` = 前面还有没显示的内容（用来放折叠提示行）。
  */
 /** 反向取尾窗时最多回看的源行数（防止超长文本逐行回扫）。 */
 const TAIL_MAX_SOURCE_LINES = 40;
@@ -190,21 +190,49 @@ export function tailVisualRows(
 }
 
 /**
- * 取尾窗 + 顶部"上面还有内容"提示。
+ * 取**正文**尾窗（不含提示行）。
  *
- * 提示行**占用窗口额度**：窗口上限 N 行时，有省略就是「N-1 行内容 + 1 行提示」，
- * 内容变多也不会让块突然长高一行（这是之前"跳动"的另一半原因）。
+ * `maxLines` 是正文行数；提示行由调用方另加（契约三、6：「N 行正文 + 可选 1 行提示」），
+ * 所以这里**不**预留提示额度——提示不能挤掉正文。隐藏行数用
+ * `visualRowCount(text, width) - rows.length` 算。
  */
 export function tailWindow(
 	text: string,
 	maxLines: number,
 	width: number,
-	/** 是否会在顶部渲染提示行（true 时提示行占用一行额度）。 */
-	reserveHint = true,
 ): { rows: string[]; more: boolean } {
-	let result = tailVisualRows(text, maxLines, width);
-	if (reserveHint && result.more && maxLines > 1) result = tailVisualRows(text, maxLines - 1, width);
-	return result;
+	return tailVisualRows(text, maxLines, width);
+}
+
+/**
+ * 文本按 width 折行后的**可视行数**（尾部空行与 `tailVisualRows` 同一口径：不算）。
+ *
+ * 给「… 还有 N 行」提示用：尾窗按可视行封顶，因此隐藏行数也只能按可视行算
+ * （按源行数算的话，一整段无换行的思考/日志会报「还有 0 行」）。
+ * 成本 O(文本长度)；调用方只在**真有隐藏内容**（或已按内容指纹缓存）时才调。
+ */
+export function visualRowCount(text: string, width: number): number {
+	let end = text.length;
+	while (end > 0) {
+		const ch = text[end - 1];
+		if (ch !== "\n" && ch !== "\r") break;
+		end--;
+	}
+	if (end === 0) return 0;
+
+	const contentWidth = Math.max(1, width);
+	let rows = 0;
+	let start = 0;
+	while (start < end) {
+		const newline = text.indexOf("\n", start);
+		const lineEnd = newline === -1 || newline >= end ? end : newline;
+		let line = text.slice(start, lineEnd);
+		if (line.endsWith("\r")) line = line.slice(0, -1);
+		rows += wrapTextWithAnsi(line, contentWidth).length;
+		if (newline === -1 || newline >= end) break;
+		start = newline + 1;
+	}
+	return rows;
 }
 
 /** 实时尾窗的数据源（各块自己实现）。 */
@@ -234,8 +262,13 @@ interface LiveTailOptions {
 	 * 窗口内容全部走等宽续行前缀，避免一层里出现两个 `⎿`。
 	 */
 	firstConnector?: boolean;
-	/** 顶部"上面还有内容"提示；给 undefined 表示不显示。 */
-	moreHint?: string;
+	/**
+	 * 顶部提示（走 `hiddenLinesHint`，`… 还有 N 行（键位 展开）`）；给 undefined 表示不显示。
+	 *
+	 * 回调收隐藏的**可视行数**：尾窗按可视行封顶，「还有几行」也只能按可视行报。
+	 * 提示行**不占** `maxLines` 的正文额度（正文 N 行 + 可选 1 行提示）。
+	 */
+	moreHint?: (hidden: number) => string;
 	/** 行着色（默认按"上暗下亮"渐变）。 */
 	colorize?: (line: string, index: number, total: number) => string;
 }
@@ -286,12 +319,7 @@ export class LiveTailView extends CachedView {
 		// 正好把最新的一个字和光标一起吃掉。
 		const reserveCursor = !finished && this.options.cursor !== false ? 1 : 0;
 		const contentWidth = contentWidthOf(width, { nest: indent, extra: reserveCursor });
-		const { rows, more } = tailWindow(
-			text,
-			this.options.maxLines,
-			contentWidth,
-			this.options.moreHint !== undefined,
-		);
+		const { rows, more } = tailWindow(text, this.options.maxLines, contentWidth);
 		if (rows.length === 0 && !more) return [];
 
 		const out: string[] = [];
@@ -308,9 +336,10 @@ export class LiveTailView extends CachedView {
 		};
 
 		if (more && this.options.moreHint !== undefined) {
-			// 只取第一行：moreHint 是固定高度的提示行，折行会突破 maxLines 的
-			// 高度保证（块高变化会让整个 transcript 跳动）。
-			const hint = wrapTextWithAnsi(this.theme.fg("dim", this.options.moreHint), contentWidth)[0];
+			// 提示行固定高度的 1 行（不折行）：折行会突破"正文 N 行 + 1 行提示"的
+			// 高度承诺（块高变化会让整个 transcript 跳动）。隐藏行数按可视行算。
+			const hidden = Math.max(0, visualRowCount(text, contentWidth) - rows.length);
+			const hint = wrapTextWithAnsi(this.theme.fg("muted", this.options.moreHint(hidden)), contentWidth)[0];
 			if (hint !== undefined) emit([hint]);
 		}
 

@@ -16,6 +16,7 @@ import {
 import {
 	CachedView,
 	tailWindow,
+	visualRowCount,
 } from "./tail.ts";
 import {
 	BlockHeaderView,
@@ -41,6 +42,7 @@ import {
 	sgr,
 } from "./theme.ts";
 import { resetRenderedLines } from "./render-stats.ts";
+import { hiddenLinesHint } from "./pi-shapes.ts";
 
 /**
  * 本模块只碰 pi 组件上的这几个字段；完整的运行时形状（`RuntimePrototype`）留在
@@ -71,7 +73,7 @@ interface ThinkingTiming extends BlockClock {
 	view?: ThinkingBodyView;
 	/** 标题视图（共享块标题）：折叠/展开**共用同一个实例**，标题自然一模一样。 */
 	header?: ThinkingHeaderView;
-	/** 标题视图建成时的“已结束”状态（它变了才重建，否则标签会停在「思考中...」）。 */
+	/** 标题视图建成时的“已结束”状态（它变了才重建，否则标签会停在「思考中…」）。 */
 	headerFinished?: boolean;
 }
 
@@ -174,6 +176,9 @@ class ThinkingBodyView extends CachedView {
 	/** 窗口内容快照（按 THINKING_REFRESH_MS 节拍更新）。 */
 	private bodySlot = -1;
 	private bodyText = "";
+	/** 隐藏行数（可视行）的缓存键与值：按快照节拍算，不在每帧重排整段文本。 */
+	private hiddenKey = "";
+	private hiddenRows = 0;
 	/**
 	 * 上一拍拼好的整段文本。
 	 *
@@ -226,6 +231,21 @@ class ThinkingBodyView extends CachedView {
 		this.invalidate();
 	}
 
+	/**
+	 * 隐藏的可视行数（与 `tailWindow` 同一节拍缓存）。
+	 *
+	 * 折行整段文本是 O(文本长度)：运行中每帧重算会把「每帧成本只跟窗口大小有关」
+	 * 的承诺打破，所以按快照槽（`bodySlot`，150ms 一拍）算一次。
+	 */
+	private hiddenRowsFor(text: string, visibleRows: number, contentWidth: number): number {
+		const key = `${this.bodySlot}\u0000${text.length}\u0000${visibleRows}\u0000${contentWidth}`;
+		if (key !== this.hiddenKey) {
+			this.hiddenKey = key;
+			this.hiddenRows = Math.max(0, visualRowCount(text, contentWidth) - visibleRows);
+		}
+		return this.hiddenRows;
+	}
+
 	/** 思考是否已经结束（结束态只剩标题 + 定格尾窗，点它展开全文）。 */
 	private get finished(): boolean {
 		return isThinkingFinished(this.record);
@@ -271,6 +291,7 @@ class ThinkingBodyView extends CachedView {
 		const joined = this.snapshot(this.joinedFor(parts, finished), finished);
 		const { rows, more } = tailWindow(joined, THINKING_TAIL_LINES, contentWidth);
 		if (rows.length === 0 && !more) return lines;
+		const hidden = more ? this.hiddenRowsFor(joined, rows.length, contentWidth) : 0;
 
 		let firstLine = true;
 		const emit = (segments: string[]): void => {
@@ -282,8 +303,10 @@ class ThinkingBodyView extends CachedView {
 			firstLine = false;
 		};
 
-		// 提示行不算正文（不斜体），正文每行都是同一个唯一灰 + 斜体。
-		if (more) emit(wrapTextWithAnsi(`${sgr(PALETTE_MUTED)}… 上面还有内容${RESET_FG}`, contentWidth));
+		// 提示行不算正文（不斜体），也不占 12 行正文额度；正文每行都是同一个唯一灰 + 斜体。
+		if (more) {
+			emit(wrapTextWithAnsi(`${sgr(PALETTE_MUTED)}${hiddenLinesHint(hidden)}${RESET_FG}`, contentWidth));
+		}
 		for (const row of rows) emit([`${MUTED_ITALIC}${row}${ITALIC_OFF}${RESET_FG}`]);
 		// 静态光标（不闪）表示还在输出；完成后定格，不再有光标。
 		//
@@ -310,7 +333,7 @@ function isThinkingFinished(record: ThinkingTiming): boolean {
 }
 
 /**
- * 思考块标题：走共享块标题视图（`block-header.ts`），图标 +「思考 / 思考中...」+ 耗时。
+ * 思考块标题：走共享块标题视图（`block-header.ts`），图标 +「思考 / 思考中…」+ 耗时。
  *
  * 标题只在这里产出一份，折叠/展开共用同一个实例（存在计时记录上），所以展开后
  * 仍是同一行标题、同一份耗时。类别色是思考色（`PALETTE_THINK`）。
@@ -319,7 +342,7 @@ class ThinkingHeaderView extends BlockHeaderView {
 	constructor(record: ThinkingTiming) {
 		const finished = isThinkingFinished(record);
 		super(
-			{ icon: ICON_THINKING, label: finished ? "思考" : "思考中...", accent: PALETTE_THINK },
+			{ icon: ICON_THINKING, label: finished ? "思考" : "思考中…", accent: PALETTE_THINK },
 			() => ({ clock: record.unknown ? undefined : clockText(record) }),
 			{ running: !finished, startedAt: record.startedAt },
 		);

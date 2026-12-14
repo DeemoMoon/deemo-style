@@ -33,6 +33,7 @@ import type {
 	ToolResultLike,
 	KeyHintFn,
 } from "./pi-shapes.ts";
+import { hiddenLinesHint } from "./pi-shapes.ts";
 import { LiveTailView } from "./tail.ts";
 import {
 	PanelHeaderView,
@@ -167,7 +168,7 @@ export function panelHeader(
 		spec,
 		getDuration,
 		state,
-		// 执行期间显示“执行中...”，所有面板一致。
+		// 执行期间显示“执行中…”，所有面板一致。
 		context.isPartial && context.executionStarted,
 		theme,
 		context.isError === true,
@@ -232,7 +233,7 @@ export function panelResultBody(
 	}
 
 	// 运行中：partial 输出（bash/codemode）给实时尾窗；没有输出就让标题下的
-	// “执行中...”占位。完成后：同一块尾窗定格显示最后 3 行。
+	// “执行中…”占位。完成后：同一块尾窗定格显示最后 3 行，有隐藏内容另加 1 行统一提示。
 	const text = options.isPartial ? liveOutputText(result) : (fullText ?? sourceText());
 	state.resultLines = options.isPartial || text === "" ? 0 : countTextLines(text);
 	if (!text.trim()) {
@@ -245,12 +246,14 @@ export function panelResultBody(
 	return new LiveTailView(
 		{ text: () => text, finished: () => !options.isPartial },
 		theme,
-		// 工具框不额外打“上面还有内容”：标题行已经有 “· N 行”，省下一行给正文。
 		// 失败结果的正文整体转红：去掉背景色后，这是唯一还能一眼看出的错误信号。
+		// 完成后有隐藏内容时打统一提示（正文 3 行 + 可选 1 行提示）；运行中不打
+		// （内容还在增长，一个跳动的行数每帧都会闪）。
 		{
 			maxLines: LIVE_PANEL_LINES,
 			cursor: true,
 			colorize: context.isError ? (line) => theme.fg("error", line) : undefined,
+			moreHint: options.isPartial ? undefined : (hidden: number) => hiddenLinesHint(hidden, context.keyHint),
 		},
 	);
 }

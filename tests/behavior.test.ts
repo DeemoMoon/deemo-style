@@ -32,6 +32,7 @@ const {
 	PALETTE_OK,
 	PALETTE_WARN,
 	PALETTE_BAD,
+	ICON_BASH,
 	ICON_CLOCK,
 	ICON_THINKING,
 	sgr,
@@ -196,19 +197,19 @@ test("B11 thinking：窗口 12 行，运行中/完成后都定格尾巴", () => 
 	const msg = { content: [{ type: "thinking", thinking: tailSource }], timestamp: 21 };
 	const comp = new piMain.AssistantMessageComponent(msg, false);
 
-	// 完成态：标题 + 尾部内容（≤12 行，含“上面还有内容”提示），不再是光秃秃一行
+	// 完成态：标题 + 尾部内容（≤12 行正文 + 1 行提示），不再是光秃秃一行
 	const finished = comp.render(80).map(strip).filter((line) => line.trim() !== "");
 	assert.ok(finished.some((line) => line.includes("思考")), "应保留标题行");
 	assert.ok(finished.some((line) => line.includes("第 20 步")), "应显示最后一行的内容");
 	assert.ok(
-		finished.some((line) => line.includes("上面还有内容")),
-		"内容超过窗口应提示上面还有内容",
+		finished.some((line) => /… 还有 \d+ 行（.*展开.*）/u.test(line)),
+		"内容超过窗口应打统一提示「… 还有 N 行（键位 展开）」",
 	);
 	assert.ok(!finished.some((line) => line.includes("第 1 步")), "不应显示最早的内容");
-	assert.ok(finished.length <= 13, `窗口应封顶（1 标题 + 12 行），实际 ${finished.length}`);
+	assert.ok(finished.length <= 14, `窗口应封顶（1 标题 + 12 行正文 + 1 行提示），实际 ${finished.length}`);
 	assert.ok(!finished.join("").includes("▍"), "完成后不应有光标");
 
-	// 运行中：标题「思考中...」+ 尾窗 + 光标
+	// 运行中：标题「思考中…」+ 尾窗 + 光标
 	const realNow = Date.now;
 	let now = 1_000;
 	Date.now = () => now;
@@ -217,7 +218,7 @@ test("B11 thinking：窗口 12 行，运行中/完成后都定格尾巴", () => 
 		comp.render(80);
 		now += 5000;
 		const streaming = comp.render(80).map(strip).filter((line) => line.trim() !== "");
-		assert.ok(streaming.some((line) => line.includes("思考中")), "运行中标题应为「思考中...」");
+		assert.ok(streaming.some((line) => line.includes("思考中…")), "运行中标题应为「思考中…」（中文省略号）");
 		assert.ok(streaming.some((line) => line.includes("第 20 步")), "运行中也显示尾部");
 		assert.ok(streaming.join("").includes("▍"), "运行中末行应有光标");
 	} finally {
@@ -231,9 +232,29 @@ test("B11 thinking：窗口 12 行，运行中/完成后都定格尾巴", () => 
 	const expandedLines = comp.render(80).map(strip).filter((line) => line.trim() !== "");
 	const expanded = expandedLines.join("\n");
 	assert.ok(expanded.includes("第 1 步"), "展开后能看到完整思考链");
-	assert.ok(!expanded.includes("上面还有内容"), "展开后不该再有折叠提示");
+	assert.doesNotMatch(expanded, /… 还有 \d+ 行/, "展开后不该再有折叠提示");
 	assert.equal(expandedLines[0], collapsedAgain[0], "折叠与展开必须是同一个标题（含同一份耗时）");
 	assert.ok(expandedLines[0].includes("思考"), `展开态标题仍应有「思考」：${expandedLines[0]}`);
+});
+
+test("折叠提示：思考块也带「… 还有 N 行（键位 展开）」，且不占 12 行正文", () => {
+	const thinking = Array.from({ length: 20 }, (_, i) => `第 ${i + 1} 步：继续推理`).join("\n");
+	const comp = new piMain.AssistantMessageComponent({
+		content: [{ type: "thinking", thinking }],
+		timestamp: 606,
+	});
+	const lines = comp.render(80).map(strip).filter((line) => line.trim() !== "");
+	const hint = lines.find((line) => line.includes("还有"));
+	assert.ok(hint, `折叠态应有提示行：\n${lines.join("\n")}`);
+	assert.match(hint, /… 还有 8 行（.*展开.*）/u, `思考提示句式应与其它块一致：${hint}`);
+	assert.ok(!hint.includes("上面还有内容"), `旧文案应被替换：${hint}`);
+	assert.ok(!hint.includes("..."), `提示统一用中文省略号：${hint}`);
+	// 1 行标题 + 12 行正文 + 1 行提示：提示不挤占 12 行正文额度
+	assert.equal(lines.length, 14, `应为 1 标题 + 12 正文 + 1 提示，实际 ${lines.length}：\n${lines.join("\n")}`);
+	const body = lines.slice(2);
+	assert.equal(body.length, 12, `正文应是 12 行：\n${lines.join("\n")}`);
+	assert.ok(body[0]?.includes("第 9 步"), `正文从第 9 步开始：${body[0]}`);
+	assert.ok(body[11]?.includes("第 20 步"), `正文到第 20 步结束：${body[11]}`);
 });
 
 test("思考块：折叠与展开共用同一个标题（图标 + 思考 + 耗时），展开正文仍是 Markdown", () => {
@@ -264,7 +285,7 @@ test("思考块：折叠与展开共用同一个标题（图标 + 思考 + 耗�
 		for (const text of ["重点", "链接", "inline"]) {
 			assert.ok(expanded.join("\n").includes(text), `展开正文丢了 Markdown 的「${text}」：\n${expanded.join("\n")}`);
 		}
-		assert.ok(!expanded.join("\n").includes("上面还有内容"), "展开态不该有折叠提示");
+		assert.doesNotMatch(expanded.join("\n"), /… 还有 \d+ 行/, "展开态不该有折叠提示");
 	} finally {
 		Date.now = realNow;
 	}
@@ -314,7 +335,7 @@ test("思考块：展开后点击标题或正文都能收起", () => {
 	assert.ok(headerY >= 0, `展开态应有标题：\n${expanded.join("\n")}`);
 	click(headerY, expanded.length);
 	const afterTitleClick = plain().join("\n");
-	assert.ok(afterTitleClick.includes("上面还有内容"), `点标题应收起：\n${afterTitleClick}`);
+	assert.match(afterTitleClick, /… 还有 \d+ 行/, `点标题应收起：\n${afterTitleClick}`);
 	assert.ok(!afterTitleClick.includes("第 1 步"), `收起后不该再有完整正文：\n${afterTitleClick}`);
 
 	// ② 再展开，点正文 → 也收起
@@ -324,7 +345,7 @@ test("思考块：展开后点击标题或正文都能收起", () => {
 	assert.ok(bodyY >= 0, `展开态应有正文：\n${expanded2.join("\n")}`);
 	click(bodyY, expanded2.length);
 	const afterBodyClick = plain().join("\n");
-	assert.ok(afterBodyClick.includes("上面还有内容"), `点正文应收起：\n${afterBodyClick}`);
+	assert.match(afterBodyClick, /… 还有 \d+ 行/, `点正文应收起：\n${afterBodyClick}`);
 });
 
 test("思考块：多个连续 thinking 段都必须进预览（cacheKey 不能污染快照）", () => {
@@ -344,7 +365,7 @@ test("思考块：多个连续 thinking 段都必须进预览（cacheKey 不能�
 	const out = strip(component.render(80).join("\n"));
 	assert.ok(out.includes("A-20"), `应能看到第一段的尾部：\n${out}`);
 	assert.ok(out.includes("B-3"), `应能看到最后一段：\n${out}`);
-	assert.ok(out.includes("上面还有内容"), `内容被截断时应提示：\n${out}`);
+	assert.match(out, /… 还有 \d+ 行/, `内容被截断时应提示：\n${out}`);
 });
 
 test("思考块：结束时同一拍内的等长改写也要立刻显示（joinedFor 快照对齐）", () => {
@@ -414,6 +435,38 @@ test("B3 `!` 命令：单条超长行在折叠/展开态都不会爆出无界可
 	exec.setExpanded(true);
 	const expanded = exec.render(80);
 	assert.ok(expanded.length < 1200, `展开态应封顶，实际 ${expanded.length} 行`);
+});
+
+test("`!` 命令框：Bash 图标、折叠 20 行 + 统一提示、`!!` 用唯一灰", () => {
+	const lines = Array.from({ length: 30 }, (_, i) => `out ${i + 1}`);
+
+	const shell = new piMain.BashExecutionComponent("echo hi", { requestRender() {} }, false, 1);
+	// 一次追加（不带结尾换行）：30 源行 → 折叠 20 行，隐藏 10 行
+	shell.appendOutput(lines.join("\n"));
+	shell.setComplete(0, false);
+	const framed = shell.render(80);
+	const plain = framed.map(strip);
+	const top = framed.find((line) => strip(line).includes("╭")) ?? "";
+	assert.ok(top.includes(sgr(PALETTE_TOOL_CORE)), `! 边框应是内置工具族色：${JSON.stringify(top)}`);
+	assert.ok(framed.some((line) => strip(line).includes(ICON_BASH)), "命令行应使用 Bash 图标");
+	assert.ok(!plain.join("\n").includes("\uEBC4"), "不再用放大镜图标");
+	const hint = plain.find((line) => line.includes("还有"));
+	assert.ok(hint, `折叠态应有提示行：\n${plain.join("\n")}`);
+	assert.match(hint, /… 还有 10 行（.*展开.*）/u, `提示句式应与其它块一致：${hint}`);
+	assert.ok(!hint.includes("行未显示"), `不再写「行未显示」：${hint}`);
+	// 折叠 20 行（源行）：框内应有 out 11~out 30
+	assert.ok(!plain.some((line) => /out 10\b/u.test(line)), "最早的 10 行不该显示");
+	assert.ok(plain.some((line) => line.includes("out 11")), `应从第 11 行开始：\n${plain.join("\n")}`);
+	assert.ok(plain.some((line) => line.includes("out 30")), "应显示到第 30 行");
+
+	// `!!`（不进上下文）用唯一灰，与 `!` 区分
+	const excluded = new piMain.BashExecutionComponent("echo secret", { requestRender() {} }, true, 1);
+	excluded.appendOutput("secret\n");
+	excluded.setComplete(0, false);
+	const dimTop = excluded.render(80).find((line) => strip(line).includes("╭")) ?? "";
+	assert.ok(dimTop, "!! 也应画出边框");
+	assert.ok(dimTop.includes(sgr(PALETTE_MUTED)), `!! 边框应用唯一灰：${JSON.stringify(dimTop)}`);
+	assert.ok(!dimTop.includes(sgr(PALETTE_TOOL_CORE)), "!! 不该用内置工具族色");
 });
 
 test("B5 工具面板 partial 阶段不重复“执行中”", () => {
@@ -1537,6 +1590,80 @@ test("工具框：运行中/完成都显示 3 行尾窗，展开后看全部", (
 	}
 });
 
+test("折叠提示：工具尾窗有隐藏内容时打统一提示，且不占正文 3 行", () => {
+	const panel = resolvePanel("bash", () => undefined);
+	const args = { command: "seq 1 10" };
+	const output = Array.from({ length: 10 }, (_, i) => `out ${i + 1}`).join("\n");
+	const result = { content: [{ type: "text", text: output }] };
+	const ctx = panelContext({ args });
+	const lines = panel
+		.renderResult(result, { expanded: false, isPartial: false }, theme, ctx)
+		.render(80)
+		.map(strip)
+		.filter((line) => line.trim() !== "");
+
+	// 提示行不占「预览正文 3 行」：3 行正文 + 1 行提示
+	assert.equal(lines.length, 4, `应为 3 行正文 + 1 行提示，实际 ${lines.length}：\n${lines.join("\n")}`);
+	const hint = lines[0] ?? "";
+	assert.match(hint, /… 还有 7 行（.*展开.*）/u, `尾窗应有统一提示：${hint}`);
+	assert.ok(!hint.includes("..."), `提示统一用中文省略号：${hint}`);
+	// 正文仍是最后 3 行（提示没有吃掉任何一行正文）
+	assert.ok(lines.some((line) => line.includes("out 8")), lines.join("\n"));
+	assert.ok(lines.some((line) => line.includes("out 9")), lines.join("\n"));
+	assert.ok(lines.some((line) => line.includes("out 10")), lines.join("\n"));
+	assert.ok(!lines.some((line) => line.includes("out 7")), `正文应只有最后 3 行：\n${lines.join("\n")}`);
+
+	// 运行中不打提示（内容还在长，不拿一个跳动的数字每帧闪）
+	const live = panel
+		.renderResult(result, { expanded: false, isPartial: true }, theme, panelContext({ args, isPartial: true }))
+		.render(80)
+		.map(strip)
+		.filter((line) => line.trim() !== "");
+	assert.ok(!live.some((line) => line.includes("还有")), `运行中不该有提示：\n${live.join("\n")}`);
+
+	// 没有隐藏内容就不打提示
+	const shortResult = { content: [{ type: "text", text: "a\nb\n" }] };
+	const short = panel
+		.renderResult(shortResult, { expanded: false, isPartial: false }, theme, panelContext({ args }))
+		.render(80)
+		.map(strip)
+		.filter((line) => line.trim() !== "");
+	assert.ok(!short.some((line) => line.includes("还有")), `没隐藏内容不该有提示：\n${short.join("\n")}`);
+});
+
+test("运行中文案统一用中文省略号（执行中… / 思考中… / 等待中…）", async () => {
+	// 工具面板的占位行
+	const panel = resolvePanel("bash", () => undefined);
+	const running = panel
+		.renderCall({ command: "sleep 1" }, theme, panelContext({ args: { command: "sleep 1" }, isPartial: true }))
+		.render(80)
+		.map(strip)
+		.join("\n");
+	assert.match(running, /执行中…/, `应是中文省略号：\n${running}`);
+	assert.ok(!running.includes("执行中..."), `不该再有三个点：\n${running}`);
+
+	// 子代理的等待中 / 执行中标签
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
+	let resolver;
+	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
+	const subPanel = resolver("subagent", () => undefined);
+	const pending = subPanel
+		.renderResult(
+			{
+				content: [{ type: "text", text: "" }],
+				details: subagentDetails("single", [subagentChild({ status: "pending", messages: [] })]),
+			},
+			{ expanded: false, isPartial: true },
+			theme,
+			panelContext({ isPartial: true }),
+		)
+		.render(100)
+		.map(strip)
+		.join("\n");
+	assert.match(pending, /等待中…/, `应是中文省略号：\n${pending}`);
+	assert.ok(!pending.includes("等待中..."), `不该再有三个点：\n${pending}`);
+});
+
 test("运行中实时尾窗：只显示最新 3 行、末行带光标", () => {
 	const panel = resolvePanel("bash", () => undefined);
 	const args = { command: "seq 1 20" };
@@ -1631,9 +1758,9 @@ test("思考块：整段无换行也不会把窗口撑高（可视行封顶 12�
 			.render(100)
 			.map(strip)
 			.filter((line) => line.trim() !== "");
-		// 1 行标题 + 1 行“上面还有内容” + ≤12 行窗口
+		// 1 行标题 + 1 行提示 + ≤12 行窗口
 		assert.ok(lines.length <= 20, `窗口应被可视行封顶，实际 ${lines.length} 行`);
-		assert.ok(lines.some((line) => line.includes("上面还有内容")), "应提示上面还有内容");
+		assert.match(lines.join("\n"), /… 还有 \d+ 行/, "应打统一提示");
 	} finally {
 		Date.now = realNow;
 	}
@@ -5049,12 +5176,14 @@ test("web_search 面板：图标+标题+时钟、第二行 query、完成后 3 �
 		.renderResult({ content: [{ type: "text", text }] }, { expanded: false, isPartial: false }, theme, done)
 		.render(80)
 		.map(strip);
-	assert.equal(body.length, 3, `窗口应恒定为 3 行，实际 ${body.length} 行\n${body.join("\n")}`);
+	// 3 行正文 + 1 行提示（提示不占正文 3 行）
+	assert.equal(body.length, 4, `窗口应为 3 行正文 + 1 行提示，实际 ${body.length} 行\n${body.join("\n")}`);
 	assert.match(body[0] ?? "", /3 条结果/, "头部第一行是结果概览");
 	assert.match(body[2] ?? "", /https:\/\/example\.com\/a/, `应看到第 1 条的 URL：\n${body.join("\n")}`);
-	assert.ok(!body.join("\n").includes("example.com/b"), "第 2 条不该挤进 3 行窗口");
+	assert.ok(!body.slice(0, 3).join("\n").includes("example.com/b"), "第 2 条不该挤进 3 行窗口");
+	assert.match(body[3] ?? "", /… 还有 3 行（.*展开.*）/u, `隐藏内容应打统一提示：${body[3]}`);
 	// 窗口行不再叠一层 ⎿（查询词已经用掉一个）
-	assert.ok(!body.join("\n").includes("⎿"), `窗口内不该再出现 ⎿：\n${body.join("\n")}`);
+	assert.ok(!body.slice(0, 3).join("\n").includes("⎿"), `窗口内不该再出现 ⎿：\n${body.join("\n")}`);
 
 	// ③ 标题的 “· N 行” 在结果渲染后出现（N = 结果正文的源行数，与其它面板口径一致）
 	const header = panel.renderCall(done.args, theme, done).render(80).map(strip)[0] ?? "";
@@ -5169,14 +5298,16 @@ test("web_fetch 面板：第二行是 URL，窗口 3 行取头部，空内容/�
 		.renderResult({ content: [{ type: "text", text }] }, { expanded: false, isPartial: false }, theme, done)
 		.render(80)
 		.map(strip);
-	assert.equal(body.length, 3, `窗口应恒 3 行，实际 ${body.length}\n${body.join("\n")}`);
+	// 3 行正文 + 1 行提示
+	assert.equal(body.length, 4, `窗口应为 3 行正文 + 1 行提示，实际 ${body.length}\n${body.join("\n")}`);
 	assert.match(body[0] ?? "", /# 标题/, `从正文开头开始：\n${body.join("\n")}`);
-	assert.ok(!body.join("\n").includes("正文第二段"), "尾部内容不该进 3 行窗口");
+	assert.ok(!body.slice(0, 3).join("\n").includes("正文第二段"), "尾部内容不该进 3 行窗口");
 	// 段落空行不占窗口：原文里的两个空行不该挤掉正文（3 行要全是内容）
-	for (const [index, line] of body.entries()) {
+	for (const [index, line] of body.slice(0, 3).entries()) {
 		assert.notEqual(line.trim(), "", `第 ${index + 1} 行不该是空行：\n${body.join("\n")}`);
 	}
 	assert.match(body[2] ?? "", /## 第一节/, `3 行都应装内容：\n${body.join("\n")}`);
+	assert.match(body[3] ?? "", /… 还有 2 行（.*展开.*）/u, `隐藏内容应打统一提示：${body[3]}`);
 
 	// ③ 空内容 / 失败
 	const empty = panel
@@ -5197,6 +5328,48 @@ test("web_fetch 面板：第二行是 URL，窗口 3 行取头部，空内容/�
 		.map(strip)
 		.join("\n");
 	assert.match(failed, /没有取到可用内容/);
+});
+
+test("web 失败：标题仍是 Search / Fetch（末尾 ✗），正文红，不改标题文案", () => {
+	const panel = resolvePanel("web_search", () => undefined);
+	const tokens = [];
+	const tokenTheme = {
+		...theme,
+		fg: (token, text) => {
+			tokens.push([token, text]);
+			return color(text);
+		},
+	};
+
+	const ctx = panelContext({
+		args: { query: "q" },
+		state: { startedAt: 1000, endedAt: 2000 },
+		isError: true,
+	});
+	const title = strip(panel.renderCall(ctx.args, tokenTheme, ctx).render(80)[0] ?? "");
+	assert.match(title, /Search/, `失败时标题仍是 Search：${title}`);
+	assert.match(title, /✗/u, `标题末尾应有 ✗：${title}`);
+	assert.ok(!title.includes("搜索失败"), `不再把标题换成「搜索失败」：${title}`);
+
+	const body = panel
+		.renderResult({ content: [{ type: "text", text: "DeepSeek API Key 无效" }] }, { expanded: false, isPartial: false }, tokenTheme, ctx)
+		.render(80);
+	assert.ok(
+		tokens.some(([token, text]) => token === "error" && text.includes("API Key 无效")),
+		`失败正文应用错误色：${body.map(strip).join("\n")}`,
+	);
+
+	// 空正文的失败态：仍是正文红（标题不变）
+	tokens.length = 0;
+	const emptyBody = panel
+		.renderResult({ content: [{ type: "text", text: "  " }] }, { expanded: false, isPartial: false }, tokenTheme, ctx)
+		.render(80)
+		.map(strip)
+		.join("\n");
+	assert.ok(
+		tokens.some(([token, text]) => token === "error" && text.includes("搜索失败")),
+		`空正文的失败占位也应是错误色：${emptyBody}`,
+	);
 });
 
 test("pi 1.6 readonly render：我们不原地改写别人返回的数组（改内容后旧快照必须不变）", () => {

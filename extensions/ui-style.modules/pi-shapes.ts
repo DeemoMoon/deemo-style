@@ -90,6 +90,16 @@ export function expandKey(): string {
 	return keyText("app.tools.expand") || "ctrl+o";
 }
 
+/**
+ * 折叠提示的唯一句式：`… 还有 N 行（{键位} 展开）`。
+ *
+ * 所有可展开块（工具 / web / `!` / 思考 / 技能回退 / 摘要 / 子代理）都从这里取，
+ * 别各写一套省略号与括号（以前四种写法混用，中文省略号也没统一）。
+ */
+export function hiddenLinesHint(remaining: number, hint?: KeyHintFn): string {
+	return `… 还有 ${remaining} 行（${resolveKeyHint(hint)("app.tools.expand", "展开")}）`;
+}
+
 /** 工具全量清单里我们用到的字段（`pi.getAllTools()` / projection 的工具声明）。 */
 export interface ToolLike {
 	name: string;

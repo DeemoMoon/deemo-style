@@ -275,7 +275,7 @@ function editPanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 								{ colorize: colorizeDiffLine },
 							)
 						: undefined;
-			// 有预览体时标题下面不再重复一行“执行中...”，否则会出现两个 ⎿。
+			// 有预览体时标题下面不再重复一行“执行中…”，否则会出现两个 ⎿。
 			state.liveOutput = previewBody !== undefined;
 
 			return new HeaderBodyView(

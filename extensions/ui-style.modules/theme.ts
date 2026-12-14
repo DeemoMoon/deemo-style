@@ -31,7 +31,7 @@ export const FEATURES = {
 	startupHeader: true,
 	/** 技能调用横幅样式。 */
 	skillBanner: true,
-	/** `!` 内联命令的绿色圆角边框。 */
+	/** `!` 内联命令的圆角边框（内置工具族色；`!!` 用唯一灰）。 */
 	bashExecBox: true,
 	/** bash/codemode/read/write/edit/grep/find/ls/powershell 工具面板。 */
 	toolPanels: true,

@@ -25,6 +25,10 @@ _Avoid_: 滚动区、预览窗
 显示头部 N 行 + 「还有 N 行」的折叠视图；`conclusionHead()` 与 `collapsePreviewLines()` 是它的两种取头口径。
 _Avoid_: 摘要、截断
 
+**折叠提示（collapse hint）**：
+折叠态还有隐藏内容时那一行 `… 还有 N 行（{键位} 展开）`；所有可展开块（工具 / web / `!` / 思考 / 技能回退 / 摘要 / 子代理）共用 `hiddenLinesHint()`。提示行不占「预览正文 N 行」的额度（N 行正文 + 可选 1 行提示）。
+_Avoid_: 展开提示（会读成“已经展开”）、more lines、还有内容
+
 **连接符（connector）**：
 块正文左侧的 `⎿` 对齐前缀；正文宽度由 `contentWidthOf()` 统一口径。
 _Avoid_: 缩进（`UI_INDENT` 指整块缩进，不是这一列）、gutter（`GUTTER` 是更外层的对齐列）
