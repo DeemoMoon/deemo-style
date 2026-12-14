@@ -21,18 +21,17 @@ import {
 import {
 	BOLD_OFF,
 	BOLD_ON,
-	ACCENT_VIOLET,
 	BREATH_PURPLE_RGB,
 	BREATH_YELLOW_RGB,
 	mixRgb,
-	MUTED,
 	PALETTE_ACCENT,
+	PALETTE_MUTED,
+	PALETTE_SUMMARY,
 	PALETTE_TOOL_CORE,
 	PALETTE_USER,
 	perCharGradient,
 	RESET_FG,
 	sgr,
-	SKY_BLUE,
 } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 import { cosWave } from "./text.ts";
@@ -129,8 +128,8 @@ interface LoaderLike {
 /** 分支摘要时的文案（压缩文案按原因区分，见 compaction-state.ts 的 `compactionLabel`）。 */
 export const BRANCH_SUMMARY_TEXT = "摘要生成中";
 
-/** 指示器标题色：与压缩/分支摘要块同一支紫色。 */
-const STATUS_ACCENT: Rgb = ACCENT_VIOLET;
+/** 指示器标题色：与压缩/分支摘要块同一支摘要色。 */
+const STATUS_ACCENT: Rgb = PALETTE_SUMMARY;
 
 /**
  * 指示器文案。
@@ -166,7 +165,7 @@ export function patchSummaryStatusIndicators(): void {
 			const elapsed = Date.now() - (this.__uiStyleStart ?? Date.now());
 			// 输入框里的指示**只保留月相 + 呼吸文案**（不带时钟/耗时）：这一行紧贴输入框，
 			// 数字跳动会干扰打字；耗时由压缩块标题负责展示。
-			this.message = `${workingMessage(elapsed, text)} ${MUTED}(${keyText("app.interrupt")} 取消)${RESET_FG}`;
+			this.message = `${workingMessage(elapsed, text)} ${sgr(PALETTE_MUTED)}(${keyText("app.interrupt")} 取消)${RESET_FG}`;
 		}
 		originalUpdateDisplay.call(this);
 	};
@@ -201,7 +200,7 @@ function patchSelectListTheme(selectList: SelectListTheme): void {
 	patchPrototypeSlots(selectList, LIST_THEME_PREFIX, {
 		selectedText: (text: string): string =>
 			text.startsWith("→ ")
-				? `${SKY_BLUE}→ ${RESET_FG}` + original(text.slice(2))
+				? `${sgr(PALETTE_ACCENT)}→ ${RESET_FG}` + original(text.slice(2))
 				: original(text),
 	});
 	patchedListThemes.add(selectList);
@@ -263,7 +262,7 @@ class RoundedEditor extends CustomEditor {
 			set: () => {},
 		});
 
-		// 命令菜单的选中箭头 → 用天青色；后面的命令名保持主题原来的强调色。
+		// 命令菜单的选中箭头 → 用主色；后面的命令名保持主题原来的强调色。
 		// 与其他猴子补丁走同一道槽位接缝（prototype-patch.ts）：取真正属于 pi 的
 		// selectedText 重建包装，所以同一主题实例下反复 /new、/resume 不会叠加；
 		// session_shutdown 时统一还原（旧写法只防叠加、不回滚）。

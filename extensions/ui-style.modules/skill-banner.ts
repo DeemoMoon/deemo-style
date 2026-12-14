@@ -30,13 +30,14 @@ import {
 import { SkillInvocationMessageComponent } from "@earendil-works/pi-coding-agent";
 import {
 	ICON_SKILL,
-	MUTED,
+	PALETTE_MUTED,
 	PALETTE_SUMMARY,
 	RESET_FG,
 	SKILL_PREVIEW_LINES,
 	UI_INDENT,
 	UI_INDENT_WIDTH,
 	contentWidthOf,
+	sgr,
 } from "./theme.ts";
 import { BlockHeaderView } from "./block-header.ts";
 import { connectorLines } from "./connector-text.ts";
@@ -262,7 +263,7 @@ export class SkillBannerView extends BlockHeaderView {
 			return connectorLines(wrapSkillDescription(this.description, contentWidthOf(width)), {
 				width,
 				wrap: false,
-				style: (line) => `${MUTED}${line}${RESET_FG}`,
+				style: (line) => `${sgr(PALETTE_MUTED)}${line}${RESET_FG}`,
 			});
 		}
 
@@ -275,7 +276,7 @@ export class SkillBannerView extends BlockHeaderView {
 		const lines = connectorLines(preview.lines, {
 			width,
 			wrap: false,
-			style: (line) => `${MUTED}${line}${RESET_FG}`,
+			style: (line) => `${sgr(PALETTE_MUTED)}${line}${RESET_FG}`,
 		});
 		if (preview.remaining > 0) {
 			// 提示行也要按宽度换行：固定文本 + 中文字形在窄终端下会超宽（pi 会报错）。
@@ -284,7 +285,7 @@ export class SkillBannerView extends BlockHeaderView {
 				...connectorLines(hiddenLinesHint(preview.remaining), {
 					width,
 					useFirst: false,
-					style: (line) => `${MUTED}${line}${RESET_FG}`,
+					style: (line) => `${sgr(PALETTE_MUTED)}${line}${RESET_FG}`,
 				}),
 			);
 		}

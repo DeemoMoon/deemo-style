@@ -6,7 +6,7 @@
 
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { BOLD_OFF, BOLD_ON, CORAL, RESET_FG, sgr, STARTUP_GOLD_RGB, STARTUP_LOGO_BLUE_RGB } from "./theme.ts";
+import { BOLD_OFF, BOLD_ON, RESET_FG, sgr, STARTUP_CORAL_RGB, STARTUP_GOLD_RGB, STARTUP_LOGO_BLUE_RGB } from "./theme.ts";
 import type { ThemeLike } from "./theme.ts";
 import { shortenHome } from "./path-text.ts";
 import {
@@ -19,8 +19,8 @@ import type { StartupData } from "./resource-scan.ts";
 
 /** 启动页暖金色（值上收到 theme.ts 的装饰色区，这里只负责转成 SGR）。 */
 const GOLD = sgr(STARTUP_GOLD_RGB);
-/** pi 默认 logo 的珊瑚色：与主题里的 `CORAL` 是同一个颜色，复用同一份常量。 */
-const LOGO_CORAL = CORAL;
+/** pi 默认 logo 的珊瑚色（值上收到 theme.ts 的装饰色区 `STARTUP_CORAL_RGB`）。 */
+const LOGO_CORAL = sgr(STARTUP_CORAL_RGB);
 const LOGO_BLUE = sgr(STARTUP_LOGO_BLUE_RGB);
 const LOGO_BLUE_BG = `\x1b[48;2;${STARTUP_LOGO_BLUE_RGB[0]};${STARTUP_LOGO_BLUE_RGB[1]};${STARTUP_LOGO_BLUE_RGB[2]}m`;
 /** logo 的黄色就是 GOLD，不再写第二份同值常量。 */

@@ -9,7 +9,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { CONTEXT_PART_COLORS } from "./context-breakdown.ts";
-import { DIM_GRAY_RGB, fg24 } from "./theme.ts";
+import { PALETTE_MUTED, fg24 } from "./theme.ts";
 import { formatTokens, tokText } from "./text.ts";
 
 export type ContextCategoryKey = "system" | "project" | "tools" | "mcp" | "skills" | "messages" | "other";
@@ -208,7 +208,7 @@ function padRight(text: string, width: number): string {
 
 function gridLines(model: ContextPanelModel, theme: Theme): string[] {
 	const cell = (index: number): string => {
-		if (index === -1) return fg24(DIM_GRAY_RGB, "⛀");
+		if (index === -1) return fg24(PALETTE_MUTED, "⛀");
 		if (index === -2) return theme.fg("dim", "⛶");
 		const key = model.categories[index]?.key;
 		if (!key) return theme.fg("dim", "⛶");
@@ -228,7 +228,7 @@ function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
 		const swatch = fg24(CATEGORY_COLORS[category.key], "⛁");
 		return `${swatch} ${padRight(category.label, 12)}${tokText(category.tokens).padStart(10)}${pct(category.percent).padStart(7)}`;
 	});
-	const reserveSwatch = fg24(DIM_GRAY_RGB, "⛀");
+	const reserveSwatch = fg24(PALETTE_MUTED, "⛀");
 	const reserveText = model.reserveTokens === null ? "--" : formatTokens(model.reserveTokens);
 	const reservePctText = model.reserveTokens === null ? "--" : pct(model.reservePercent);
 	const reserveLabel = model.compactionEnabled === false ? "压缩预留（关）" : "压缩预留";

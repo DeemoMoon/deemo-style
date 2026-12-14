@@ -359,7 +359,7 @@ function timerSuffix(clock: BlockClock): string {
 /**
  * 底行：输入 token · 输出 token · 模型 · 思考强度 · 缓存命中率。
  *
- * 逐段着色、**不整体包一层**：外层包 DIM_GRAY 会被内层（缓存命中率的档位色）
+ * 逐段着色、**不整体包一层**：外层包唯一灰（`PALETTE_MUTED`） 会被内层（缓存命中率的档位色）
  * 的 RESET 提前终止，后半行颜色就断了。
  */
 export function childFooterText(child: SubagentChildLike): string {

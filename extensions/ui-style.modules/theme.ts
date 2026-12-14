@@ -139,16 +139,6 @@ export const BOLD_ON = "\x1b[1m";
 export const BOLD_OFF = "\x1b[22m";
 export const RESET_FG = "\x1b[39m";
 
-/** 工具面板与各处状态色（24-bit）。 */
-export const ACCENT_BLUE: Rgb = [95, 135, 215]; // bash / powershell / 技能横幅
-export const ACCENT_CYAN: Rgb = [95, 215, 215]; // read / web（都是"读外部内容"）
-export const ACCENT_GREEN: Rgb = [95, 191, 127]; // write / ls / `!` 命令框
-export const ACCENT_VIOLET: Rgb = [177, 142, 250]; // edit / grep / find
-/** 状态档位色（旧：diff / 错误 / 警告；新票逐步换到 PALETTE_*）。 */
-export const OK_GREEN: Rgb = [63, 185, 80];
-export const WARN_YELLOW: Rgb = [227, 179, 65];
-export const BAD_RED: Rgb = [248, 81, 73];
-
 /**
  * 思考档位边框的三色：**只服务输入框圆角边框**，与状态三色（`PALETTE_OK/WARN/BAD`）无关。
  *
@@ -159,37 +149,23 @@ export const BAD_RED: Rgb = [248, 81, 73];
 export const THINKING_BORDER_CYAN: Rgb = [99, 187, 208];
 export const THINKING_BORDER_YELLOW: Rgb = [227, 179, 65];
 export const THINKING_BORDER_RED: Rgb = [240, 63, 36];
-/** 预览内容 / 分隔符的暗灰。 */
-export const MUTED = "\x1b[38;2;128;128;128m";
-/** 更暗一档的灰：未占用格子 / `!!` 边框。 */
-export const DIM_GRAY_RGB: Rgb = [110, 110, 110];
-export const DIM_GRAY = sgr(DIM_GRAY_RGB);
-/** 天青（命令菜单 `→` 选中箭头）。Rgb 原值只在本文件用来做 `sgr()`，不对外导出。 */
-const SKY_BLUE_RGB: Rgb = [125, 211, 252];
-export const SKY_BLUE = sgr(SKY_BLUE_RGB);
-/** 思考块的淡黄色（扫光要 Rgb 原值，SGR 交给 sgr() 生成，别写成两份常量）。 */
-export const THINKING_YELLOW_RGB: Rgb = [240, 216, 130];
-/** pi logo 的珊瑚色（输入符号 ❯）。 */
-export const CORAL = "\x1b[38;2;228;138;122m";
 
 /**
- * 胭脂红：历史问答视图的分区线专用。
+ * 胭脂红：历史问答视图的分区线专用（装饰例外，值保持不变）。
  *
  * 深色背景用亮一档（#E23E57），浅色背景用深一档（#A62639）——同一色相，
- * 换主题只换亮度，保证在白底上不至于糊掉。Rgb 原值只在本文件里交给 `sgr()`。
+ * 换主题只换亮度，保证在白底上不至于糊掉。深/浅两值都以 Rgb 存放，
+ * `history-view.ts` 里 `sgr()` 是唯一出口。
  */
-const CARMINE_ON_DARK_RGB: Rgb = [226, 62, 87];
-const CARMINE_ON_LIGHT_RGB: Rgb = [166, 38, 57];
-export const CARMINE_DARK = sgr(CARMINE_ON_DARK_RGB);
-export const CARMINE_LIGHT = sgr(CARMINE_ON_LIGHT_RGB);
+export const CARMINE_ON_DARK_RGB: Rgb = [226, 62, 87];
+export const CARMINE_ON_LIGHT_RGB: Rgb = [166, 38, 57];
 
-// ---- 统一色板（新语义；全部 Rgb 元组，供各票接线） ---------------------
+// ---- 统一色板（唯一颜色来源；全部 Rgb 元组） ---------------------------
 //
-// 与上面的「旧工具色 / 旧状态色 / 旧灰阶」并存：旧常量一律保留、调用点不改，
-// 新色板是后续把颜色收敛成「唯一灰 + 身份色 + 状态三色 + 类别色」的唯一来源。
+// 「唯一灰 + 身份色 + 状态三色 + 类别色」的唯一来源（旧色常量已随 ticket 11 删除）。
 // 值见 `.scratch/ui-consistency/spec.md`（文档写十六进制，代码写 Rgb）。
 //
-// ⚠ 色板是「唯一灰 + 身份色 + 状态三色 + 类别色」的唯一来源；注入见 `theme-palette.ts`，
+// ⚠ 色板是唯一颜色来源（除下方「装饰/图表色」例外）；注入见 `theme-palette.ts`，
 // 由 `FEATURES.themePalette` 独立开关接线（与用户消息样式解耦）。
 
 /** 唯一灰：次要文字 / 提示 / 边框 / 只读工具 / 禁用项；`muted` 与 `dim` token 都映射到它。 */
@@ -220,6 +196,8 @@ export const PALETTE_SUMMARY: Rgb = [173, 101, 152];
 export const STARTUP_GOLD_RGB: Rgb = [234, 182, 93];
 /** 启动页 logo 的蓝色（前景与背景同色；原 startup-view.ts 的 LOGO_BLUE/BG）。 */
 export const STARTUP_LOGO_BLUE_RGB: Rgb = [79, 142, 179];
+/** 启动页珊瑚色（logo 顶行 + 上下文分区；原 theme.ts 旧色常量）。 */
+export const STARTUP_CORAL_RGB: Rgb = [228, 138, 122];
 /** 标题扫光的最高光色（原 motion.ts 的 SHIMMER_HIGHLIGHT）。 */
 export const SHIMMER_HIGHLIGHT_RGB: Rgb = [255, 255, 255];
 /** 输入框呼吸的两极：亮黄 ↔ 暗紫（原 editor.ts 的 BREATH_YELLOW/PURPLE）。 */

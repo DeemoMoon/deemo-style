@@ -37,12 +37,13 @@ import {
 	contentWidthOf,
 	fg24,
 	ICON_CLOCK,
-	MUTED,
+	PALETTE_MUTED,
 	PALETTE_SUMMARY,
 	PALETTE_WARN,
 	PREVIEW_CONNECTOR_FIRST,
 	PREVIEW_CONNECTOR_REST,
 	RESET_FG,
+	sgr,
 	UI_INDENT,
 } from "./theme.ts";
 import type {
@@ -113,11 +114,11 @@ const BRANCH_ACCENT = SUMMARY_ACCENT;
  * 摘要块的着色：只有"暗一档"的标记需要真颜色，正文用终端默认色。
  *
  * 原型补丁里拿不到当前 Theme 实例（pi 不导出模块级 theme），所以不装作有主题：
- * `text` 原样返回、`muted`/`dim` 用 core 里同一份 MUTED。
+ * `text` 原样返回、`muted`/`dim` 用主题唯一灰 `PALETTE_MUTED`。
  */
 const PLAIN_THEME: ThemeLike = {
 	fg: (token: string, text: string): string =>
-		token === "muted" || token === "dim" ? `${MUTED}${text}${RESET_FG}` : text,
+		token === "muted" || token === "dim" ? `${sgr(PALETTE_MUTED)}${text}${RESET_FG}` : text,
 };
 
 interface SummaryMessageLike {
@@ -519,7 +520,7 @@ export class CompactionIndicatorView extends CachedView {
 		let first = true;
 		const above = offset;
 		if (above > 0) {
-			lines.push(`${UI_INDENT}${PREVIEW_CONNECTOR_FIRST}${MUTED}… 上面还有 ${above} 行${RESET_FG}`);
+			lines.push(`${UI_INDENT}${PREVIEW_CONNECTOR_FIRST}${sgr(PALETTE_MUTED)}… 上面还有 ${above} 行${RESET_FG}`);
 			first = false;
 		}
 		for (const row of windowLines) {
@@ -529,7 +530,7 @@ export class CompactionIndicatorView extends CachedView {
 		}
 		const below = maxOffset - offset;
 		if (below > 0) {
-			lines.push(`${UI_INDENT}${PREVIEW_CONNECTOR_REST}${MUTED}… 下面还有 ${below} 行${RESET_FG}`);
+			lines.push(`${UI_INDENT}${PREVIEW_CONNECTOR_REST}${sgr(PALETTE_MUTED)}… 下面还有 ${below} 行${RESET_FG}`);
 		}
 		return lines;
 	}

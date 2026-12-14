@@ -10,7 +10,7 @@
 
 import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import {
-	DIM_GRAY,
+	PALETTE_MUTED,
 	PREVIEW_CONNECTOR_REST,
 	PREVIEW_CONNECTOR_WIDTH,
 	RESET_FG,
@@ -134,7 +134,7 @@ export function taskLines(task: string | undefined, width: number, nest = ""): s
 
 /** 底行：输入/输出 token · 模型 · 思考强度 · 命中率（一块的最后一行）。 */
 export function footerLine(child: SubagentChildLike, nest = ""): string {
-	return `${UI_INDENT}${nest}${PREVIEW_CONNECTOR_REST}${DIM_GRAY}${childFooterText(child)}${RESET_FG}`;
+	return `${UI_INDENT}${nest}${PREVIEW_CONNECTOR_REST}${sgr(PALETTE_MUTED)}${childFooterText(child)}${RESET_FG}`;
 }
 
 /**

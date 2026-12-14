@@ -3829,7 +3829,7 @@ test("subagent 面板：进度点只两种字形（●实心/○空心），四�
 	assert.deepEqual(colors[0], { rgb: [...PALETTE_OK], glyph: "●" }, "成功应是成功色 ●");
 	assert.deepEqual(colors[1], { rgb: [...PALETTE_BAD], glyph: "●" }, "失败应是错误色 ●");
 	assert.deepEqual(colors[2], { rgb: [...PALETTE_WARN], glyph: "○" }, "执行中应是警告色 ○");
-	assert.deepEqual(colors[3], { rgb: [110, 110, 110], glyph: "○" }, "未开始应是灰色 ○");
+	assert.deepEqual(colors[3], { rgb: [...PALETTE_MUTED], glyph: "○" }, "未开始应是唯一灰 ○");
 
 	// 点位固定：每个点 1 列 + 1 空格 = 间距 2
 	const positions = [...plain.matchAll(/[●○]/g)].map((m) => visibleWidth(plain.slice(0, m.index)));
