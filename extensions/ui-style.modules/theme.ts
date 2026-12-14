@@ -137,6 +137,9 @@ export const CHROME_PAD = " ".repeat(BLOCK_INDENT_WIDTH);
 
 export const BOLD_ON = "\x1b[1m";
 export const BOLD_OFF = "\x1b[22m";
+/** 斜体开关（思考正文）：标题等非斜体行先 `ITALIC_OFF` 取消。 */
+export const ITALIC_ON = "\x1b[3m";
+export const ITALIC_OFF = "\x1b[23m";
 export const RESET_FG = "\x1b[39m";
 
 /**
@@ -186,6 +189,9 @@ export const PALETTE_TOOL_CORE: Rgb = [186, 207, 101];
 export const PALETTE_TOOL_REGISTERED: Rgb = [34, 162, 195];
 /** 摘要族（压缩摘要 / 分支摘要 / 技能横幅）。 */
 export const PALETTE_SUMMARY: Rgb = [173, 101, 152];
+
+/** 思考正文的统一视觉：唯一灰 + 斜体（上色原语只在主题层）。 */
+export const MUTED_ITALIC = `${sgr(PALETTE_MUTED)}${ITALIC_ON}`;
 
 // ---- 装饰 / 图表色（上收到主题层；值保持原样，不算语义色） -------------------
 //

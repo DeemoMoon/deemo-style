@@ -97,6 +97,7 @@ import {
 	toolAccent,
 	toolTarget,
 } from "../extensions/ui-style.modules/tool-target.ts";
+import { hasPanelSpec } from "../extensions/ui-style.modules/panels.ts";
 import {
 	blockHeaderLine,
 	layoutBlockHeader,
@@ -2682,6 +2683,11 @@ test("startup：logo 取主题层装饰色，值不变", async () => {
 	assert.ok(raw.includes(sgr(STARTUP_GOLD_RGB)), "启动页暖金来自主题层");
 	assert.ok(raw.includes(sgr(STARTUP_LOGO_BLUE_RGB)), "logo 蓝来自主题层");
 	assert.equal(STARTUP_LOGO_BLUE_RGB.join(";"), "79;142;179");
+
+	// 空资源清单的占位只用术语「已载」，不写「已加载」。
+	const empty = renderStartup({ context: [], skills: [], extensions: [] }, 60, plainTheme).join("\n");
+	assert.ok(empty.includes("（未发现已载的资源）"), "空资源清单应使用「已载」");
+	assert.equal(empty.includes("已加载"), false, "术语统一为「已载」");
 });
 
 // ---- 历史问答视图（history-view） -------------------------------------------
@@ -3100,14 +3106,17 @@ test("targetText：路径 home 缩写 + 左省略保末尾；命令折叠空白 
 	assert.equal(targetText({ kind: "text", text: "echo hi" }, 0), undefined, "没有预算就不显示目标");
 });
 
-test("toolAccent / isCoreTool：内置工具族与注册工具族", () => {
-	for (const name of ["bash", "powershell", "read", "write", "edit", "grep", "find", "ls"]) {
+test("toolAccent / isCoreTool：内置工具族与注册工具族，且都有专用面板规格", () => {
+	const coreNames = ["bash", "powershell", "read", "write", "edit", "grep", "find", "ls"];
+	for (const name of coreNames) {
 		assert.equal(isCoreTool(name), true, `${name} 是内置工具`);
 		assert.equal(toolAccent(name), PALETTE_TOOL_CORE, `${name} 用内置工具色`);
+		assert.equal(hasPanelSpec(name), true, `${name} 必须有专用面板规格（表键派生 toolName）`);
 	}
 	for (const name of ["codemode", "web_search", "web_fetch", "mcp__foo__bar", "subagent"]) {
 		assert.equal(isCoreTool(name), false, `${name} 是注册工具`);
 		assert.equal(toolAccent(name), PALETTE_TOOL_REGISTERED, `${name} 用注册工具色`);
+		assert.equal(hasPanelSpec(name), name === "codemode" || name === "web_search" || name === "web_fetch", `${name} 的面板规格表键应准确`);
 	}
 });
 
@@ -3173,6 +3182,39 @@ test("blockHeaderLine：错误只追加 ✗，标题色不变（类别色）", (
 	const fg = (line: string) => line.match(/\x1b\[38;2;(\d+;\d+;\d+)m/u)?.[1];
 	assert.equal(fg(failed), fg(plain), "错误不改标题色");
 	assert.equal(fg(failed), PALETTE_TOOL_CORE.join(";"));
+});
+
+test("layoutBlockHeader：错误态的 ` ✗` 计入宽度预算，窄宽也降级不超宽", () => {
+	const spec = {
+		icon: "\uF489",
+		label: "Bash",
+		accent: PALETTE_TOOL_CORE,
+		target: { kind: "text" as const, text: "make build" },
+	};
+	const parts = { clock: "1.2s", lines: "20 行" };
+	// 图标 + 空格 + Bash + ` ✗` 刚好放得下的最窄宽度（再窄交给视图的截宽兜底）。
+	const minWidth = visibleWidth(UI_INDENT) + visibleWidth("\uF489 Bash ✗");
+	let truncated = false;
+	let sawTarget = false;
+	for (let width = minWidth; width <= 200; width++) {
+		const layout = layoutBlockHeader(width, spec, parts, { error: true });
+		const line = stripAnsi(blockHeaderLine(spec, layout, { running: false, error: true }));
+		assert.ok(
+			visibleWidth(UI_INDENT + line) <= width,
+			`width=${width} 错误态超宽 ${visibleWidth(UI_INDENT + line)}：${line}`,
+		);
+		if (layout.target !== undefined) sawTarget = true;
+		if ((layout.target ?? "").endsWith("…")) truncated = true;
+		// 同一宽度下错误态的元数据不能比正常态多（` ✗` 必须占预算）。
+		const rank = (l: { lines?: string; clock?: string; target?: string }) =>
+			(l.lines === undefined ? 0 : 4) + (l.clock === undefined ? 0 : 2) + (l.target === undefined ? 0 : 1);
+		assert.ok(
+			rank(layout) <= rank(layoutBlockHeader(width, spec, parts)),
+			`width=${width} 错误态不能留下比正常态更多的元数据`,
+		);
+	}
+	assert.ok(sawTarget, "错误态也应保留目标");
+	assert.ok(truncated, "错误态也应出现截短目标这一档");
 });
 
 // ---------------------------------------------------------------------------
@@ -3267,8 +3309,12 @@ test("子代理：标题用注册工具色、任务行用警告色、状态标�
 		`失败标记应用压暗后的错误色：${JSON.stringify(statusMarkText({ kind: "fail" }))}`,
 	);
 	assert.ok(
-		statusMarkText({ kind: "running" }).includes(sgr(dim(PALETTE_TOOL_REGISTERED))),
-		`执行中标记应用压暗后的注册工具色：${JSON.stringify(statusMarkText({ kind: "running" }))}`,
+		statusMarkText({ kind: "running" }).includes(sgr(dim(PALETTE_WARN))),
+		`执行中标记应用压暗后的警告色：${JSON.stringify(statusMarkText({ kind: "running" }))}`,
+	);
+	assert.ok(
+		!statusMarkText({ kind: "running" }).includes(sgr(dim(PALETTE_TOOL_REGISTERED))),
+		"执行中标记不再用注册工具色（契约：运行 = PALETTE_WARN）",
 	);
 });
 

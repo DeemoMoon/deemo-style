@@ -150,20 +150,23 @@ export interface ToolPanelRenderer {
 	): Component;
 }
 
+/** `panelHeader` 的入参：六个位置参数改为具名对象，避免尾部漏传 `args` 静默丢目标。 */
+export interface PanelHeaderOptions {
+	spec: PanelHeaderSpec;
+	context: ToolRenderContextLike;
+	theme: Theme;
+	getDuration: () => string | undefined;
+	state: PanelState;
+}
+
 /**
  * 面板标题视图（各面板 renderCall 共用）：现算耗时 + 目标 + running 行。
  *
- * 目标从这次调用的 args 现算（`tool-target.ts`）：路径 / 命令首行 / pattern；
+ * 目标从这次调用的 `context.args` 现算（`tool-target.ts`）：路径 / 命令首行 / pattern；
  * web 工具不给目标（query/URL 留在第二行的 `⎿` 行）。
  */
-export function panelHeader(
-	spec: PanelHeaderSpec,
-	context: ToolRenderContextLike,
-	theme: Theme,
-	getDuration: () => string | undefined,
-	state: PanelState,
-	args?: unknown,
-): PanelHeaderView {
+export function panelHeader(options: PanelHeaderOptions): PanelHeaderView {
+	const { spec, context, theme, getDuration, state } = options;
 	return new PanelHeaderView(
 		spec,
 		getDuration,
@@ -172,7 +175,7 @@ export function panelHeader(
 		context.isPartial && context.executionStarted,
 		theme,
 		context.isError === true,
-		toolTarget(spec.toolName, args),
+		toolTarget(spec.toolName, context.args),
 	);
 }
 
@@ -262,9 +265,9 @@ export function panelResultBody(
 export function panelRenderCall(
 	spec: PanelHeaderSpec,
 ): (args: unknown, theme: Theme, context: ToolRenderContextLike) => Component {
-	return (args, theme, context) => {
+	return (_args, theme, context) => {
 		const { state, getDuration } = usePanelClock(context);
-		return panelHeader(spec, context, theme, getDuration, state, args);
+		return panelHeader({ spec, context, theme, getDuration, state });
 	};
 }
 

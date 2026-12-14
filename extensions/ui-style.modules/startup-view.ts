@@ -238,7 +238,7 @@ function renderBox(data: StartupData, width: number, theme: ThemeLike): string[]
 	}
 
 	if (blocks.length === 0) {
-		blocks.push([boxLine(theme.fg("muted", "（未发现已加载的资源）"), innerWidth)]);
+		blocks.push([boxLine(theme.fg("muted", "（未发现已载的资源）"), innerWidth)]);
 	}
 
 	blocks.forEach((block, index) => {

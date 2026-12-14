@@ -420,8 +420,11 @@ export interface StatusMark {
 const MARK_DIM = 0.25;
 const DIM_BLACK: Rgb = [0, 0, 0];
 
-/** 执行中标记的颜色：与标题同色（`PALETTE_TOOL_REGISTERED`），亮度降低一档。 */
-const MARK_RUNNING_RGB: Rgb = mixRgb(ACCENT_SUBAGENT, DIM_BLACK, MARK_DIM);
+/**
+ * 执行中标记的颜色：契约规定运行标记用 `PALETTE_WARN`（与成功/失败同用状态三色），
+ * 亮度降低一档，避免和标题抢视线。
+ */
+const MARK_RUNNING_RGB: Rgb = mixRgb(PALETTE_WARN, DIM_BLACK, MARK_DIM);
 
 /**
  * 任务描述行的颜色：**警告色**（用「」包起来，和标题/结论区分开）。

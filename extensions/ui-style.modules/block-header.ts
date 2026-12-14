@@ -79,9 +79,12 @@ export function layoutBlockHeader(
 	width: number,
 	spec: BlockHeaderSpec,
 	parts: BlockHeaderParts,
+	options: { error?: boolean } = {},
 ): BlockHeaderLayout {
 	const avail = Math.max(0, width - UI_INDENT_WIDTH);
-	const headWidth = visibleWidth(headText(spec));
+	// 错误态末尾的 ` ✗` 也要占列：漏算会让标题在窄终端恰好超宽。
+	const errorSuffix = options.error === true ? " ✗" : "";
+	const headWidth = visibleWidth(headText(spec)) + visibleWidth(errorSuffix);
 	const targetWidth = (target: string | undefined): number =>
 		target === undefined ? 0 : 1 + visibleWidth(target);
 	const fits = (layout: BlockHeaderLayout): boolean =>
@@ -182,7 +185,9 @@ export class BlockHeaderView extends CachedView {
 	}
 
 	protected renderLines(width: number): string[] {
-		const layout = layoutBlockHeader(width, this.spec, this.currentParts);
+		const layout = layoutBlockHeader(width, this.spec, this.currentParts, {
+			error: this.options.error,
+		});
 		return [
 			UI_INDENT + blockHeaderLine(this.spec, layout, this.options),
 			...this.extraLines(width),

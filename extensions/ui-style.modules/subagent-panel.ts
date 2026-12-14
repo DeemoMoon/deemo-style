@@ -32,7 +32,7 @@
  *
  *   renderResult + !isPartial —— 「折叠摘要」：
  *     单个：\uF4BE ✓ 名称 [状态] + 错误行 + 最后 10 项（text 只取前 3 行）
- *           + (Ctrl+O to expand) + 底行
+ *           + （{键位} 展开） + 底行
  *     并行：状态行（2/4 完成, 1 运行, 1 待处理）+ 每个任务 ─── 名称 ✓ + 5 项 + Total
  *     链式：同上，任务行带 Step 编号
  */
@@ -633,7 +633,7 @@ class SubagentResultView extends CachedView {
 
 		if (!this.expanded) {
 			lines.push(
-				`${UI_INDENT}${PREVIEW_CONNECTOR_REST}${theme.fg("muted", "(Ctrl+O to expand)")}`,
+				`${UI_INDENT}${PREVIEW_CONNECTOR_REST}${theme.fg("muted", `（${expandKey()} 展开）`)}`,
 			);
 		}
 		return lines;

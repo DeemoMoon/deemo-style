@@ -129,23 +129,16 @@ export function parseSkillDescription(markdown: string): string {
 const DESCRIPTION_CACHE = new Map<string, string>();
 const DESCRIPTION_CACHE_MAX = 128;
 
-function readTextFile(file: string): string | undefined {
-	try {
-		return readFileSync(file, "utf8");
-	} catch {
-		return undefined;
-	}
-}
-
 /**
  * 读技能 location 文件里的描述（按 location 缓存）。
  *
- * 读不到或没有描述时缓存空串：**失败也要缓存**，否则每帧重试 fs 就是长会话里的
- * 白跑。`read` 参数只是为了能测“只读一次”（默认读文件）。
+ * 读失败（默认读文件或调用方注入的 `read`）统一由这里的 try/catch 处理：读不到
+ * 或没有描述都缓存空串，否则每帧重试 fs 就是长会话里的白跑。
+ * `read` 参数只是为了能测“只读一次”（默认读文件）。
  */
 export function readSkillDescription(
 	location: string,
-	read: (file: string) => string | undefined = readTextFile,
+	read: (file: string) => string | undefined = (file) => readFileSync(file, "utf8"),
 ): string {
 	if (location === "") return "";
 	const cached = lruGet(DESCRIPTION_CACHE, location);
