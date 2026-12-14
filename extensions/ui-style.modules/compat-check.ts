@@ -193,7 +193,7 @@ export function formatCompatRows(rows: readonly CompatRow[]): string[] {
 }
 
 /**
- * 打开自检面板（`alt+d`）。探测在打开时做一次快照：这是"升级后立刻看一眼"的工具，
+ * 打开自检面板（`alt+c`）。探测在打开时做一次快照：这是"升级后立刻看一眼"的工具，
  * 不做常驻刷新。
  */
 export async function openCompatPanel(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {

@@ -120,7 +120,7 @@ export default function (pi: ExtensionAPI): void {
 	if (FEATURES.historyPanel) setupHistoryPanel(pi);
 	if (FEATURES.commandLabels) setupCommandLabels(pi);
 	if (FEATURES.compatCheck) {
-		pi.registerShortcut("alt+d", {
+		pi.registerShortcut("alt+c", {
 			description: "ui-style 兼容性自检",
 			handler: async (ctx) => {
 				await openCompatPanel(pi, ctx);

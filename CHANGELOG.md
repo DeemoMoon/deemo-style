@@ -20,9 +20,10 @@
   新增共享 `markdown-theme.ts`（`fgToken` / `markdownThemeFor`，两处弹窗共用）。
 - 浮窗尺寸与定位收进 `overlay.ts`：宽度按内容或固定内宽，高度 `min(内容, 区域−2)`，
   在「终端顶部 ~ 输入框上边框」区域里居中并上移 2 行（ADR-0004）。`/context`、`alt+r`、
-  `alt+d`、`alt+h` 四个面板自动统一；`alt+i` 与子代理结果弹窗仍自写 `ui.custom`。
+  `alt+c`、`alt+h` 四个面板自动统一；`alt+i` 与子代理结果弹窗仍自写 `ui.custom`。
 - 所有弹窗的底部提示改为水平居中（`framePanel` 一处改，四个 `openOverlay` 面板与自绘的
   子代理结果弹窗同步；标题行仍贴左）。
+- 兼容性自检键从 `alt+d` 改为 `alt+c`：`alt+d` 是 pi 内置的「向前删词」，扩展快捷键优先会把它抢走（`alt+delete` 仍可删词）。
 - `/context` 上半部分（顶部汇总行 + 16×9 网格 + 7 类汇总）行间不再空行，仅顶部汇总行后留 1 行；
   明细区仍每行空一行（契约二、1 写明例外）。
 - `/` 命令菜单的内置命令描述换成中文（`command-labels.ts` + 官方 `ctx.ui.addAutocompleteProvider`）：

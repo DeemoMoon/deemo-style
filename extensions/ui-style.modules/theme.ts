@@ -51,7 +51,7 @@ export const FEATURES = {
 	historyPanel: true,
 	/** `/` 命令菜单的中文描述（只换描述文字，不动命令名与执行结果）。 */
 	commandLabels: true,
-	/** 兼容性自检面板（`alt+d`）：逐条探测 pi 内部零件还在不在。 */
+	/** 兼容性自检面板（`alt+c`）：逐条探测 pi 内部零件还在不在。 */
 	compatCheck: true,
 } as const;
 
