@@ -148,7 +148,7 @@ import {
 } from "../extensions/ui-style.modules/edit-preview.ts";
 import { replyStartScrollDirection } from "../extensions/ui-style.modules/reading.ts";
 import { supportedThinkingLevels, thinkingBorderRgb } from "../extensions/ui-style.modules/levels.ts";
-import { stripBackgroundSgr } from "../extensions/ui-style.modules/assistant.ts";
+import { stripBackgroundSgr } from "../extensions/ui-style.modules/ansi.ts";
 import {
 	CONTEXT_PART_COLORS,
 	contextBreakdown,

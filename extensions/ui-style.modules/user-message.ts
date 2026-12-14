@@ -26,6 +26,7 @@ import {
 	hasVisibleText,
 	LEADING_CONTROL,
 	LEADING_SPACES,
+	stripBackgroundSgr,
 } from "./ansi.ts";
 import {
 	patchPrototypeSlots,
@@ -39,7 +40,10 @@ import {
  * render 后把这些空格去掉，末尾补回同样多保持总宽不变——只动左边，右边距和
  * 行宽都不变。删完之后图标落到第 0 列、正文落到 GUTTER 列，与助手消息一致
  * （正文之所以对齐，是因为 transformUserMarkdown 会加上「图标 + 1 个空格」）。
- * 用户消息背景已被扩展设为无背景，删空格不会破坏背景行。
+ *
+ * 本模块不负责主题 token（在 `theme-palette.ts`），但渲染时会把行内背景 SGR
+ * 再剥一遍：`userMessageBg` 的注入可能没赶上（pi 换主题实例 / Markdown 缓存），
+ * 而「用户消息永远黄字无背景」是硬要求，不能只靠 token 生效。
  */
 const USER_PAD_SHIFT = PI_OUTPUT_PAD;
 
@@ -93,10 +97,15 @@ export function patchUserMessagePad(): void {
 		}
 
 		const lines = originalRender.call(this, width);
-		if (USER_PAD_SHIFT <= 0) return lines;
 		// 行首可能有 OSC 133 标记、背景重置/颜色等 CSI 序列（例如 \x1b[49m），
 		// 全部原样保留，只在其后的前导空格里删掉 1 个，再在行尾补回保持总宽。
-		const shifted = lines.map((line) => {
+		//
+		// 先剥背景 SGR：`userMessageBg` 若仍是真实背景（注入没赶上换主题实例、
+		// 或 Markdown 缓存了旧主题的行），pi 会在每行前后包一层 48;…，显示层
+		// 必须兜底成“无背景”。剥背景只改参数、不动 OSC 与可见字符，宽度不变。
+		const shifted = lines.map((rawLine) => {
+			const line = stripBackgroundSgr(rawLine);
+			if (USER_PAD_SHIFT <= 0) return line;
 			const prefix = LEADING_CONTROL.exec(line)?.[0] ?? "";
 			const rest = line.slice(prefix.length);
 			const spaces = LEADING_SPACES.exec(rest)?.[0];
@@ -105,9 +114,9 @@ export function patchUserMessagePad(): void {
 			return prefix + rest.slice(removed) + " ".repeat(removed);
 		});
 
-		// Markdown 用 paddingY=1 在末尾留一条背景色空行。用户消息背景已被本扩展
-		// 去掉后，这条空行会变成可见空白，和下一条助手消息自己的顶部 Spacer 叠成
-		// 两行。这里删掉末尾的空行，垂直间距统一交给下一条消息的 Spacer。
+		// Markdown 用 paddingY=1 在末尾留一条空行（有背景时是一条背景色空行）。
+		// 用户消息无背景后，这条空行会变成可见空白，和下一条助手消息自己的顶部
+		// Spacer 叠成两行。这里删掉末尾的空行，垂直间距统一交给下一条消息的 Spacer。
 		//
 		// pi 把 OSC 133 zone 结束标记挂在最后一行行首；删除前把它们搬到新的末行
 		// 行尾，既保留 shell 集成标记，也不会让标记提前结束 zone。最后至少保留
