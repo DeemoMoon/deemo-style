@@ -364,10 +364,17 @@ test("applyThemePalette：写入统一色板 token，restoreThemePalette 全部�
 	// 主色 / 唯一灰 / 状态三色都从新色板来；ANSI 由 theme.sgr 生成（同一出口）。
 	assert.equal(theme.fgAnsi.get("accent"), sgr(PALETTE_ACCENT));
 	assert.equal(theme.fgAnsi.get("muted"), sgr(PALETTE_MUTED));
+	assert.equal(theme.fgAnsi.get("dim"), sgr(PALETTE_MUTED), "dim 与 muted 必须是同一个唯一灰");
 	assert.equal(theme.fgAnsi.get("borderMuted"), sgr(PALETTE_MUTED));
 	assert.equal(theme.fgAnsi.get("error"), sgr(PALETTE_BAD));
 	assert.equal(theme.fgAnsi.get("warning"), sgr(PALETTE_WARN));
 	assert.equal(theme.fgAnsi.get("userMessageText"), sgr(PALETTE_USER));
+	// Markdown：链接 / 行内代码主色；列表/引用/分隔/代码块边框唯一灰。
+	assert.equal(theme.fgAnsi.get("mdLink"), sgr(PALETTE_ACCENT));
+	assert.equal(theme.fgAnsi.get("mdCode"), sgr(PALETTE_ACCENT));
+	for (const token of ["mdListBullet", "mdQuote", "mdQuoteBorder", "mdHr", "mdCodeBlockBorder"]) {
+		assert.equal(theme.fgAnsi.get(token), sgr(PALETTE_MUTED), `${token} 应使用唯一灰`);
+	}
 	assert.equal(theme.bgAnsi.get("userMessageBg"), "\x1b[49m");
 	restoreThemePalette();
 	assert.equal(theme.fgAnsi.size, 0, "restore 后 fg token 必须全部还原");

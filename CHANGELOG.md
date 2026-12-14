@@ -20,7 +20,21 @@
   `toolAccent` / `isCoreTool`）：工具面板经它渲染，后续思考块与技能横幅直接复用。
 - 契约三、3 改写标题格式并新增「目标」「标题降级」两条；`GLOSSARY.md` 新增「目标（target）」，
   「块标题」条目改为指向共享视图。
-- 用例 244 → **254**（pure 125 → 130、behavior 119 → 124）。
+- 用例 244 → **255**（pure 125 → 130、behavior 119 → 125）。
+
+### 身份色与主题调色板（ticket 07）
+
+- 新增独立 `FEATURES.themePalette` 开关：`setupThemePalette` 把统一色板注入 pi `Theme` 的
+  `fgAnsi`/`bgAnsi`（`session_start` 注入、`session_shutdown` 还原）。注入从「用户消息样式」
+  拆出：关闭用户消息样式不再连带改全站配色。
+- token 取值：`userMessageText` 用户金 `#EBB10D`；`mdLink`/`mdCode` 主色 `#2F90B9`；
+  `mdListBullet`/`mdQuote`/`mdQuoteBorder`/`mdHr`/`mdCodeBlockBorder` 唯一灰 `#B2BBCE`；
+  `accent` 主色、`muted`/`dim`/`borderMuted` 唯一灰（`muted` 与 `dim` 同值）、`error` `#F05A46`、
+  `warning` `#F0945D`；`userMessageBg` 无背景。Markdown 标题保持默认加粗。
+- 助手消息图标改用主色 `PALETTE_ACCENT`（原天蓝 `SKY_BLUE`）。
+- `user-message.ts` 只保留字形与缩进（图标/加粗/左移）与 markdown 变换，不再直接改主题 token。
+- 用例 255 → **257**（behavior 125 → 127：调色板独立注入/还原、关闭用户消息样式不动配色、助手图标主色；
+  pure 扩强 `applyThemePalette` 的 `md*`/`muted`/`dim` 断言）。
 
 ### 历史问答视图：`alt+h` / `/history`
 

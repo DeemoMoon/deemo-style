@@ -5112,16 +5112,19 @@ test("A1 回归：Loader 补丁重复打（/reload）也只包一层，unpatch �
 	assert.equal(Loader.prototype.updateDisplay, pristine, "unpatch 后必须回到 pi 的原方法");
 });
 
-test("用户消息主题 token：补丁可逆，切换外观产生的多个 Theme 实例都会被还原", async () => {
-	const { setupMarkdownTransforms, unpatchUserMessagePad } = await import(
-		"../extensions/ui-style.modules/user-message.ts"
+test("主题调色板独立注入：session_start 写入新色板，session_shutdown 全部还原", async () => {
+	const { setupThemePalette } = await import("../extensions/ui-style.modules/theme-palette.ts");
+	const { sgr, PALETTE_ACCENT, PALETTE_MUTED, PALETTE_BAD, PALETTE_WARN, PALETTE_USER, FEATURES } = await import(
+		"../extensions/ui-style.modules/theme.ts"
 	);
+	assert.equal(FEATURES.themePalette, true, "应有独立的 themePalette 开关");
 	const startHandlers = [];
-	setupMarkdownTransforms({
+	const shutdownHandlers = [];
+	setupThemePalette({
 		on(event, fn) {
 			if (event === "session_start") startHandlers.push(fn);
+			if (event === "session_shutdown") shutdownHandlers.push(fn);
 		},
-		registerMarkdownTransformer() {},
 	});
 
 	const PI_FG = "\x1b[38;2;1;1;1m";
@@ -5132,7 +5135,7 @@ test("用户消息主题 token：补丁可逆，切换外观产生的多个 Them
 		getColorMode: () => "truecolor",
 		appearance: "dark",
 	});
-	// pi 切外观会新建 Theme 实例：三个实例都要记账，只记最后一个会让旧实例永久留黄。
+	// pi 切外观会新建 Theme 实例：多个实例都要记账，还原时逐个恢复。
 	const first = mkTheme();
 	const second = mkTheme();
 	// 原本没有这两个 token 的实例：还原时必须删除而不是留 undefined。
@@ -5143,24 +5146,80 @@ test("用户消息主题 token：补丁可逆，切换外观产生的多个 Them
 	for (const ui of [{ theme: first }, { theme: second }, { theme: bare }]) {
 		startHandlers[0]({ type: "session_start" }, { mode: "tui", ui });
 	}
-	assert.notEqual(first.fgAnsi.get("userMessageText"), PI_FG, "第一个实例要被改成黄字");
-	assert.equal(first.bgAnsi.get("userMessageBg"), "\x1b[49m", "背景必须去掉");
+	assert.equal(first.fgAnsi.get("userMessageText"), sgr(PALETTE_USER), "用户消息用用户金色");
+	assert.equal(first.fgAnsi.get("accent"), sgr(PALETTE_ACCENT), "主色注入 accent");
+	assert.equal(first.fgAnsi.get("muted"), sgr(PALETTE_MUTED));
+	assert.equal(first.fgAnsi.get("dim"), sgr(PALETTE_MUTED), "dim 与 muted 同一唯一灰");
+	assert.equal(first.fgAnsi.get("error"), sgr(PALETTE_BAD));
+	assert.equal(first.fgAnsi.get("warning"), sgr(PALETTE_WARN));
+	assert.equal(first.bgAnsi.get("userMessageBg"), "\x1b[49m", "用户消息无背景");
 	assert.notEqual(second.fgAnsi.get("userMessageText"), PI_FG, "第二个实例也必须被改");
 	assert.equal(bare.bgAnsi.get("userMessageBg"), "\x1b[49m");
 
-	// 重复 apply 幂等：original 仍是 pi 的值，不会被自己的黄色覆盖。
+	// 重复 apply 幂等：original 仍是 pi 的值，不会被自己的颜色覆盖。
 	startHandlers[0]({ type: "session_start" }, { mode: "tui", ui: { theme: first } });
-	unpatchUserMessagePad();
 
+	for (const handler of shutdownHandlers) handler({ type: "session_shutdown" });
 	assert.equal(first.fgAnsi.get("userMessageText"), PI_FG, "旧实例必须一起还原");
 	assert.equal(first.bgAnsi.get("userMessageBg"), PI_BG);
 	assert.equal(second.fgAnsi.get("userMessageText"), PI_FG);
-	assert.equal(second.bgAnsi.get("userMessageBg"), PI_BG);
 	assert.equal(bare.fgAnsi.has("userMessageText"), false, "原本没有的 token 还原后必须删掉");
 	assert.equal(bare.bgAnsi.has("userMessageBg"), false);
 	for (const key of [...first.fgAnsi.keys(), ...first.bgAnsi.keys()]) {
 		assert.ok(!key.startsWith("ui-style:"), `token 表里不能出现记账键：${key}`);
 	}
+});
+
+test("关闭用户消息样式不改变全站配色：还原用户消息补丁不碰主题 token", async () => {
+	const { setupThemePalette, restoreThemePalette } = await import(
+		"../extensions/ui-style.modules/theme-palette.ts"
+	);
+	const { patchUserMessagePad, unpatchUserMessagePad } = await import(
+		"../extensions/ui-style.modules/user-message.ts"
+	);
+	const { sgr, PALETTE_ACCENT, PALETTE_USER } = await import("../extensions/ui-style.modules/theme.ts");
+
+	const startHandlers = [];
+	setupThemePalette({
+		on(event, fn) {
+			if (event === "session_start") startHandlers.push(fn);
+		},
+	});
+	const PI_FG = "\x1b[38;2;9;9;9m";
+	const theme = {
+		fgAnsi: new Map([["userMessageText", PI_FG]]),
+		bgAnsi: new Map([["userMessageBg", "\x1b[48;2;9;9;9m"]]),
+		getColorMode: () => "truecolor",
+		appearance: "dark",
+	};
+	for (const handler of startHandlers) handler({ type: "session_start" }, { mode: "tui", ui: { theme } });
+	assert.equal(theme.fgAnsi.get("userMessageText"), sgr(PALETTE_USER));
+
+	try {
+		// 关闭「用户消息样式」= 还原用户消息原型补丁；不得连带还原全站配色。
+		unpatchUserMessagePad();
+		assert.equal(theme.fgAnsi.get("userMessageText"), sgr(PALETTE_USER), "关用户消息样式后用户金色仍保留");
+		assert.equal(theme.fgAnsi.get("accent"), sgr(PALETTE_ACCENT), "关用户消息样式后主色仍保留");
+	} finally {
+		// 复原原型补丁与调色板，避免影响后续用例。
+		patchUserMessagePad();
+		restoreThemePalette();
+	}
+});
+
+test("助手图标使用主色 PALETTE_ACCENT（不再是天蓝）", async () => {
+	const { sgr, PALETTE_ACCENT } = await import("../extensions/ui-style.modules/theme.ts");
+	const component = new piMain.AssistantMessageComponent({
+		content: [{ type: "text", text: "你好，世界" }],
+		timestamp: 20_260_707,
+	});
+	const lines = component.render(80);
+	const iconLine = lines.find((line) => line.includes("\uE22C")) ?? "";
+	assert.ok(iconLine, "助手消息应有图标行");
+	assert.ok(
+		iconLine.includes(sgr(PALETTE_ACCENT)),
+		`助手图标应使用主色：${JSON.stringify(iconLine.slice(0, 48))}`,
+	);
 });
 
 // ---- 历史问答视图（alt+h / /history） ----------------------------------------

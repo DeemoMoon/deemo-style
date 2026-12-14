@@ -2,20 +2,22 @@
  * 主题调色板注入：把统一色板写进 pi `Theme` 的 token 表（`fgAnsi` / `bgAnsi`），
  * 可应用、可还原。
  *
- * 本票是 prefactor：模块具备 apply/restore 能力，但**不注册到扩展生命周期**，
- * 界面外观与现有用例保持不变。后续票才把它接进 `session_start` / `shutdown`，
- * 取代 `user-message.ts` 里那段「用户消息样式 + 全站配色」耦合在一起的注入。
+ * 接线：`session_start` 注入、`session_shutdown` 还原；由 `FEATURES.themePalette`
+ * 独立开关控制（与「用户消息样式」开关完全解耦——关闭用户消息样式不再连带改全站
+ * 配色）。旧 `user-message.ts` 里「用户消息样式 + 全站配色」耦在一起的注入已全部
+ * 搬到本模块。
  *
  * 设计要点：
  *   - token 值全部由 `theme.ts` 的新色板派生，`sgr` / `foregroundAnsi` 是唯一出口，
  *     不在这里拼裸 RGB 字面量；
  *   - 复用 `prototype-patch.ts` 的 Map 槽位记账：幂等、只还原仍归我们所有的、任何
  *     路径都清账；
- *   - 与旧 `applyUserMessageTheme` 一样，pi 换外观会新建 Theme 实例，旧实例可能还被
- *     某个已渲染的视图拿着，所以逐个记账、restore 时全部还原。
+ *   - pi 换外观会新建 Theme 实例，旧实例可能还被某个已渲染的视图拿着，所以逐个记账、
+ *     restore 时全部还原。
  */
 
 import { foregroundAnsi, rgbColor } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
 	PALETTE_ACCENT,
 	PALETTE_BAD,
@@ -90,6 +92,33 @@ export function themePaletteBgTokens(): Record<string, string> {
 
 /** 已打过补丁的 Theme 实例（pi 换外观会新建实例，旧的也要能还原）。 */
 const patchedThemes = new Set<PaletteTheme>();
+
+/**
+ * 当前会话的 `ui` 引用：供 markdown transformer 在切换外观后把新 Theme 实例补刷一遍。
+ * 无会话（或非 TUI）时为 undefined。
+ */
+let activeUi: ExtensionContext["ui"] | undefined;
+
+/** 把统一色板刷到当前 Theme 实例（切外观后新实例也能补上；无会话时 no-op）。 */
+export function refreshThemePalette(): void {
+	if (activeUi) applyThemePalette(activeUi.theme as unknown as PaletteTheme);
+}
+
+/**
+ * 主题调色板接线：`session_start` 注入、`session_shutdown` 还原。
+ * 由 `extension.ts` 按独立的 `FEATURES.themePalette` 调用，与「用户消息样式」开关无关。
+ */
+export function setupThemePalette(pi: ExtensionAPI): void {
+	pi.on("session_start", (_event, ctx) => {
+		if (ctx.mode !== "tui") return;
+		activeUi = ctx.ui;
+		applyThemePalette(ctx.ui.theme as unknown as PaletteTheme);
+	});
+	pi.on("session_shutdown", () => {
+		restoreThemePalette();
+		activeUi = undefined;
+	});
+}
 
 /** 把统一色板写进 Theme（幂等，可多次调用；新外观的实例再 apply 一次即可）。 */
 export function applyThemePalette(theme: PaletteTheme): void {

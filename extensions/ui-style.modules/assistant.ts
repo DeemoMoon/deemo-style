@@ -13,9 +13,10 @@ import { applyThinkingHeaders } from "./thinking-preview.ts";
 import {
 	GUTTER,
 	ICON_ASSISTANT_MESSAGE,
+	PALETTE_ACCENT,
 	PI_OUTPUT_PAD,
 	RESET_FG,
-	SKY_BLUE,
+	sgr,
 	UI_INDENT,
 	UI_INDENT_WIDTH,
 } from "./theme.ts";
@@ -38,7 +39,7 @@ import {
 } from "./prototype-patch.ts";
 
 /**
- * 助手正文首行前缀：亮蓝色（\uE22C）。悬挂缩进宽度由对齐系统的 GUTTER 决定。
+ * 助手正文首行前缀：主色（\uE22C）。悬挂缩进宽度由对齐系统的 GUTTER 决定。
 
  *
  * 注意：**图标后面那个空格也在染色范围内**。这个字形是 PUA（Unicode 宽度属性
@@ -46,7 +47,7 @@ import {
  * 如果紧接着字形就 RESET_FG，第 2 个“填充格”会留在默认前景色（看上去白），
  * 屏幕上是“左蓝右白”的半截图标。把空格包进颜色里就能盖住（宽度不变）。
  */
-const ASSISTANT_PREFIX = `${SKY_BLUE}${ICON_ASSISTANT_MESSAGE} ${RESET_FG}`;
+const ASSISTANT_PREFIX = `${sgr(PALETTE_ACCENT)}${ICON_ASSISTANT_MESSAGE} ${RESET_FG}`;
 
 /** 行首可能先出现 OSC（例如 pi 的 OSC 133 标记），随后才是左内边距空格。 */
 const LEADING_OSC_AND_SPACES = new RegExp(`^(${LEADING_ANSI_SOURCE})( +)`);

@@ -1,48 +1,37 @@
 /**
- * 八、用户消息样式（黄色加粗 + \uE370 图标 + 左移一列）
+ * 八、用户消息样式（\uE370 图标 + 加粗 + 左移一列）
  *
- * 三件事：把主题 token（userMessageText/userMessageBg）改成黄字无背景、
- * 用 markdown 变换给每行加粗并在首行插图标、render 后删掉 Markdown 的
+ * 两件事：用 markdown 变换给每行加粗并在首行插图标、render 后删掉 Markdown 的
  * 左内边距与末尾空行（顺带保留 OSC133 标记）。三级标题改写也在这一节
  * （一个扩展只能注册一个 markdown transformer，必须合并在同一回调里）。
+ *
+ * 主题 token（userMessageText/userMessageBg 等）的改写已搬到 `theme-palette.ts`：
+ * 本模块只管「字形与缩进」，不再碰 pi `Theme`。这样关掉用户消息样式不会连带改全站配色。
  */
 
-import { foregroundAnsi, rgbColor } from "@earendil-works/pi-tui";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { UserMessageComponent } from "@earendil-works/pi-coding-agent";
 import {
-	ACCENT_BLUE,
-	ACCENT_CYAN,
-	ACCENT_GREEN,
-	ACCENT_VIOLET,
 	BOLD_OFF,
 	BOLD_ON,
-	DIM_GRAY_RGB,
 	FEATURES,
 	ICON_USER_MESSAGE,
 	PI_OUTPUT_PAD,
 } from "./theme.ts";
+import { refreshThemePalette } from "./theme-palette.ts";
 import {
 	hasVisibleText,
 	LEADING_CONTROL,
 	LEADING_SPACES,
 } from "./ansi.ts";
 import {
-	patchMapSlots,
 	patchPrototypeSlots,
 	prototypeOriginal,
-	unpatchMapSlots,
 	unpatchPrototypeSlots,
 } from "./prototype-patch.ts";
-
-/** 深色背景用亮黄，浅色背景用深金，避免黄字在白底上看不清。 */
-const USER_YELLOW_ON_DARK = { kind: "rgb", r: 245, g: 197, b: 66 } as const;
-const USER_YELLOW_ON_LIGHT = { kind: "rgb", r: 154, g: 107, b: 0 } as const;
-/** 用户消息无背景（pi 默认会给 userMessageBg 上色）。 */
-const NO_BACKGROUND = "\x1b[49m";
 
 /**
  * 用户消息整体左移的列数。pi 的 UserMessageComponent 内部 Markdown 用
@@ -164,82 +153,7 @@ export function unpatchUserMessagePad(): void {
 	unpatchPrototypeSlots(proto, "ui-style:user-pad", ["render", "invalidate"]);
 	// 缓存里藏着旧代码的行结果；换一张新表，旧实例的行随旧表一起被回收。
 	userPadCache = new WeakMap();
-	// 还原主题 token（否则关功能后用户消息仍是黄字无背景）。
-	restoreUserMessageTheme();
-}
-/** Theme 的 fg/bg 使用构造时缓存的 ANSI Map，这里只改用户消息用到的两个 token。 */
-interface ThemeInternals {
-	fgAnsi?: Map<string, string>;
-	bgAnsi?: Map<string, string>;
-	getColorMode?: () => "truecolor" | "256color";
-	appearance?: "dark" | "light";
-}
-
-/** 用户消息用到的两个主题 token 名（原值由补丁槽位记账，不在 Map 上）。 */
-const USER_THEME_TEXT = "userMessageText";
-const USER_THEME_BG = "userMessageBg";
-/**
- * 已经打过补丁的 Theme 实例。pi 切外观会新建 Theme 实例，旧的实例也可能还被
- * 某个已渲染的消息拿着——只记最后一个会在关功能后把旧实例永久留成黄字，
- * 所以全部记账，unpatch 时逐个还原。
- */
-const patchedThemes = new Set<ThemeInternals>();
-
-function applyUserMessageTheme(ui: ExtensionContext["ui"]): void {
-	try {
-		const theme = ui.theme as unknown as ThemeInternals;
-		const mode = theme.getColorMode?.() ?? "truecolor";
-		const yellow = theme.appearance === "light" ? USER_YELLOW_ON_LIGHT : USER_YELLOW_ON_DARK;
-		// 原值记在补丁槽位里（不在 Map 上），重复 apply 是幂等的：
-		// 换外观只是更新 patched 值，original 仍是 pi 自己的 token。
-		if (theme.fgAnsi) {
-			patchMapSlots(theme.fgAnsi, {
-				[USER_THEME_TEXT]: foregroundAnsi(yellow, mode),
-				// Markdown 全局配色：代码/链接/引用/分隔线/列表符号与自绘块同一套色板。
-				mdCode: foregroundAnsi(rgbColor(...ACCENT_CYAN), mode),
-				mdCodeBlockBorder: foregroundAnsi(rgbColor(...DIM_GRAY_RGB), mode),
-				mdLink: foregroundAnsi(rgbColor(...ACCENT_BLUE), mode),
-				mdQuote: foregroundAnsi(rgbColor(...DIM_GRAY_RGB), mode),
-				mdQuoteBorder: foregroundAnsi(rgbColor(...ACCENT_VIOLET), mode),
-				mdHr: foregroundAnsi(rgbColor(...DIM_GRAY_RGB), mode),
-				mdListBullet: foregroundAnsi(rgbColor(...ACCENT_GREEN), mode),
-				// 原生对话框（/model、/resume、登录）共用 selectList 主题的 accent/muted。
-				accent: foregroundAnsi(rgbColor(...ACCENT_CYAN), mode),
-				muted: foregroundAnsi(rgbColor(...DIM_GRAY_RGB), mode),
-				dim: foregroundAnsi(rgbColor(90, 90, 90), mode),
-			});
-		}
-		if (theme.bgAnsi) patchMapSlots(theme.bgAnsi, { [USER_THEME_BG]: NO_BACKGROUND });
-		patchedThemes.add(theme);
-	} catch {
-		// 主题尚未初始化，或 pi 内部结构变化：只保留加粗和图标。
-	}
-}
-
-/** 还原被 applyUserMessageTheme 改写的主题 token（关功能 / 卸载 / 会话结束）。 */
-function restoreUserMessageTheme(): void {
-	for (const theme of patchedThemes) {
-		try {
-			if (theme.fgAnsi)
-				unpatchMapSlots(theme.fgAnsi, [
-					USER_THEME_TEXT,
-					"mdCode",
-					"mdCodeBlockBorder",
-					"mdLink",
-					"mdQuote",
-					"mdQuoteBorder",
-					"mdHr",
-					"mdListBullet",
-					"accent",
-					"muted",
-					"dim",
-				]);
-			if (theme.bgAnsi) unpatchMapSlots(theme.bgAnsi, [USER_THEME_BG]);
-		} catch {
-			// pi 内部结构变化：尽力而为。
-		}
-	}
-	patchedThemes.clear();
+	// 注意：主题 token 不在这里还原——调色板归 `theme-palette.ts`（独立开关）。
 }
 
 // CommonMark fence：缩进不超过 3 列，3 个以上的 ``` 或 ~~~ 开头。
@@ -386,7 +300,6 @@ export function setupMarkdownTransforms(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
 		ui = ctx.ui;
-		if (FEATURES.userMessage) applyUserMessageTheme(ui);
 	});
 
 	pi.on("session_shutdown", () => {
@@ -399,6 +312,8 @@ export function setupMarkdownTransforms(pi: ExtensionAPI): void {
 	pi.registerMarkdownTransformer((markdown, context) => {
 		// 仅在 TUI 中生效；print/json 等模式保持原样。
 		if (!ui) return markdown;
+		// 切外观后 pi 会新建 Theme 实例；每次渲染消息时补刷统一色板（不依赖用户消息样式开关）。
+		if (FEATURES.themePalette) refreshThemePalette();
 		if (context.messageType === "assistant") {
 			return FEATURES.headingRewrite ? rewriteDeepHeadings(markdown, ui.theme) : markdown;
 		}
@@ -408,8 +323,6 @@ export function setupMarkdownTransforms(pi: ExtensionAPI): void {
 		if (!FEATURES.userMessage) {
 			return FEATURES.headingRewrite ? rewriteDeepHeadings(markdown, ui.theme) : markdown;
 		}
-		// 重新套用一次：pi 切换主题后 Theme 实例会变，这里保证仍是黄字无背景。
-		applyUserMessageTheme(ui);
 		return transformUserMarkdown(markdown, FEATURES.headingRewrite);
 	});
 }

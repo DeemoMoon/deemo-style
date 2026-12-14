@@ -18,7 +18,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 |---|---|
 | `ansi.ts` | **ANSI / 控制字符层**：`stripAnsi`（只剥 ESC 序列）/ `cleanText`（剥完再归一换行、展开制表符、删 C0 控制字符）/ `hasVisibleText`（剥后是否还有非空白）/ `stripBom`。拼这些正则的**源码片段**（`OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `CONTROL_CHARS`）是模块私有的，全仓只此一份；`LEADING_CONTROL` / `LEADING_SPACES` 仍导出，因为两个渲染模块要按同一个口径切「行首控制序列 + 缩进」。纯字符串、零依赖 |
 | `theme.ts` | `FEATURES` 开关、对齐系统、配色/图标常量、`⎿` 连接符、颜色基元（`sgr` / `fg24` / `mixRgb` / `perCharGradient`）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（`prototype-patch.ts`）与扫光/节拍（`motion.ts`）；把 pi `Theme` 拼成 Markdown 主题的渲染适配在 `markdown-theme.ts` |
-| `theme-palette.ts` | **统一色板注入（prefactor）**：`applyThemePalette(theme)` / `restoreThemePalette()` 把新色板写进/还原 pi `Theme` 的 `fgAnsi`/`bgAnsi` token（主色、唯一灰、状态三色、`md*`、`userMessageText/Bg`）。复用 `patchMapSlots` 槽位记账、多个 Theme 实例逐个还原；**本票不注册到扩展生命周期**（外观与旧用例不变） |
+| `theme-palette.ts` | **统一色板注入**：`applyThemePalette(theme)` / `restoreThemePalette()` 把新色板写进/还原 pi `Theme` 的 `fgAnsi`/`bgAnsi` token（主色、唯一灰、状态三色、`md*`、`userMessageText/Bg`）；`setupThemePalette(pi)` 把它接到 `session_start` 注入 / `session_shutdown` 还原，由独立 `FEATURES.themePalette` 控制（与用户消息样式解耦）。复用 `patchMapSlots` 槽位记账、多个 Theme 实例逐个还原 |
 | `block-clock.ts` | **块时钟**：`BlockClock` / `TimerState` / `getTimerState`（只存时间戳，耗时渲染时现算）、`touchClock`（幂等打点）、`clockElapsedMs` / `clockText` / `execClockText` / `liveClockText`（首帧阈值 + 定格）、`liveTitle` / `blockTitle`（统一块标题） |
 | `block-header.ts` | **共享块标题视图**：`BlockHeaderView`（带缓存，每帧现取耗时/行数，running 时整行扫光）、`layoutBlockHeader`（按宽度降级：`N 行` → 耗时 → 截短目标 → 去目标，任何宽度都不超宽）、`blockHeaderLine`（拼行，错误只追加 ` ✗`、不改类别色）。工具面板经它渲染，思考块 / 技能横幅可直接复用 |
 | `tool-target.ts` | **标题的「目标」取数（纯逻辑）**：`toolTarget`（按工具名 + args 取路径 / 命令首行 / pattern，未知工具回退首个非空字符串参数，web 显式不给目标）、`targetText`（路径 home 缩写 + 左省略保末尾、自由文本折叠空白 + 右截断）、`toolAccent` / `isCoreTool`（内置工具族 vs 注册工具族） |
@@ -47,7 +47,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `assistant.ts` | 助手消息原型补丁：悬挂缩进 / 去背景 / 删围栏行 / 图标、**鼠标坐标换算（`mapMouseToRaw`）**、子块布局分析；用 pi-tui `Container.childLines.parts` 复用刚渲染的布局量高度
 | `skill-banner.ts` | 技能调用横幅原型补丁 |
 | `bash-exec.ts` | `!` 内联命令的绿色圆角框（原型补丁） |
-| `user-message.ts` | 用户消息样式 + markdown 变换（加粗/图标/h3~h6 改写）；主题 token 的改写走 `patchMapSlots`（可逆，且 pi 换外观产生的多个 Theme 实例逐个还原） |
+| `user-message.ts` | 用户消息样式 + markdown 变换（加粗/图标/h3~h6 改写）；只管字形与缩进（原型补丁可逆）。主题 token 的改写已拆到 `theme-palette.ts` |
 | `editor.ts` | 圆角输入框 + 输入符号 + 工作中呼吸文案；圆角框的 `borderColor` 由自己按档位算（`thinkingBorderRgb()`：off 默认 / low 青 / high 黄 / max 红），pi 写入的 7 档 ramp 被忽略；`!` 模式用 `bashMode`；命令菜单选中箭头的 `selectList.selectedText` 是槽位补丁，`session_shutdown` 时还原 |
 | `tps-estimator.ts` | **速度估算**（纯状态机）：流式中按 `已输出字符 × tokensPerChar` 估 tok/s、provider 给了真实 output 就取大；消息结束时用真实 output 算平均速度并校准 tokens/char（样本 <40 字符或没真实 output 不动，比例夹在 [0.12, 1.4]）；首字延迟**只记第一份**；实时速度跑够 0.5s 才显示，太快（<0.2s）不给平均速度。另有 `estimateContentChars`（文本/思考/工具参数，带总量闸门） |
 | `infobar.ts` | 输入框上方信息条；速度图标 3 档字形**各配一色**（≤60 青 / 61~150 黄 / ≥151 红，速度表的"热"隐喻）；沙漏不上色 |

@@ -15,6 +15,8 @@ export const FEATURES = {
 	assistantStyle: true,
 	/** 用户消息样式（黄色加粗 + \uE370 图标 + 左移一列）。 */
 	userMessage: true,
+	/** 主题调色板注入：把统一色板写进 pi `Theme` 的 token（独立开关，与用户消息样式解耦）。 */
+	themePalette: true,
 	/** 助手/用户消息的三级及更深标题改写成 ▸ 前缀，绕开 pi 原样保留 "###" 的规则。 */
 	headingRewrite: true,
 	/** 圆角输入框与输入符号。 */
@@ -190,7 +192,8 @@ export const CARMINE_LIGHT = sgr(CARMINE_ON_LIGHT_RGB);
 // 新色板是后续把颜色收敛成「唯一灰 + 身份色 + 状态三色 + 类别色」的唯一来源。
 // 值见 `.scratch/ui-consistency/spec.md`（文档写十六进制，代码写 Rgb）。
 //
-// ⚠ 本票只是 prefactor：这里只声明常量，不接任何消费者；注入逻辑见 `theme-palette.ts`。
+// ⚠ 色板是「唯一灰 + 身份色 + 状态三色 + 类别色」的唯一来源；注入见 `theme-palette.ts`，
+// 由 `FEATURES.themePalette` 独立开关接线（与用户消息样式解耦）。
 
 /** 唯一灰：次要文字 / 提示 / 边框 / 只读工具 / 禁用项；`muted` 与 `dim` token 都映射到它。 */
 export const PALETTE_MUTED: Rgb = [178, 187, 206];
