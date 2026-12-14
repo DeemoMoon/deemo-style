@@ -21,6 +21,7 @@ import {
 	resetOnArgsChange,
 	panelHeader,
 	panelResultBody,
+	panelRunningBody,
 	panelRenderCall,
 } from "./panel-kit.ts";
 import type { ToolPanelRenderer } from "./panel-kit.ts";
@@ -58,10 +59,6 @@ import type {
 	ToolResultLike,
 } from "./pi-shapes.ts";
 import {
-	IndentedPreviewView,
-	LiveTailView,
-} from "./tail.ts";
-import {
 	colorizeDiffLine,
 	computeEditPreview,
 	getPreviewInput,
@@ -70,7 +67,6 @@ import { webToolPanel } from "./web-tool-panel.ts";
 import { toolTarget } from "./tool-target.ts";
 import {
 	HeaderBodyView,
-	LIVE_PANEL_LINES,
 	type PanelHeaderSpec,
 	type PanelState,
 	type ResultView,
@@ -81,9 +77,12 @@ import {
 // ---- write 面板的附加状态：被写入内容（惰性清洗一次） ----
 
 interface WritePanelState extends PanelState {
-	/** renderCall 里记下的原始 content（O(1) 存引用，不清洗）。 */
+	/** renderCall 里记下的原始 content（O(1) 存引用）。 */
 	rawContent?: string;
-	/** 惰性清洗后的预览内容，只在第一次 renderResult 时计算一次。 */
+	/** renderCall 运行预览的输入快照，避免参数流式期间每帧重复清洗。 */
+	liveRawContent?: string;
+	livePreview?: string;
+	/** 惰性清洗后的最终正文，只在第一次 renderResult 时计算一次。 */
 	content?: string;
 }
 
@@ -103,8 +102,6 @@ interface EditPanelState extends PanelState {
 	/** 预计算发起/完成标记：异步计算，跑完调 context.invalidate() 重绘。 */
 	previewPending?: boolean;
 	previewDone?: boolean;
-	/** previewDiff 的按行缓存（renderCall 是高频路径，split 只在重置后算一次）。 */
-	previewLines?: string[];
 }
 
 // ---- grep / find / powershell / ls 面板配置 ----
@@ -186,27 +183,22 @@ function writePanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 			const rawArgs = args as { content?: unknown } | undefined;
 
 			// renderResult 拿不到 args。参数流式期间 renderCall 会被高频调用，
-			// 这里只 O(1) 存原始字符串，清洗放到 renderResult 里惰性做一次，
-			// 避免反复全量 cleanText。
+			// 原始值与已清洗尾部各缓存一份，只有 content 真变化时才重新清洗。
 			const rawContent = rawArgs?.content;
 			if (typeof rawContent === "string") state.rawContent = rawContent;
+			if (typeof rawContent === "string" && state.liveRawContent !== rawContent) {
+				state.liveRawContent = rawContent;
+				state.livePreview = cleanedTailText(rawContent, LIVE_TAIL_CHARS);
+				state.liveText = undefined;
+			}
 
+			// 参数流式期间也走统一运行窗口；没有 content 时由共享层显示 target + 执行中…。
+			const liveText = state.livePreview;
+			const body = context.isPartial && !context.expanded
+				? panelRunningBody(args, spec, theme, state, { text: liveText })
+				: undefined;
 			const header = panelHeader({ spec, context, theme, getDuration, state });
-			// 参数还在流式（真实执行只有几毫秒，看不到过程）：把正在生成的内容
-			// 用实时尾窗滚动出来，用户能看到"正在写什么"。
-			if (!context.isPartial || typeof rawContent !== "string") return header;
-			const liveText = cleanedTailText(rawContent, LIVE_TAIL_CHARS);
-			state.liveOutput = liveText.trim().length > 0;
-			if (!state.liveOutput) return header;
-			const text = liveText;
-			return new HeaderBodyView(
-				header,
-				new LiveTailView(
-					{ text: () => text, finished: () => false },
-					theme,
-					{ maxLines: LIVE_PANEL_LINES, cursor: true },
-				),
-			);
+			return body === undefined ? header : new HeaderBodyView(header, body);
 		},
 
 		renderResult(
@@ -243,7 +235,7 @@ function editPanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 			// details.diff 仍是最终显示的权威来源。这里只按 args 对象引用判断
 			// “参数集变了”：pi 每次 updateArgs 都给新对象，流式期间等于每个 token
 			// 重置一次（argsComplete 前本来也不会算 diff），比整段 stringify 便宜。
-			resetOnArgsChange(state, args, ["previewDiff", "previewError", "previewPending", "previewDone", "previewLines"], "previewArgsRef");
+			resetOnArgsChange(state, args, ["previewDiff", "previewError", "previewPending", "previewDone", "liveText"], "previewArgsRef");
 			if (context.argsComplete && !state.previewDone && !state.previewPending) {
 				const previewInput = getPreviewInput(args);
 				if (!previewInput) {
@@ -271,32 +263,17 @@ function editPanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 				}
 			}
 
-			// 只有运行中（还在算 diff）才在标题下面挂 diff 预览体。
-			// 结束后（含展开态）完整 diff 由 result 区负责——pi 的 call 区和 result 区
-			// 是两个独立子组件，两边都画就会在展开时出现两份同样的 diff。
-			const showPreviewBody = context.isPartial;
-			const previewBody = !showPreviewBody
-				? undefined
-				: state.previewError !== undefined
-					? new IndentedPreviewView([state.previewError], context.expanded, true, theme)
-					: state.previewDiff !== undefined
-						? new IndentedPreviewView(
-								// previewDiff 已在赋值时归一化；split 结果缓存到 previewLines，
-								// 避免 renderCall 高频路径上每帧重复 split 整段 diff。
-								(state.previewLines ??= state.previewDiff.split("\n")),
-								context.expanded,
-								false,
-								theme,
-								{ colorize: colorizeDiffLine },
-							)
-						: undefined;
-			// 有预览体时标题下面不再重复一行“执行中…”，否则会出现两个 ⎿。
-			state.liveOutput = previewBody !== undefined;
-
-			return new HeaderBodyView(
-				panelHeader({ spec, context, theme, getDuration, state }),
-				previewBody,
-			);
+			// 运行态一律挂共享内容窗口：diff 尚未算完时显示 target + 执行中…，
+			// 算完后同一窗口滚动显示 diff；完成后的权威 diff 仍只由 result 区渲染。
+			const previewText = state.previewError ?? state.previewDiff;
+			const previewBody = context.isPartial && !context.expanded
+				? panelRunningBody(args, spec, theme, state, {
+						text: previewText,
+						colorize: state.previewError === undefined ? colorizeDiffLine : (line) => theme.fg("error", line),
+					})
+				: undefined;
+			const header = panelHeader({ spec, context, theme, getDuration, state });
+			return previewBody === undefined ? header : new HeaderBodyView(header, previewBody);
 		},
 
 		renderResult(

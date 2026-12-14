@@ -17,11 +17,12 @@ import type {
 import {
 	panelHeader,
 	panelResultBody,
+	panelRunningBody,
 	settlePanelState,
 	usePanelClock,
 	type ToolPanelRenderer,
 } from "./panel-kit.ts";
-import type { PanelHeaderSpec, PanelState } from "./panel-views.ts";
+import { HeaderBodyView, type PanelHeaderSpec, type PanelState } from "./panel-views.ts";
 
 /** web_search / web_fetch 的专用面板配置。 */
 export function webToolPanel(
@@ -40,9 +41,12 @@ export function webToolPanel(
 			const { state, getDuration } = usePanelClock<PanelState>(context);
 			const raw = (args as Record<string, unknown> | undefined)?.[config.argField];
 			const arg = typeof raw === "string" ? raw.trim() : "";
-			// query / URL 会在结果区作为统一内容窗口的首部；有参数时不重复打“执行中…”。
-			if (arg !== "") state.liveOutput = true;
-			return panelHeader({ spec, context, theme, getDuration, state });
+			const target = arg === "" ? undefined : { kind: "text" as const, text: arg };
+			const body = context.isPartial && !context.expanded
+				? panelRunningBody(args, spec, theme, state, { target, skipEmptyLines: true })
+				: undefined;
+			const header = panelHeader({ spec, context, theme, getDuration, state });
+			return body === undefined ? header : new HeaderBodyView(header, body);
 		},
 
 		renderResult(

@@ -35,8 +35,10 @@ import type {
 } from "./pi-shapes.ts";
 import { hiddenLinesHint } from "./pi-shapes.ts";
 import { LiveTailView } from "./tail.ts";
+import { toolTarget } from "./tool-target.ts";
 import type { ToolTarget } from "./tool-target.ts";
 import {
+	HeaderBodyView,
 	PanelHeaderView,
 	type PanelHeaderSpec,
 	type PanelState,
@@ -163,7 +165,7 @@ export interface PanelHeaderOptions {
  * 面板标题视图（各面板 renderCall 共用）：现算耗时 + 行数 + running 行；target 由结果正文窗口渲染。
  *
  * target 从这次调用的 `context.args` 现算（`tool-target.ts`）：路径 / 命令首行 / pattern，
- * 作为 `⎿` 内容窗口首部；web 的 query/URL 留在调用块第二行。
+ * 作为 `⎿` 内容窗口首部；web 的 query/URL 也进入同一个运行/结果窗口。
  */
 export function panelHeader(options: PanelHeaderOptions): PanelHeaderView {
 	const { spec, context, theme, getDuration, state } = options;
@@ -176,6 +178,53 @@ export function panelHeader(options: PanelHeaderOptions): PanelHeaderView {
 		theme,
 		error: context.isError === true,
 	});
+}
+
+/**
+ * 运行中的共享内容窗口：调用区与结果区共用同一个状态和同一套尾窗。
+ *
+ * pi 每帧先渲染 renderCall、再渲染 renderResult；没有 partial result 的工具
+ * （例如 edit）根本不会进入结果区。因此运行窗口不能只挂在 renderResult，
+ * 否则调用区只剩标题。结果区收到 partial 后先把清洗文本存进 state，随后由
+ * 同一帧容器渲染时的这个窗口读取，避免调用区与结果区同时画出两份窗口；无
+ * partial result 时仍显示 target/执行中占位。
+ */
+export function panelRunningBody(
+	args: unknown,
+	spec: PanelHeaderSpec,
+	theme: Theme,
+	state: PanelState,
+	options: {
+		text?: string;
+		target?: ToolTarget;
+		colorize?: (line: string) => string;
+		skipEmptyLines?: boolean;
+	} = {},
+): Component {
+	const target = options.target ?? toolTarget(spec.toolName, args);
+	const fallback = typeof options.text === "string" && options.text.trim() !== ""
+		? options.text
+		: "执行中…";
+	state.liveOutput = true;
+	state.callWindow = true;
+	return new LiveTailView(
+		{
+			text: () => {
+				const current = state.liveText ?? options.text;
+				return typeof current === "string" && current.trim() !== "" ? current : fallback;
+			},
+			finished: () => false,
+		},
+		theme,
+		{
+			maxLines: LIVE_PANEL_LINES,
+			cursor: true,
+			unifiedWindow: true,
+			target,
+			colorize: options.colorize,
+			skipEmptyLines: options.skipEmptyLines,
+		},
+	);
 }
 
 /**
@@ -245,9 +294,16 @@ export function panelResultBody(
 		return view(lines, true, context.isError, theme, hintOptions);
 	}
 
-	// 运行中：partial 输出（bash/codemode）给实时尾窗；没有输出就让标题下的
-	// “执行中…”占位。完成后：统一窗口定格显示提示 + 最后 3 个 visual rows。
-	const text = options.isPartial ? liveOutputText(result) : (fullText ?? cleanBody(sourceText()));
+	// 运行中：如果调用区已经创建共享窗口，结果区只更新同一个状态源，避免双画。
+	// 直接调用 renderResult 的旧/回放路径没有 callWindow，仍保留自身窗口输出。
+	const partialText = options.isPartial ? liveOutputText(result) : undefined;
+	if (options.isPartial && state.callWindow) {
+		state.liveText = partialText ?? "";
+		state.liveOutput = true;
+		return setText(context, "");
+	}
+	// 完成后：统一窗口定格显示提示 + 最后 3 个 visual rows。
+	const text = options.isPartial ? (partialText ?? "") : (fullText ?? cleanBody(sourceText()));
 	state.resultLines = text === "" ? 0 : countTextLines(text);
 	if (!text.trim() && !target) {
 		state.liveOutput = false;
@@ -279,9 +335,13 @@ export function panelResultBody(
 export function panelRenderCall(
 	spec: PanelHeaderSpec,
 ): (args: unknown, theme: Theme, context: ToolRenderContextLike) => Component {
-	return (_args, theme, context) => {
+	return (args, theme, context) => {
 		const { state, getDuration } = usePanelClock(context);
-		return panelHeader({ spec, context, theme, getDuration, state });
+		const body = context.isPartial && !context.expanded
+			? panelRunningBody(args, spec, theme, state)
+			: undefined;
+		const header = panelHeader({ spec, context, theme, getDuration, state });
+		return body === undefined ? header : new HeaderBodyView(header, body);
 	};
 }
 

@@ -19,7 +19,7 @@ Owner: agent
 
 ## Verification
 
-- `bash tests/run.sh`: 296 tests / 296 pass。
+- `bash tests/run.sh`: 297 tests / 297 pass。
 - `bash scripts/smoke.sh`: 通过（包安装、发现、真实加载链路）。
 
 **Done:** 2026-12-15 · e7a5827

@@ -504,6 +504,66 @@ test("B5 工具面板 partial 阶段不重复“执行中”", () => {
 	assert.equal(lines.split("执行中").length - 1, 1);
 });
 
+test("运行中统一内容窗口：没有 partial result 的工具也必须显示 target/占位窗口", () => {
+	const cases = [
+		["bash", { command: "sleep 1" }, "sleep 1"],
+		["read", { file_path: "/tmp/a.ts" }, "/tmp/a.ts"],
+		["write", { file_path: "/tmp/a.ts", content: "new content" }, "/tmp/a.ts"],
+		["edit", { path: "/tmp/a.ts", edits: [{ oldText: "old", newText: "new" }] }, "/tmp/a.ts"],
+		["grep", { pattern: "needle", path: "/tmp" }, "needle"],
+		["find", { pattern: "*.ts", path: "/tmp" }, "*.ts"],
+		["powershell", { command: "Get-ChildItem" }, "Get-ChildItem"],
+		["ls", { path: "/tmp" }, "/tmp"],
+		["codemode", { code: "return 1" }, "return 1"],
+		["web_search", { query: "pi renderer" }, "pi renderer"],
+		["web_fetch", { url: "https://example.com" }, "https://example.com"],
+	] as const;
+
+	for (const [toolName, args, expected] of cases) {
+		const panel = resolvePanel(toolName, () => undefined);
+		const context = panelContext({ args, isPartial: true, executionStarted: true, argsComplete: true });
+		const lines = panel.renderCall(args, theme, context).render(100).map(strip);
+		assert.ok(
+			lines.some((line) => line.includes(expected)),
+			`${toolName} 运行态应在共享内容窗口显示 target/参数，实际：\\n${lines.join("\\n")}`,
+		);
+		assert.ok(
+			lines.some((line) => line.includes("⎿")),
+			`${toolName} 运行态应有内容窗口连接符，实际：\\n${lines.join("\\n")}`,
+		);
+	}
+
+	// 真实 pi 顺序：先 renderCall，再 renderResult；partial 文本由调用区的同一窗口读取，
+	// 结果区不能再画第二份。展开时则反过来只由结果区承载正文。
+	const panel = resolvePanel("bash", () => undefined);
+	const args = { command: "printf live" };
+	const state = {};
+	const collapsed = panelContext({ args, state, isPartial: true, expanded: false });
+	const call = panel.renderCall(args, theme, collapsed);
+	const result = panel.renderResult(
+		{ content: [{ type: "text", text: "one\ntwo\nthree\nfour" }] },
+		{ expanded: false, isPartial: true },
+		theme,
+		collapsed,
+	);
+	const combined = [...call.render(100), ...result.render(100)].map(strip).filter((line) => line.trim() !== "");
+	assert.equal(combined.filter((line) => line.includes("four")).length, 1, combined.join("\\n"));
+	assert.equal(combined.filter((line) => line.includes("⎿")).length, 1, combined.join("\\n"));
+
+	const expanded = panelContext({ args, state, isPartial: true, expanded: true });
+	const expandedCall = panel.renderCall(args, theme, expanded);
+	const expandedResult = panel.renderResult(
+		{ content: [{ type: "text", text: "one\ntwo\nthree\nfour" }] },
+		{ expanded: true, isPartial: true },
+		theme,
+		expanded,
+	);
+	const expandedLines = [...expandedCall.render(100), ...expandedResult.render(100)]
+		.map(strip)
+		.filter((line) => line.trim() !== "");
+	assert.equal(expandedLines.filter((line) => line.includes("four")).length, 1, expandedLines.join("\\n"));
+});
+
 test("B2/B3 edit 预览：异步、按 cwd 解析、CRLF 与 fuzzy 与 pi 同语义", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "ui-style-edit-"));
 	writeFileSync(join(dir, "a.txt"), "line1\r\nline2\r\n");
@@ -5355,18 +5415,19 @@ test("web_search 面板：图标+标题+时钟、query 与结果共用统一窗�
 	const panel = resolvePanel("web_search", () => undefined);
 	assert.ok(panel, "web_search 应有专用面板");
 
-	// ① 运行中：只有标题行；query 在结果区与正文共用统一窗口
+	// ① 运行中：调用区直接显示统一窗口；query 与执行占位共用同一内容源
 	const running = panelContext({
 		args: { query: "DeepSeek V4 site:github.com" },
 		state: { startedAt: Date.now() - 1234 },
 		isPartial: true,
 	});
 	const callLines = panel.renderCall(running.args, theme, running).render(80).map(strip);
-	assert.equal(callLines.length, 1, `调用区只应有标题，实际 ${callLines.length} 行\n${callLines.join("\n")}`);
-	assert.match(callLines[0], /Search/, `运行中标题应是「搜索中」：${callLines[0]}`);
-	assert.match(callLines[0], /1\.2s|1\.3s/, `标题应含耗时：${callLines[0]}`);
-	assert.ok(!callLines[0].includes("执行中"), "有 query 后不该再有“执行中”占位");
-	assert.ok(!callLines.join("\n").includes("DeepSeek V4"), "query 不应单独挂在调用区");
+	assert.equal(callLines.length, 3, `标题下应有统一运行窗口，实际 ${callLines.length} 行\n${callLines.join("\n")}`);
+	assert.match(callLines[0] ?? "", /Search/, `运行中标题应是 Search：${callLines[0]}`);
+	assert.match(callLines[0] ?? "", /1\.2s|1\.3s/, `标题应含耗时：${callLines[0]}`);
+	assert.match(callLines.join("\n"), /DeepSeek V4/, "query 应进入统一内容窗口");
+	assert.match(callLines.join("\n"), /执行中…/, "没有 partial 结果时应显示运行占位");
+	assert.match(callLines[1] ?? "", /⎿/, "运行窗口应有连接符");
 
 	// ② 完成态：统一窗口取最新 4 行（提示在顶部 + 3 尾行）
 	const text = [
@@ -5487,16 +5548,17 @@ test("web_fetch 面板：URL 与正文共用统一窗口，空内容/失败各�
 	const panel = resolvePanel("web_fetch", () => undefined);
 	assert.ok(panel, "web_fetch 应有专用面板");
 
-	// ① 运行中：调用区只有标题，URL 在结果区统一窗口首部
+	// ① 运行中：调用区直接显示统一窗口，URL 在窗口首部
 	const running = panelContext({
 		args: { url: "https://api-docs.deepseek.com/zh-cn/guides/web_tools" },
 		state: { startedAt: Date.now() - 2600 },
 		isPartial: true,
 	});
 	const callLines = panel.renderCall(running.args, theme, running).render(80).map(strip);
-	assert.equal(callLines.length, 1, `调用区只应有标题，实际 ${callLines.length}`);
+	assert.equal(callLines.length, 3, `标题下应有统一运行窗口，实际 ${callLines.length}`);
 	assert.match(callLines[0] ?? "", /Fetch · .*2\.6s/);
-	assert.ok(!callLines.join("\n").includes("api-docs.deepseek.com"), "URL 不应单独挂在调用区");
+	assert.match(callLines.join("\n"), /api-docs.deepseek.com/, "URL 应进入统一内容窗口");
+	assert.match(callLines.join("\n"), /执行中…/, "没有 partial 结果时应显示运行占位");
 
 	// ② 完成：统一窗口取尾部（空行不占窗口）
 	const text = ["# 标题", "", "来源：https://example.com/a", "", "## 第一节", "正文第一段", "正文第二段"].join("\n");

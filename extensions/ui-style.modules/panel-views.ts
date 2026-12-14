@@ -47,6 +47,10 @@ export type PanelState = TimerState & {
 	resultLines?: number;
 	/** 运行中是否已经有实时内容（有的话标题下方就不再打“执行中…”）。 */
 	liveOutput?: boolean;
+	/** 最近一帧 partial result 的清洗文本；由调用区统一内容窗口读取。 */
+	liveText?: string;
+	/** 当前块是否已创建调用区运行窗口；用于避免结果区再画第二份窗口。 */
+	callWindow?: boolean;
 };
 
 

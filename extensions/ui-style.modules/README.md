@@ -36,7 +36,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `motion.ts` | **动画层**，数分三类：**节拍**（`ANIMATION_TICK_MS`，唯一旋钮 + `subscribeAnimationTick` 的单例定时器）、**缓存粒度**（`SIGNATURE_TICK_MS` = 节拍、`SIGNATURE_TICK_FAST_MS` = 节拍 ÷2，不许出现第三个数）、**观感参数**（扫光周期、思考快照节拍、月相/呼吸/沙漏）。另有标题扫光族（`shimmerPosition` / `shimmerFrame` / `shimmerText` + SGR 量化缓存），相位是纯函数，不新开定时器 |
 | `panels.ts` | **工具配置与注册**：标题规格表（bash / codemode / read / write / edit / grep / find / ls / powershell / web_search / web_fetch）、各工具的面板工厂、工具名 → 工厂的查表。收起态统一 4 行内容窗口，展开态 ls 用圆角框 |
 | `panel-views.ts` | 工具面板的**视图层**（只回答「怎么画」）：`PanelHeaderView`（继承共享块标题视图：图标 + 着色工具名 + 时钟 + 耗时 + 行数，target 放入内容首部，外加“执行中”行）、`HeaderBodyView`（标题 + 可选正文体）、`LsBoxView`（圆角虚线框，500/800 行封顶）、`previewView` / `lsView`，以及共用契约 `PanelHeaderSpec` / `PanelState` / `ResultView` |
-| `panel-kit.ts` | 工具面板的**工具集**（回答「什么时候画什么」）：`usePanelClock`（从块出现计到结果返回）、`settlePanelState`（收尾定格）、`panelHeader` / `panelResultBody` / `panelRenderCall`（通用装配；target 作为 `⎿` 内容首部）、`emptyResult`、`liveOutputText` / `cleanedTailText`（partial 只取尾部 8KB 再清洗）；统一内容窗口负责运行尾 4、完成提示 + 3 尾行 |
+| `panel-kit.ts` | 工具面板的**工具集**（回答「什么时候画什么」）：`usePanelClock`（从块出现计到结果返回）、`settlePanelState`（收尾定格）、`panelHeader` / `panelRunningBody` / `panelResultBody` / `panelRenderCall`（通用装配；运行窗口从调用区挂载，target 作为 `⎿` 内容首部，partial 文本由同一状态源接管）、`emptyResult`、`liveOutputText` / `cleanedTailText`（partial 只取尾部 8KB 再清洗）；统一内容窗口负责运行尾 4、完成提示 + 3 尾行 |
 | `web-tool-panel.ts` | `web_search` / `web_fetch` 的面板：标题 + query/URL 与结果共用统一 4 行内容窗口（运行取尾、完成提示置顶 + 3 尾行，展开也合并）；失败时标题仍是 `Search` / `Fetch`（末尾 ✗）、正文红，空输出只写中性空态 `(无结果)` / `(无内容)` |
 | `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 过程摘要），可单测；块缓存签名收 `now`（不读墙钟）（结论取头 `conclusionHead` 已移回 `text.ts`） |
 | `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 标题色按块区分（压缩 `PALETTE_COMPACTION`、分支摘要 `PALETTE_SUMMARY`）+ `⎿` 统一 4 行内容窗口 + 全文展开；压缩标题带可信的 before/after token 与减少百分比，另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」，提示用警告色） |
@@ -142,8 +142,7 @@ bash tests/run.sh   # 在仓库根目录
    （`name` / `location` / `content`）/ `markdownTheme`（展开态直接用它渲染全文）。
 4. `panels.ts`：`renderShell: "self"` 的渲染上下文（`state` / `lastComponent` /
    `durationMs` / `invalidate()`）。
-   **`renderCall` 拿不到 `details`**（只有 args），实时数据只走 partial 的
-   `renderResult`——所以「运行中块」必须在 `renderResult` 的 `isPartial` 分支画。
+   **`renderCall` 拿不到 `details`**（只有 args），但运行窗口必须在 `renderCall` 阶段先挂载；有 partial result 时由 `renderResult` 更新共享状态，不能让两个区域各画一份。
 5. `subagent-panel.ts`：依赖 subagent 工具的 `details` 形状
    （`mode` / `results[].status|messages|usage|model|step|errorMessage`）。
    `renderResult` 的 partial 阶段才有这些数据；`renderCall` 只从 args 推标题。
