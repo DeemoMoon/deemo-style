@@ -29,6 +29,8 @@ const {
 	PALETTE_TOOL_CORE,
 	PALETTE_TOOL_REGISTERED,
 	PALETTE_SUMMARY,
+	PALETTE_COMPACTION,
+	BREATH_YELLOW_RGB,
 	PALETTE_OK,
 	PALETTE_WARN,
 	PALETTE_BAD,
@@ -4645,7 +4647,8 @@ test("压缩块标题带时钟耗时（紫 + 扫光），输入框指示只有�
 	try {
 		// ① 压缩块：紫色 + 耗时 + 整行扫光（多色）
 		const blockLine = new CompactionIndicatorView({ startedAt: 1_000_000 }, "原文").render(72)[0] ?? "";
-		assert.ok(blockLine.includes(sgr(PALETTE_SUMMARY)), `块标题应是摘要色：${JSON.stringify(strip(blockLine))}`);
+		assert.ok(blockLine.includes(sgr(PALETTE_COMPACTION)), `块标题应是压缩色：${JSON.stringify(strip(blockLine))}`);
+		assert.ok(!blockLine.includes(sgr(PALETTE_SUMMARY)), `块标题不该再用摘要色：${JSON.stringify(strip(blockLine))}`);
 		assert.ok(blockLine.includes(ICON_CLOCK), "块标题应有时钟图标");
 		assert.match(strip(blockLine), /1\.8s/, "块标题应显示耗时");
 		const blockColors = new Set([...blockLine.matchAll(/38;2;\d+;\d+;\d+/g)].map((m) => m[0]));
@@ -4678,6 +4681,62 @@ test("压缩块标题带时钟耗时（紫 + 扫光），输入框指示只有�
 		assert.doesNotMatch(strip(firstFrame), /\d+ms|\d+\.\ds/, "首帧不该有耗时");
 	} finally {
 		Date.now = realNow;
+	}
+});
+
+test("输入框指示：压缩走压缩色、分支摘要走摘要色（按 kind 拆分）", async () => {
+	const { patchSummaryStatusIndicators, unpatchSummaryStatusIndicators, workingMessage } = await import(
+		"../extensions/ui-style.modules/editor.ts"
+	);
+	const { Loader } = await import("@earendil-works/pi-tui");
+
+	// 文案函数：给定 accent 就在「该色 ↔ 提亮版」之间呼吸，暗端原色至少出现一次
+	const compactionText = workingMessage(0, "压缩上下文中", PALETTE_COMPACTION);
+	assert.ok(compactionText.includes(sgr(PALETTE_COMPACTION)), `压缩呼吸文案应用压缩色：${JSON.stringify(compactionText)}`);
+	assert.ok(!compactionText.includes(sgr(PALETTE_SUMMARY)), `压缩呼吸文案不该用摘要色：${JSON.stringify(compactionText)}`);
+	const branchText = workingMessage(0, "摘要生成中", PALETTE_SUMMARY);
+	assert.ok(branchText.includes(sgr(PALETTE_SUMMARY)), `分支呼吸文案应用摘要色：${JSON.stringify(branchText)}`);
+	assert.ok(!branchText.includes(sgr(PALETTE_COMPACTION)), `分支呼吸文案不该用压缩色：${JSON.stringify(branchText)}`);
+	// 不传 accent（普通「工作中」）保持原来的亮黄↔暗紫，不被压缩色污染
+	const plainText = workingMessage(0);
+	assert.ok(!plainText.includes(sgr(PALETTE_COMPACTION)), `工作中文案不该被改色：${JSON.stringify(plainText)}`);
+	assert.ok(plainText.includes(sgr(BREATH_YELLOW_RGB)), `工作中文案应仍是亮黄起点：${JSON.stringify(plainText)}`);
+
+	// 指示器接线：时间冻结 → elapsed 0 → 色带暗端正好是 accent
+	const realNow = Date.now;
+	Date.now = () => 5_000_000;
+	try {
+		patchSummaryStatusIndicators();
+		const renderKind = (kind) => {
+			const loader = new Loader(undefined, (t) => t, (t) => t);
+			loader.kind = kind;
+			loader.updateDisplay();
+			loader.updateDisplay();
+			const out = loader.render(90).map((line) => line).join("\n");
+			loader.stop();
+			return out;
+		};
+		const indicatorCompaction = renderKind("compaction");
+		assert.ok(
+			indicatorCompaction.includes(sgr(PALETTE_COMPACTION)),
+			`压缩指示应用压缩色：${JSON.stringify(strip(indicatorCompaction))}`,
+		);
+		assert.ok(
+			!indicatorCompaction.includes(sgr(PALETTE_SUMMARY)),
+			`压缩指示不该用摘要色：${JSON.stringify(strip(indicatorCompaction))}`,
+		);
+		const indicatorBranch = renderKind("branchSummary");
+		assert.ok(
+			indicatorBranch.includes(sgr(PALETTE_SUMMARY)),
+			`分支指示应用摘要色：${JSON.stringify(strip(indicatorBranch))}`,
+		);
+		assert.ok(
+			!indicatorBranch.includes(sgr(PALETTE_COMPACTION)),
+			`分支指示不该用压缩色：${JSON.stringify(strip(indicatorBranch))}`,
+		);
+	} finally {
+		Date.now = realNow;
+		unpatchSummaryStatusIndicators();
 	}
 });
 

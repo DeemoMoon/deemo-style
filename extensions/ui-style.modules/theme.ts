@@ -197,8 +197,10 @@ export const PALETTE_THINK: Rgb = [244, 206, 105];
 export const PALETTE_TOOL_CORE: Rgb = [186, 207, 101];
 /** 注册工具族（web / codemode / MCP / 未知工具 / 子代理）。 */
 export const PALETTE_TOOL_REGISTERED: Rgb = [34, 162, 195];
-/** 摘要族（压缩摘要 / 分支摘要 / 技能横幅）。 */
+/** 摘要族（分支摘要 / 技能横幅）。 */
 export const PALETTE_SUMMARY: Rgb = [173, 101, 152];
+/** 压缩族（压缩块标题 + 输入框压缩指示）；与摘要族分开，便于单独调色。 */
+export const PALETTE_COMPACTION: Rgb = [129, 60, 133];
 
 /** 思考正文的统一视觉：唯一灰 + 斜体（上色原语只在主题层）。 */
 export const MUTED_ITALIC = `${sgr(PALETTE_MUTED)}${ITALIC_ON}`;

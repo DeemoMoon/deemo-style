@@ -2,6 +2,12 @@
 
 ## [未发布]
 
+### 压缩标题换色（`fix/compaction-color`）
+
+- 新增 `PALETTE_COMPACTION` `#813C85`（RGB 129,60,133）：**压缩**块标题（进行中「压缩上下文中 / 自动压缩中 / 溢出恢复中」与完成后「压缩完成 / 自动压缩完成 / 溢出恢复完成」）与输入框压缩指示都用这一色；分支摘要与技能横幅继续用 `PALETTE_SUMMARY` `#AD6598`。
+- 输入框指示按 `kind` 拆分取色：`branchSummary` → `PALETTE_SUMMARY`、`compaction` → `PALETTE_COMPACTION`（原来那个已无人使用的 `STATUS_ACCENT` 改成 `STATUS_ACCENT_BY_KIND` 映射表）；`workingMessage` 新增可选 `accent`，给定后在「该色 ↔ 提亮一档」之间呼吸（暗端就是 accent 本身），不传时仍是原来的亮黄↔暗紫「工作中」。
+- 用例 289 → **290**（behavior 143 → 144）：压缩标题 / 指示的色板断言改新色，并新增「输入框指示按 kind 拆分取色」用例。
+
 ### 用户消息背景回归修正（`fix/user-msg-bg`）
 
 - 根因：pi 的 `ctx.ui.theme` 是**稳定代理**（转发到全局 Theme），启动后终端回颜色、切外观/换主题名都只换代理背后的 Theme 实例。`theme-palette` 以前按对象比“是否刷过”，代理永远等于自己 → 新实例永远拿不到 `userMessageBg: \x1b[49m`，pi 默认的真实背景回来了。改为按 token 表（`fgAnsi`/`bgAnsi`，随实例一起新建）判重，并按表逐个记账还原。

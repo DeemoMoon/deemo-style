@@ -33,6 +33,7 @@ import {
 	PALETTE_TOOL_CORE,
 	PALETTE_TOOL_REGISTERED,
 	PALETTE_SUMMARY,
+	PALETTE_COMPACTION,
 	STARTUP_GOLD_RGB,
 	STARTUP_LOGO_BLUE_RGB,
 	SHIMMER_HIGHLIGHT_RGB,
@@ -350,7 +351,8 @@ test("主题统一色板：角色 → 唯一 RGB 值", () => {
 	assert.deepEqual(PALETTE_THINK, [244, 206, 105]); // #F4CE69 思考
 	assert.deepEqual(PALETTE_TOOL_CORE, [186, 207, 101]); // #BACF65 内置工具
 	assert.deepEqual(PALETTE_TOOL_REGISTERED, [34, 162, 195]); // #22A2C3 注册工具
-	assert.deepEqual(PALETTE_SUMMARY, [173, 101, 152]); // #AD6598 摘要
+	assert.deepEqual(PALETTE_SUMMARY, [173, 101, 152]); // #AD6598 摘要（分支摘要 / 技能横幅）
+	assert.deepEqual(PALETTE_COMPACTION, [129, 60, 133]); // #813C85 压缩（块标题 + 输入框指示）
 });
 
 test("装饰/图表色已上收到主题层，值保持原样", () => {
@@ -3303,15 +3305,17 @@ test("wrapSkillDescription：最多折 2 行，超出在末行加 …", () => {
 
 // ---- ticket 10：其余块换色（摘要 / 子代理 / 历史 / diff） -------------------
 
-test("摘要块：压缩与分支摘要标题都用摘要色 PALETTE_SUMMARY", async () => {
+test("摘要块：压缩标题用压缩色 PALETTE_COMPACTION，分支摘要仍用摘要色 PALETTE_SUMMARY", async () => {
 	const { compactionTitle, branchTitle } = await import("../extensions/ui-style.modules/summary-blocks.ts");
 
 	const compaction = compactionTitle({ tokensBefore: 12345 }, { elapsedMs: 1800, tokensAfter: 4000 });
-	assert.ok(compaction.includes(sgr(PALETTE_SUMMARY)), `压缩摘要标题应用摘要色：${JSON.stringify(compaction)}`);
+	assert.ok(compaction.includes(sgr(PALETTE_COMPACTION)), `压缩摘要标题应用压缩色：${JSON.stringify(compaction)}`);
+	assert.ok(!compaction.includes(sgr(PALETTE_SUMMARY)), `压缩摘要标题不该再用摘要色：${JSON.stringify(compaction)}`);
 	assert.ok(!compaction.includes("177;142;250"), "不再用旧的紫色 ACCENT_VIOLET");
 
 	const branch = branchTitle({ fromId: "a1b2c3d4e5f6", summary: "分支摘要内容" });
 	assert.ok(branch.includes(sgr(PALETTE_SUMMARY)), `分支摘要标题应用摘要色：${JSON.stringify(branch)}`);
+	assert.ok(!branch.includes(sgr(PALETTE_COMPACTION)), `分支摘要不该用压缩色：${JSON.stringify(branch)}`);
 	assert.ok(!branch.includes("177;142;250"), "不再用旧的紫色 ACCENT_VIOLET");
 });
 

@@ -38,6 +38,7 @@ import {
 	fg24,
 	ICON_CLOCK,
 	PALETTE_MUTED,
+	PALETTE_COMPACTION,
 	PALETTE_SUMMARY,
 	PALETTE_WARN,
 	PREVIEW_CONNECTOR_FIRST,
@@ -103,12 +104,11 @@ export const SUMMARY_WINDOW_LINES = 5;
 export const SUMMARY_SCROLL_MS = 350;
 
 /**
- * 标题色：压缩与分支统一用摘要色（`PALETTE_SUMMARY`），与工具面板/子代理的蓝色区分开
- * ——这两个块都是"上下文被改写"的元事件，用同一色相更能表达"同类"。
+ * 标题色：压缩用压缩族色（`PALETTE_COMPACTION`），分支摘要用摘要色（`PALETTE_SUMMARY`）。
+ * 两者都是“上下文被改写”的元事件，但压缩写自己的色，不再与分支摘要共用。
  */
-const SUMMARY_ACCENT: Rgb = PALETTE_SUMMARY;
-const COMPACTION_ACCENT = SUMMARY_ACCENT;
-const BRANCH_ACCENT = SUMMARY_ACCENT;
+const COMPACTION_ACCENT: Rgb = PALETTE_COMPACTION;
+const BRANCH_ACCENT: Rgb = PALETTE_SUMMARY;
 
 /**
  * 摘要块的着色：只有"暗一档"的标记需要真颜色，正文用终端默认色。
