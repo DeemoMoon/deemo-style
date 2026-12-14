@@ -15,7 +15,7 @@
  *   ├ session-stats.ts 会话统计口径（状态栏与信息面板共用）
  *   ├ startup.ts      启动页生命周期（扫描/缓存/渲染见 resource-scan / resource-cache / startup-view）
  *   ├ skill-banner.ts 技能调用横幅：无背景 + 预览样式（原型补丁）
- *   ├ bash-exec.ts    `!` 内联命令：绿色圆角边框整块包裹（原型补丁）
+ *   ├ bash-exec.ts    `!` 内联命令：内置工具族色圆角边框整块包裹（原型补丁）
  *   └ panels.ts       工具面板：bash/codemode/read/write/edit/grep/find/ls/powershell
  *
  * 各面板统一视觉：Nerd Font 图标 + 着色工具名 + ⎿ 连接的折叠预览（ctrl+o 展开）、

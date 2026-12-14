@@ -1,6 +1,6 @@
 /**
  * 块正文的「⎿ 连接符」拼行：把源行按宽度换行/截断、给每行加缩进与连接符，
- * 以及工具面板常用的「执行中...」行与整段折叠预览（`⎿ + N more, keyHint`）。
+ * 以及工具面板常用的「执行中…」行与整段折叠预览（`⎿ … 还有 N 行（键位 展开）`）。
  *
  * 拆自 `text.ts`：这是**块视觉**的一部分（连接符几何与内容宽度口径在 `theme.ts`），
  * 与数字格式化无关。
@@ -16,7 +16,7 @@ import {
 } from "./theme.ts";
 import type { ThemeLike } from "./theme.ts";
 import { collapsePreviewLines } from "./text-preview.ts";
-import { resolveKeyHint } from "./pi-shapes.ts";
+import { hiddenLinesHint } from "./pi-shapes.ts";
 import type { KeyHintFn } from "./pi-shapes.ts";
 
 /** `⎿` 连接符行拼装的选项。 */
@@ -96,7 +96,7 @@ export function connectorLines(
 
 /** 执行中的第二行（各面板共用）。 */
 export function runningLine(theme: ThemeLike): string {
-	return `${theme.fg("dim", PREVIEW_CONNECTOR_FIRST)}${theme.fg("text", "执行中...")}`;
+	return `${theme.fg("dim", PREVIEW_CONNECTOR_FIRST)}${theme.fg("text", "执行中…")}`;
 }
 
 /** `⎿` 连接的折叠预览格式化（bash/read/write/edit/grep/find/powershell 共用）。 */
@@ -152,10 +152,7 @@ export function formatIndentedPreview(
 	);
 	const visibleLines = withPrefix(lines);
 	if (remaining > 0) {
-		const hint =
-			`${theme.fg("muted", `... 还有 ${remaining} 行（`)}` +
-			`${resolveKeyHint(options.keyHint)("app.tools.expand", "展开")}` +
-			`${theme.fg("muted", "）")}`;
+		const hint = theme.fg("muted", hiddenLinesHint(remaining, options.keyHint));
 		for (const segment of wrapTextWithAnsi(hint, contentWidth)) {
 			visibleLines.push(`${nextPrefix}${segment}`);
 		}

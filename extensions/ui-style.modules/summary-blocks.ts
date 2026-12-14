@@ -7,7 +7,7 @@
  *   \uF0CFF 压缩完成 · 压缩前 12.3k tok · ⏱ 1.8s
  *     ⎿  摘要第一行…
  *         …（固定 5 行窗口）
- *         ... 还有 N 行（展开键提示）
+ *         … 还有 N 行（键位 展开）
  *
  *   \uF4CA 分支摘要 · from a1b2c3d4
  *     ⎿  …
@@ -32,8 +32,6 @@ import {
 	CompactionSummaryMessageComponent,
 	estimateTokens,
 	type ExtensionAPI,
-	// 摘要块同样拿不到 ToolRenderContext 的 keyHint；vendored 部署下与包内实例等价。
-	keyHint,
 } from "@earendil-works/pi-coding-agent";
 import {
 	ACCENT_VIOLET,
@@ -69,6 +67,7 @@ import {
 	conclusionHead,
 	normalizeNewlines,
 } from "./text-preview.ts";
+import { hiddenLinesHint } from "./pi-shapes.ts";
 import {
 	compactionLabel,
 	setActiveCompactionReason,
@@ -255,13 +254,11 @@ export class SummaryBlockView extends CachedView {
 			return lines;
 		}
 
-		// 折叠态：固定 5 行窗口（看头部）+ 「还有 N 行」提示。
+		// 折叠态：固定 5 行正文（看头部）+ 1 行统一提示（提示不占正文额度）。
 		const head = conclusionHead(text, SUMMARY_WINDOW_LINES);
 		lines.push(...wrap(head.lines.join("\n"), true, "text"));
 		if (head.remaining > 0) {
-			lines.push(
-				...wrap(`... 还有 ${head.remaining} 行（${keyHint("app.tools.expand", "展开")}）`, false, "muted"),
-			);
+			lines.push(...wrap(hiddenLinesHint(head.remaining), false, "muted"));
 		}
 		return lines;
 	}

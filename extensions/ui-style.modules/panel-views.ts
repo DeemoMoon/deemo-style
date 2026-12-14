@@ -44,7 +44,7 @@ const SHOW_LINE_COUNT = true;
 export type PanelState = TimerState & {
 	/** 完成后结果体的行数（给标题行的 “· N 行”）。 */
 	resultLines?: number;
-	/** 运行中是否已经有实时内容（有的话标题下方就不再打“执行中...”）。 */
+	/** 运行中是否已经有实时内容（有的话标题下方就不再打“执行中…”）。 */
 	liveOutput?: boolean;
 };
 
@@ -115,7 +115,7 @@ export class PanelHeaderView extends BlockHeaderView {
 		return this.running && this.state.liveOutput !== true ? "1" : "0";
 	}
 
-	/** 已经有实时内容时，标题下面不再重复一行“执行中...”。 */
+	/** 已经有实时内容时，标题下面不再重复一行“执行中…”。 */
 	protected override extraLines(): string[] {
 		return this.running && this.state.liveOutput !== true
 			? [UI_INDENT + runningLine(this.theme)]

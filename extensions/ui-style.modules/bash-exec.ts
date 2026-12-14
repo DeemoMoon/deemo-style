@@ -1,5 +1,5 @@
 /**
- * 七、`!` 内联命令面板（原型补丁：整块绿色圆角边框，含渲染缓存）
+ * 七、`!` 内联命令面板（原型补丁：整块内置工具族色圆角边框，`!!` 用唯一灰；含渲染缓存）
  *
  * 计时与思考块 / 工具面板共用 BlockClock：running 开始、结束就地定格，
  * 不持有定时器；回放时（构造即 complete）不显示假耗时。
@@ -15,26 +15,26 @@ import {
 } from "@earendil-works/pi-tui";
 import {
 	BashExecutionComponent,
-	keyHint,
 } from "@earendil-works/pi-coding-agent";
 import {
-	ACCENT_GREEN,
 	BAD_RED,
 	BOLD_OFF,
 	BOLD_ON,
-	DIM_GRAY,
 	EXEC_PREVIEW_LINES,
 	FEATURES,
 	fg24,
+	ICON_BASH,
 	ICON_CLOCK,
-	ICON_SEARCH,
 	MUTED,
+	PALETTE_MUTED,
+	PALETTE_TOOL_CORE,
 	RESET_FG,
 	sgr,
 	UI_INDENT,
 	UI_INDENT_WIDTH,
 	WARN_YELLOW,
 } from "./theme.ts";
+import { hiddenLinesHint } from "./pi-shapes.ts";
 import {
 	shimmerText,
 } from "./motion.ts";
@@ -247,9 +247,12 @@ class ExecBoxView {
 		];
 	}
 
-	/** `!` 命令绿色边框；`!!`（输出不进模型上下文）灰色边框。 */
+	/**
+	 * `!` 命令用内置工具族色（`PALETTE_TOOL_CORE`，与 bash 工具同一族）；
+	 * `!!`（输出不进模型上下文）用唯一灰（`PALETTE_MUTED`）。
+	 */
 	private borderColor(): string {
-		return this.inst.colorKey === "dim" ? DIM_GRAY : sgr(ACCENT_GREEN);
+		return this.inst.colorKey === "dim" ? sgr(PALETTE_MUTED) : sgr(PALETTE_TOOL_CORE);
 	}
 
 	private frameLine(borderColor: string, inner: number, left: string, right: string): string {
@@ -293,7 +296,7 @@ class ExecBoxView {
 	 */
 	private shimmers(inner: number): boolean {
 		if (this.inst.status !== "running" || !FEATURES.shimmerTitle) return false;
-		return visibleWidth(`${ICON_SEARCH} ${this.inst.command}`) + 2 <= inner;
+		return visibleWidth(`${ICON_BASH} ${this.inst.command}`) + 2 <= inner;
 	}
 
 	/**
@@ -303,9 +306,9 @@ class ExecBoxView {
 	 */
 	private commandSegments(inner: number, includeStatus: boolean): string[] {
 		const borderColor = this.borderColor();
-		const text = `${ICON_SEARCH} ${this.inst.command}`;
+		const text = `${ICON_BASH} ${this.inst.command}`;
 		const styled = this.shimmers(inner)
-			? `${BOLD_ON}${shimmerText(text, ACCENT_GREEN, this.inst.__piExecClock?.startedAt)}${BOLD_OFF}`
+			? `${BOLD_ON}${shimmerText(text, PALETTE_TOOL_CORE, this.inst.__piExecClock?.startedAt)}${BOLD_OFF}`
 			: `${borderColor}${BOLD_ON}${text}${BOLD_OFF}${RESET_FG}`;
 
 		const segments = wrapTextWithAnsi(styled, inner);
@@ -378,13 +381,13 @@ class ExecBoxView {
 		const statusParts: string[] = [];
 		const hiddenCount = all.length - display.length;
 		if (hiddenCount > 0) {
-			// 展开态已经按 1000 行 / 50KB 封顶，再按 Ctrl+O 只会收起，不会出现更多；
+			// 展开态已经按 1000 行 / 50KB 封顶，再按展开键只会收起，不会出现更多；
 			// 这里明确说是输出上限，而不是继续骗用户“展开”。
+			// 折叠态用与其它块同一条提示句式（提示行不占折叠的 20 行正文）。
 			if (this.inst.expanded) {
-				statusParts.push(`${MUTED}... ${hiddenCount} 行未显示（输出上限）${RESET_FG}`);
+				statusParts.push(`${MUTED}… ${hiddenCount} 行未显示（输出上限）${RESET_FG}`);
 			} else {
-				const hint = keyHint("app.tools.expand", "展开");
-				statusParts.push(`${MUTED}... ${hiddenCount} 行未显示（${hint}）${RESET_FG}`);
+				statusParts.push(`${MUTED}${hiddenLinesHint(hiddenCount)}${RESET_FG}`);
 			}
 		}
 		if (this.inst.status === "cancelled") {

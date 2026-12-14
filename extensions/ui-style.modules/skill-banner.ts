@@ -25,9 +25,9 @@ import {
 	type TuiMouseEvent,
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
-// 消息块（原型补丁）没有 ToolRenderContext 的 keyHint；这里用包里的 keyHint。
-// 仅在「扩展与 pi 同一个包实例」的 vendored 部署下等价（见 README 安装说明）。
-import { SkillInvocationMessageComponent, keyHint } from "@earendil-works/pi-coding-agent";
+// 消息块（原型补丁）没有 ToolRenderContext 的 keyHint：提示句式走 pi-shapes 的
+// hiddenLinesHint（内部退回包里的实现，vendored 部署下与 pi 同实例）。
+import { SkillInvocationMessageComponent } from "@earendil-works/pi-coding-agent";
 import {
 	ICON_SKILL,
 	MUTED,
@@ -40,6 +40,7 @@ import {
 } from "./theme.ts";
 import { BlockHeaderView } from "./block-header.ts";
 import { connectorLines } from "./connector-text.ts";
+import { hiddenLinesHint } from "./pi-shapes.ts";
 import { textVersion } from "./content-version.ts";
 import {
 	collapsePreviewLines,
@@ -278,15 +279,13 @@ export class SkillBannerView extends BlockHeaderView {
 		});
 		if (preview.remaining > 0) {
 			// 提示行也要按宽度换行：固定文本 + 中文字形在窄终端下会超宽（pi 会报错）。
+			// 句式与其它块一致：`… 还有 N 行（键位 展开）`，且不占正文前 3 行额度。
 			lines.push(
-				...connectorLines(
-					`${keyHint("app.tools.expand", "展开")} · 还有 ${preview.remaining} 行`,
-					{
-						width,
-						useFirst: false,
-						style: (line) => `${MUTED}${line}${RESET_FG}`,
-					},
-				),
+				...connectorLines(hiddenLinesHint(preview.remaining), {
+					width,
+					useFirst: false,
+					style: (line) => `${MUTED}${line}${RESET_FG}`,
+				}),
 			);
 		}
 		return lines;

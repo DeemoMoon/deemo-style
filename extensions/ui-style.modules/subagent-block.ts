@@ -33,7 +33,7 @@ import type {
 	BlockClock,
 } from "./block-clock.ts";
 import { textVersion } from "./content-version.ts";
-import { expandKey } from "./pi-shapes.ts";
+import { hiddenLinesHint } from "./pi-shapes.ts";
 import {
 	CachedView,
 	LiveTailView,
@@ -174,9 +174,8 @@ export function conclusionLines(
 	const head = conclusionHead(conclusion, RESULT_CONCLUSION_LINES);
 	const lines = head.lines.flatMap((line) => wrapStyled(line, "text"));
 	if (head.remaining > 0) {
-		lines.push(
-			`${body}${theme.fg("muted", `... 还有 ${head.remaining} 行（${expandKey()} 展开）`)}`,
-		);
+		// 与其它块同一条句式（键位跟用户 keybindings 走，不再只写死快捷键）。
+		lines.push(`${body}${theme.fg("muted", hiddenLinesHint(head.remaining))}`);
 	}
 	return lines;
 }
@@ -322,7 +321,7 @@ export class AgentBlockView extends CachedView {
 			if (tailLines.length > 0) {
 				lines.push(...tailLines);
 			} else {
-				const label = this.child.status === "pending" ? "(等待中...)" : "(执行中...)";
+				const label = this.child.status === "pending" ? "(等待中…)" : "(执行中…)";
 				lines.push(`${UI_INDENT}${this.nest}${PREVIEW_CONNECTOR_REST}${theme.fg("muted", label)}`);
 			}
 		} else {

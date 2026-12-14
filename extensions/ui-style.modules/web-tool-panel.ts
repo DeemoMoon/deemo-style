@@ -19,11 +19,13 @@ import {
 	connectorLines,
 } from "./connector-text.ts";
 import type {
+	KeyHintFn,
 	RenderResultOptionsLike,
 	ToolRenderContextLike,
 	ToolResultLike,
 } from "./pi-shapes.ts";
-import { CachedView, IndentedPreviewView } from "./tail.ts";
+import { hiddenLinesHint } from "./pi-shapes.ts";
+import { CachedView, IndentedPreviewView, visualRowCount } from "./tail.ts";
 import { HeaderBodyView } from "./panel-views.ts";
 import {
 	emptyResult,
@@ -89,18 +91,22 @@ export class SearchWindowView extends CachedView {
 	private readonly tail: boolean;
 	private readonly isError: boolean;
 	private readonly theme: ThemeLike;
+	/** 折叠提示的键位跟随用户的 keybindings.json。 */
+	private readonly keyHint?: KeyHintFn;
 
 	constructor(
 		sourceLines: readonly string[],
 		tail: boolean,
 		isError: boolean,
 		theme: ThemeLike,
+		keyHint?: KeyHintFn,
 	) {
 		super();
 		this.sourceLines = sourceLines;
 		this.tail = tail;
 		this.isError = isError;
 		this.theme = theme;
+		this.keyHint = keyHint;
 	}
 
 	protected renderLines(width: number): string[] {
@@ -125,13 +131,36 @@ export class SearchWindowView extends CachedView {
 		}
 		const window = this.tail ? rows.slice(-SEARCH_WINDOW_LINES) : rows.slice(0, SEARCH_WINDOW_LINES);
 		// 第二行起没有 `⎿`：查询词已经用过一个，再套一个会出现两层连接符。
-		return connectorLines(window, {
+		const lines = connectorLines(window, {
 			width,
 			indent: UI_INDENT,
 			useFirst: false,
 			wrap: false,
 			contentWidth,
 		});
+
+		// 完成后还有隐藏内容 → 补一行统一提示（不占 3 行窗口的正文额度）。
+		// 运行中不打：内容还在增长，一个跳动的数字每帧都会闪。
+		if (!this.tail) {
+			const visibleRows = window.length;
+			const totalRows = visualRowCount(
+				this.sourceLines.filter((line) => line.trim() !== "").join("\n"),
+				contentWidth,
+			);
+			const hidden = totalRows - visibleRows;
+			if (hidden > 0) {
+				lines.push(
+					...connectorLines(hiddenLinesHint(hidden, this.keyHint), {
+						width,
+						indent: UI_INDENT,
+						useFirst: false,
+						contentWidth,
+						style: (line) => this.theme.fg("muted", line),
+					}),
+				);
+			}
+		}
+		return lines;
 	}
 }
 
@@ -158,7 +187,7 @@ export function webToolPanel(
 			const { state, getDuration } = usePanelClock<PanelState>(context);
 			const raw = (args as Record<string, unknown> | undefined)?.[config.argField];
 			const arg = typeof raw === "string" ? raw.trim() : "";
-			// 已经有参数了就别再打“执行中...”：标题在扫光、时钟在走，下面还有内容。
+			// 已经有参数了就别再打“执行中…”：标题在扫光、时钟在走，下面还有内容。
 			if (arg !== "") state.liveOutput = true;
 			// 目标留空：query / URL 走第二行的参数行（不进标题）。
 			const header = panelHeader(spec, context, theme, getDuration, state, args);
@@ -190,7 +219,7 @@ export function webToolPanel(
 			if (options.expanded) {
 				return new IndentedPreviewView(lines, true, context.isError, theme, { keyHint: context.keyHint });
 			}
-			return new SearchWindowView(lines, options.isPartial, context.isError, theme);
+			return new SearchWindowView(lines, options.isPartial, context.isError, theme, context.keyHint);
 		},
 	};
 }
