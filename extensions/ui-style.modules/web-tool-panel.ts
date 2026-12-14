@@ -160,7 +160,8 @@ export function webToolPanel(
 			const arg = typeof raw === "string" ? raw.trim() : "";
 			// 已经有参数了就别再打“执行中...”：标题在扫光、时钟在走，下面还有内容。
 			if (arg !== "") state.liveOutput = true;
-			const header = panelHeader(spec, context, theme, getDuration, state);
+			// 目标留空：query / URL 走第二行的参数行（不进标题）。
+			const header = panelHeader(spec, context, theme, getDuration, state, args);
 			return arg === "" ? header : new HeaderBodyView(header, new ArgLineView(arg, theme));
 		},
 

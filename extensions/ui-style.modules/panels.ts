@@ -30,10 +30,6 @@ import type {
 	Theme,
 } from "@earendil-works/pi-coding-agent";
 import {
-	ACCENT_BLUE,
-	ACCENT_CYAN,
-	ACCENT_GREEN,
-	ACCENT_VIOLET,
 	ICON_BASH,
 	ICON_EDIT,
 	ICON_READ,
@@ -117,27 +113,27 @@ interface EditPanelState extends PanelState {
  * PANEL_FACTORIES 里挂上工厂即可。
  */
 const PANEL_SPECS: Record<string, PanelHeaderSpec> = {
-	bash: { icon: ICON_BASH, label: "Bash", accent: ACCENT_BLUE, showClock: true },
-	codemode: { icon: ICON_BASH, label: "Codemode", accent: ACCENT_BLUE, showClock: true },
-	read: { icon: ICON_READ, label: "Read", accent: ACCENT_CYAN, showClock: true },
-	write: { icon: ICON_WRITE, label: "Write", accent: ACCENT_GREEN, showClock: true },
-	edit: { icon: ICON_EDIT, label: "Edit", accent: ACCENT_VIOLET, showClock: true },
-	grep: { icon: ICON_SEARCH, label: "Grep", accent: ACCENT_VIOLET, showClock: true },
-	find: { icon: ICON_SEARCH, label: "Find", accent: ACCENT_VIOLET, showClock: true },
-	powershell: { icon: ICON_SEARCH, label: "PowerShell", accent: ACCENT_BLUE, showClock: true },
-	ls: { icon: ICON_SEARCH, label: "Ls", accent: ACCENT_GREEN, showClock: false },
-	// 网络工具：与「读取」同色系（都是读外部内容）。
-	// 标题随状态变（"搜索中" → "搜索结果"），因为这两个工具的过程名和结果名本来就不一样。
+	// 内置工具族（pi 自带）：统一用内置工具色。
+	bash: { toolName: "bash", icon: ICON_BASH, label: "Bash", showClock: true },
+	codemode: { toolName: "codemode", icon: ICON_BASH, label: "Codemode", showClock: true },
+	read: { toolName: "read", icon: ICON_READ, label: "Read", showClock: true },
+	write: { toolName: "write", icon: ICON_WRITE, label: "Write", showClock: true },
+	edit: { toolName: "edit", icon: ICON_EDIT, label: "Edit", showClock: true },
+	grep: { toolName: "grep", icon: ICON_SEARCH, label: "Grep", showClock: true },
+	find: { toolName: "find", icon: ICON_SEARCH, label: "Find", showClock: true },
+	powershell: { toolName: "powershell", icon: ICON_SEARCH, label: "PowerShell", showClock: true },
+	ls: { toolName: "ls", icon: ICON_SEARCH, label: "Ls", showClock: false },
+	// 网络工具是扩展注册的工具族：统一用注册工具色；query/URL 留在第二行，不进标题。
 	web_search: {
+		toolName: "web_search",
 		icon: ICON_WEB,
 		label: "Search",
-		accent: ACCENT_CYAN,
 		showClock: true,
 	},
 	web_fetch: {
+		toolName: "web_fetch",
 		icon: ICON_WEB,
 		label: "Fetch",
-		accent: ACCENT_CYAN,
 		showClock: true,
 	},
 };
@@ -180,7 +176,7 @@ function writePanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 			const rawContent = rawArgs?.content;
 			if (typeof rawContent === "string") state.rawContent = rawContent;
 
-			const header = panelHeader(spec, context, theme, getDuration, state);
+			const header = panelHeader(spec, context, theme, getDuration, state, args);
 			// 参数还在流式（真实执行只有几毫秒，看不到过程）：把正在生成的内容
 			// 用实时尾窗滚动出来，用户能看到"正在写什么"。
 			if (!context.isPartial || typeof rawContent !== "string") return header;
@@ -283,7 +279,7 @@ function editPanel(spec: PanelHeaderSpec): ToolPanelRenderer {
 			state.liveOutput = previewBody !== undefined;
 
 			return new HeaderBodyView(
-				panelHeader(spec, context, theme, getDuration, state),
+				panelHeader(spec, context, theme, getDuration, state, args),
 				previewBody,
 			);
 		},
@@ -354,10 +350,10 @@ const PANEL_FACTORIES: Record<string, () => ToolPanelRenderer> = Object.fromEntr
 	}),
 );
 
-/** 未命中专用面板的工具：统一兜底壳（原名 + 计时 + 3 行尾窗 + 展开键）。 */
+/** 未命中专用面板的工具：统一兜底壳（原名 + 目标 + 计时 + 3 行尾窗 + 展开键）。 */
 function genericPanel(toolName: string): ToolPanelRenderer {
 	const label = toolName;
-	return simplePanel({ icon: ICON_SEARCH, label, accent: ACCENT_CYAN, showClock: true });
+	return simplePanel({ toolName, icon: ICON_SEARCH, label, showClock: true });
 }
 
 /** 注册全部工具面板渲染器（专用表命中用专用壳，其余一律走兜底壳，不交还 pi）。 */

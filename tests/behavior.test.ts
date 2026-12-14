@@ -23,6 +23,7 @@ const extension = await jiti.import(fileURLToPath(new URL("../extensions/ui-styl
 });
 
 const { SHIMMER_PERIOD_MS } = await jiti.import("../extensions/ui-style.modules/motion.ts");
+const { PALETTE_TOOL_CORE, PALETTE_TOOL_REGISTERED } = await jiti.import("../extensions/ui-style.modules/theme.ts");
 
 const handlers = new Map();
 const toolRenderers = [];
@@ -5341,4 +5342,142 @@ test("命令菜单本地化：只替换 / 菜单描述，参数补全与非 / �
 
 	const plain = await provider.getSuggestions(["hello"], 0, 5, {});
 	assert.equal(plain.items[0]!.description, "<provider/model> — Select model (opens selector UI)", "非 / 输入透传");
+});
+
+// ---------------------------------------------------------------------------
+// ticket 03：工具标题的「目标」与类别色
+// ---------------------------------------------------------------------------
+
+test("工具标题带目标：路径 / 命令首行 / pattern / 未知工具首个字符串参数", () => {
+	const cases = [
+		["read", { file_path: "/tmp/a.ts" }, "/tmp/a.ts"],
+		["write", { file_path: "/tmp/b.ts", content: "x\n" }, "/tmp/b.ts"],
+		["edit", { path: "/tmp/c.ts", edits: [] }, "/tmp/c.ts"],
+		["ls", { path: "/tmp/dir" }, "/tmp/dir"],
+		["bash", { command: "npm test\nnpm run build" }, "npm test"],
+		["powershell", { command: "Get-ChildItem -Recurse" }, "Get-ChildItem -Recurse"],
+		["codemode", { code: "const a = 1;\nreturn a;" }, "const a = 1;"],
+		["grep", { pattern: "foo\\s+bar", path: "/tmp" }, "foo\\s+bar"],
+		["find", { pattern: "*.ts", path: "/tmp" }, "*.ts"],
+		["mcp__fs__read", { q: 1, path: "/srv/app/main.rs" }, "/srv/app/main.rs"],
+	];
+	for (const [toolName, args, expected] of cases) {
+		const panel = resolvePanel(toolName, () => undefined);
+		const header = strip(panel.renderCall(args, theme, panelContext({ args })).render(120)[0] ?? "");
+		assert.ok(header.includes(expected), `${toolName} 标题应带目标 ${expected}：${header}`);
+		assert.ok(!header.includes("\n"), `${toolName} 标题不能内嵌换行`);
+	}
+
+	// 未知工具没有可用参数：不显示目标（标题只剩图标 + 原名）
+	const unknown = resolvePanel("mcp__foo__bar", () => undefined);
+	const noTarget = strip(unknown.renderCall({ q: 1 }, theme, panelContext({ args: { q: 1 } })).render(80)[0] ?? "");
+	assert.ok(noTarget.endsWith("mcp__foo__bar"), `无参数时不显示目标：${noTarget}`);
+});
+
+test("工具标题：长路径左省略保末尾、长命令右截断保动词", () => {
+	const read = resolvePanel("read", () => undefined);
+	const readArgs = { file_path: "/srv/projects/demo/src/long-file-name.ts" };
+	const readHeader = strip(read.renderCall(readArgs, theme, panelContext({ args: readArgs })).render(30)[0] ?? "");
+	assert.ok(readHeader.includes("…/"), `长路径从左侧省略：${readHeader}`);
+	assert.ok(readHeader.endsWith("long-file-name.ts"), `保住文件名：${readHeader}`);
+	assert.ok(visibleWidth(readHeader) <= 30, `不超宽：${visibleWidth(readHeader)}`);
+
+	const bash = resolvePanel("bash", () => undefined);
+	const bashArgs = { command: "npm test -- --watch=false --coverage" };
+	const bashHeader = strip(bash.renderCall(bashArgs, theme, panelContext({ args: bashArgs })).render(20)[0] ?? "");
+	assert.ok(bashHeader.includes("Bash npm"), `命令保住动词：${bashHeader}`);
+	assert.ok(bashHeader.endsWith("…"), `命令从右侧截断：${bashHeader}`);
+	assert.ok(visibleWidth(bashHeader) <= 20, `不超宽：${visibleWidth(bashHeader)}`);
+});
+
+test("工具标题：窄宽度按 行数 → 耗时 → 截短目标 → 去目标 降级", () => {
+	const panel = resolvePanel("bash", () => undefined);
+	const args = { command: "npm test -- --watch=false" };
+	const result = { content: [{ type: "text", text: "a\nb\nc" }] };
+	const headerAt = (width) => {
+		const ctx = panelContext({ args, durationMs: 1234 });
+		panel.renderCall(args, theme, ctx);
+		// 行数由结果区写进共享 state，再渲染标题
+		panel.renderResult(result, { expanded: false, isPartial: false }, theme, ctx);
+		return strip(panel.renderCall(args, theme, ctx).render(width)[0] ?? "");
+	};
+
+	const wide = headerAt(120);
+	assert.ok(wide.includes("npm test -- --watch=false"), `宽屏带完整目标：${wide}`);
+	assert.ok(wide.includes("1.2s"), `宽屏带耗时：${wide}`);
+	assert.ok(wide.includes("3 行"), `宽屏带行数：${wide}`);
+
+	const noLines = headerAt(45);
+	assert.ok(noLines.includes("npm test -- --watch=false"), `先丢行数、目标还在：${noLines}`);
+	assert.ok(noLines.includes("1.2s"), `先丢行数、耗时还在：${noLines}`);
+	assert.ok(!noLines.includes("行"), `行数已丢：${noLines}`);
+
+	const noClock = headerAt(40);
+	assert.ok(!noClock.includes("1.2s"), `再丢耗时：${noClock}`);
+	assert.ok(noClock.includes("npm test -- --watch=false"), `丢掉耗时后目标仍完整：${noClock}`);
+
+	const shortTarget = headerAt(30);
+	assert.ok(shortTarget.includes("…"), `目标被截短：${shortTarget}`);
+	assert.ok(shortTarget.includes("Bash npm"), `截短后仍保住动词：${shortTarget}`);
+
+	const noTarget = headerAt(10);
+	assert.ok(noTarget.trim().endsWith("Bash"), `最后去掉目标，只剩图标 + 工具名：${noTarget}`);
+	assert.ok(!noTarget.includes("npm") && !noTarget.includes("1.2s"), `目标与耗时都不在了：${noTarget}`);
+
+	// 任意宽度都不输出超宽行
+	for (let width = 1; width <= 200; width++) {
+		assert.ok(visibleWidth(headerAt(width)) <= width, `width=${width} 超宽`);
+	}
+});
+
+test("工具标题：内置工具用内置工具色、注册工具用注册工具色", () => {
+	const fgOf = (toolName, args) => {
+		const panel = resolvePanel(toolName, () => undefined);
+		const line = panel.renderCall(args, theme, panelContext({ args })).render(80)[0] ?? "";
+		const m = line.match(/\x1b\[38;2;(\d+);(\d+);(\d+)m/u);
+		assert.ok(m, `${toolName} 标题应有颜色`);
+		return `${m[1]};${m[2]};${m[3]}`;
+	};
+	const core = PALETTE_TOOL_CORE.join(";");
+	for (const [toolName, args] of [
+		["bash", { command: "echo hi" }],
+		["powershell", { command: "Get-ChildItem" }],
+		["read", { file_path: "/tmp/a.ts" }],
+		["write", { file_path: "/tmp/b.ts" }],
+		["edit", { path: "/tmp/c.ts" }],
+		["grep", { pattern: "x" }],
+		["find", { pattern: "*.ts" }],
+		["ls", { path: "/tmp" }],
+	]) {
+		assert.equal(fgOf(toolName, args), core, `${toolName} 应用内置工具色`);
+	}
+	const registered = PALETTE_TOOL_REGISTERED.join(";");
+	for (const [toolName, args] of [
+		["codemode", { code: "1" }],
+		["web_search", { query: "x" }],
+		["web_fetch", { url: "https://example.com" }],
+		["mcp__foo__bar", { q: "x" }],
+	]) {
+		assert.equal(fgOf(toolName, args), registered, `${toolName} 应用注册工具色`);
+	}
+});
+
+test("web 工具：query/URL 仍在第二行，不进标题", () => {
+	const search = resolvePanel("web_search", () => undefined);
+	const searchArgs = { query: "site:example.com lang:zh" };
+	const searchLines = search
+		.renderCall(searchArgs, theme, panelContext({ args: searchArgs }))
+		.render(80)
+		.map(strip);
+	assert.ok(!searchLines[0].includes("site:example.com"), `query 不进标题：${searchLines[0]}`);
+	assert.ok(searchLines[1]?.includes("site:example.com"), `query 在第二行：${searchLines[1]}`);
+
+	const fetch = resolvePanel("web_fetch", () => undefined);
+	const fetchArgs = { url: "https://example.com/a/very/long/path" };
+	const fetchLines = fetch
+		.renderCall(fetchArgs, theme, panelContext({ args: fetchArgs }))
+		.render(80)
+		.map(strip);
+	assert.ok(!fetchLines[0].includes("https://example.com"), `URL 不进标题：${fetchLines[0]}`);
+	assert.ok(fetchLines[1]?.includes("https://example.com"), `URL 在第二行：${fetchLines[1]}`);
 });
