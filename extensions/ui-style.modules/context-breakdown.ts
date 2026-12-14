@@ -25,6 +25,7 @@
  * 与 chars/4 的口径本来就有偏差，归一化只是把偏差均摊到各部分。
  */
 
+import { CONTEXT_CHART_COLORS } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 import type {
 	ContextUsageLike,
@@ -128,18 +129,18 @@ const PART_LABELS: Record<ContextPartKey, string> = {
  *   - 图片 → 粉；其它 → 灰（不抢戏）。
  */
 export const CONTEXT_PART_COLORS: Record<ContextPartKey, Rgb> = {
-	system: [129, 129, 207],
-	tools: [129, 207, 207],
-	project: [168, 207, 129],
-	skills: [168, 129, 207],
-	extensions: [207, 129, 207],
-	images: [207, 129, 168],
-	user: [207, 168, 129],
-	assistant: [129, 168, 207],
-	thinking: [207, 207, 129],
-	toolCall: [129, 207, 168],
-	toolResult: [129, 207, 129],
-	other: [138, 138, 138],
+	system: CONTEXT_CHART_COLORS.system,
+	tools: CONTEXT_CHART_COLORS.tools,
+	project: CONTEXT_CHART_COLORS.project,
+	skills: CONTEXT_CHART_COLORS.skills,
+	extensions: CONTEXT_CHART_COLORS.extensions,
+	images: CONTEXT_CHART_COLORS.images,
+	user: CONTEXT_CHART_COLORS.user,
+	assistant: CONTEXT_CHART_COLORS.assistant,
+	thinking: CONTEXT_CHART_COLORS.thinking,
+	toolCall: CONTEXT_CHART_COLORS.toolCall,
+	toolResult: CONTEXT_CHART_COLORS.toolResult,
+	other: CONTEXT_CHART_COLORS.other,
 };
 
 /** system 消息里这几段属于"系统提示词"本身（其余段按下面的映射归类）。 */

@@ -22,6 +22,7 @@ import {
 	perCharGradient,
 	RESET_FG,
 	sgr,
+	SHIMMER_HIGHLIGHT_RGB,
 } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 
@@ -87,8 +88,6 @@ export const HOURGLASS_FRAME_MS = 1200;
 const SHIMMER_BAND = 2.5;
 /** 高亮处向白色混合的最大比例（只提亮，不换色相）。 */
 const SHIMMER_MIX = 0.78;
-/** 高亮色：纯白。 */
-const SHIMMER_HIGHLIGHT: Rgb = [255, 255, 255];
 
 /** 相位（0~1）：三角波，0 = 高亮带在最左，1 = 在最右。 */
 export function shimmerPosition(startedAt: number, now = Date.now()): number {
@@ -118,7 +117,7 @@ function shimmerSgr(base: Rgb, t: number): string {
 	const key = `${base[0]},${base[1]},${base[2]}|${step}`;
 	const cached = shimmerSgrCache.get(key);
 	if (cached !== undefined) return cached;
-	const mixed = mixRgb(base, SHIMMER_HIGHLIGHT, step / SHIMMER_SGR_STEPS);
+	const mixed = mixRgb(base, SHIMMER_HIGHLIGHT_RGB, step / SHIMMER_SGR_STEPS);
 	const value = sgr(mixed);
 	if (shimmerSgrCache.size < 512) shimmerSgrCache.set(key, value);
 	return value;
