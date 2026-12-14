@@ -356,13 +356,13 @@ class SessionInfoPanel implements Component {
 	private openDropdown(field: EditableField): void {
 		if (field === "name") return;
 		if (!this.isIdle()) {
-			this.message = `${WARN_YELLOW}⚠ 正在生成，等这一轮结束再切换${RESET_FG}`;
+			this.message = fg24(WARN_YELLOW, "⚠ 正在生成，等这一轮结束再切换");
 			this.requestRender();
 			return;
 		}
 		const all = dropdownItemsFor(this.view, field);
 		if (all.length === 0) {
-			this.message = `${WARN_YELLOW}⚠ 没有可选项${RESET_FG}`;
+			this.message = fg24(WARN_YELLOW, "⚠ 没有可选项");
 			this.requestRender();
 			return;
 		}
@@ -705,7 +705,7 @@ class SessionInfoPanel implements Component {
 		// 会话名从此带上非法字符。
 		const name = Array.from(this.draft.replace(/\s+/g, " ").trim()).slice(0, 80).join("");
 		if (!name) {
-			this.message = `${WARN_YELLOW}⚠ 名称不能为空${RESET_FG}`;
+			this.message = fg24(WARN_YELLOW, "⚠ 名称不能为空");
 			this.editing = false;
 			this.requestRender();
 			return;
@@ -730,7 +730,7 @@ class SessionInfoPanel implements Component {
 		if (field === "name") return;
 
 		if (!this.isIdle()) {
-			this.message = `${WARN_YELLOW}⚠ 正在生成，等这一轮结束再切换${RESET_FG}`;
+			this.message = fg24(WARN_YELLOW, "⚠ 正在生成，等这一轮结束再切换");
 			this.requestRender();
 			return;
 		}
@@ -738,7 +738,7 @@ class SessionInfoPanel implements Component {
 		if (field === "model") {
 			const models = this.view.models;
 			if (models.length === 0) {
-				this.message = `${WARN_YELLOW}⚠ 没有可用模型${RESET_FG}`;
+				this.message = fg24(WARN_YELLOW, "⚠ 没有可用模型");
 				this.requestRender();
 				return;
 			}
