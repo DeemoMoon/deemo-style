@@ -54,15 +54,16 @@ function probeField(target: unknown, name: string): { ok: boolean; detail?: stri
 	return name in (target as object) ? { ok: true } : { ok: false, detail: "字段不存在" };
 }
 
-/** 探 `a.b.c` 路径上的每一层（用于 `ui.theme.selectList.selectedText` 这种）。 */
+/** 探 `a.b.c` 路径上的每一层。直接读取而不是用 `in`，兼容 pi 的稳定代理对象。 */
 function probePath(root: unknown, path: readonly string[]): { ok: boolean; detail?: string } {
 	let current: unknown = root;
 	for (const [index, key] of path.entries()) {
 		if (current === undefined || current === null) {
 			return { ok: false, detail: `第 ${index + 1} 层（${key}）不存在` };
 		}
-		if (!(key in (current as object))) return { ok: false, detail: `缺 ${key}` };
-		current = (current as AnyRecord)[key];
+		const next = (current as AnyRecord)[key];
+		if (next === undefined) return { ok: false, detail: `缺 ${key}` };
+		current = next;
 	}
 	return { ok: true };
 }
@@ -120,8 +121,8 @@ export function collectCompatReport(pi: ExtensionAPI, ctx: ExtensionContext): Co
 
 	// ---- ctx 与 sessionManager（面板/状态栏读的东西）----
 	const manager = (ctx as unknown as AnyRecord).sessionManager;
-	for (const name of ["mode", "cwd", "model", "ui", "getContextUsage", "isIdle", "getSystemPromptOptions"] as const) {
-		const result = name === "getContextUsage" || name === "isIdle" || name === "getSystemPromptOptions"
+	for (const name of ["mode", "cwd", "model", "ui", "getContextUsage", "isIdle"] as const) {
+		const result = name === "getContextUsage" || name === "isIdle"
 			? probeFunction(ctx, name)
 			: probeField(ctx, name);
 		rows.push(row("ctx", `ctx.${name}`, result));
@@ -142,8 +143,15 @@ export function collectCompatReport(pi: ExtensionAPI, ctx: ExtensionContext): Co
 		rows.push(row("ctx.ui", `ui.${name}`, probeFunction((ctx as unknown as AnyRecord).ui, name)));
 	}
 	rows.push(row("ctx.ui", "ui.theme.fg / ui.theme.bg", probeFunction(ctx.ui.theme, "fg")));
-	rows.push(row("ctx.ui", "ui.theme.fgAnsi / bgAnsi（主题 token 表）", probePath(ctx.ui.theme, ["fgAnsi"])));
-	rows.push(row("ctx.ui", "ui.theme.selectList.selectedText", probePath(ctx.ui.theme, ["selectList", "selectedText"])));
+	const fgAnsi = probePath(ctx.ui.theme, ["fgAnsi"]);
+	const bgAnsi = probePath(ctx.ui.theme, ["bgAnsi"]);
+	rows.push(row("ctx.ui", "ui.theme.fgAnsi / bgAnsi（主题 token 表）", {
+		ok: fgAnsi.ok && bgAnsi.ok,
+		detail: fgAnsi.ok ? bgAnsi.detail : fgAnsi.detail,
+	}));
+	// `selectList` 属于 CustomEditor 收到的 EditorTheme，不属于 ctx.ui.theme；
+	// 这里检查同一来源的公开工厂结果，避免把两个 Theme 形状混成一条假失败。
+	rows.push(row("pi 包导出", "getSelectListTheme().selectedText", probeFunction(getSelectListTheme(), "selectedText")));
 
 	// ---- 原型补丁目标（7 个原型 / 12 个槽位）----
 	const protos: ReadonlyArray<[string, unknown, readonly string[]]> = [

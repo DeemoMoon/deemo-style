@@ -2,6 +2,12 @@
 
 ## [未发布]
 
+### 兼容性自检误报修正
+
+- `ctx.getSystemPromptOptions` 不再从快捷键收到的 `ExtensionContext` 中探测；它只属于命令处理器上下文。
+- 主题 token 表改为直接读取 `ui.theme.fgAnsi` / `bgAnsi`，兼容 pi 的稳定主题代理（代理的 `in` 判断不暴露底层字段）。
+- `selectList.selectedText` 改从 `getSelectListTheme()` 的公开结果探测；它属于编辑器主题，不属于 `ctx.ui.theme`。
+
 ### 统一块内容窗口（`feat/unified-block-window`）
 
 - 新增 `content-window.ts`：运行中取尾部 4 个 visual rows；完成态有隐藏内容时显示顶部提示 + 3 个尾部 visual rows；无隐藏不显示提示，展开显示全文；隐藏数按终端宽度折行后的 visual rows 计算。

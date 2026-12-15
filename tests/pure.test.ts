@@ -838,6 +838,19 @@ test("兼容性自检：分组排版 / 汇总 / 当前 pi 上静态探测全绿"
 	// 实例相关组用空 stub 探出来必然是红的（stub 上没有这些 API），但那不影响静态组。
 	assert.ok(report.some((entry) => entry.group === "pi 实例"), "实例 API 也要列出来");
 	assert.ok(report.length > 30, `探测项不该太少：${report.length}`);
+
+	// pi 的 ui.theme 是稳定代理：`in` 不一定反映代理背后的 token 表，但直接读取可以。
+	// selectList 则属于 CustomEditor 的 EditorTheme，不应从 ctx.ui.theme 误探。
+	const proxyTheme = new Proxy(
+		{ fgAnsi: new Map<string, string>(), bgAnsi: new Map<string, string>() },
+		{ has: () => false },
+	);
+	const proxyReport = collectCompatReport({} as never, { mode: "tui", ui: { theme: proxyTheme } } as never);
+	assert.equal(
+		proxyReport.find((entry) => entry.label === "ui.theme.fgAnsi / bgAnsi（主题 token 表）")?.ok,
+		true,
+	);
+	assert.equal(proxyReport.some((entry) => entry.label === "ui.theme.selectList.selectedText"), false);
 });
 
 test("TpsEstimator：估算 / 首字延迟 / 校准 / 实时速度 / 落账值", async () => {
