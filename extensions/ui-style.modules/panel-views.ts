@@ -11,20 +11,24 @@ import { targetText, type ToolTarget } from "./tool-target.ts";
 /** 组合调用区的标题与正文；单个子代理也用它组合自己的视图。 */
 export class HeaderBodyView implements Component {
 	private readonly header: Component;
-	private readonly body: Component;
+	private readonly body: Component | (() => Component);
 
-	constructor(header: Component, body: Component) {
+	constructor(header: Component, body: Component | (() => Component)) {
 		this.header = header;
 		this.body = body;
 	}
 
 	invalidate(): void {
 		this.header.invalidate();
-		this.body.invalidate();
+		this.bodyView().invalidate();
 	}
 
 	render(width: number): string[] {
-		return [...this.header.render(width), ...this.body.render(width)];
+		return [...this.header.render(width), ...this.bodyView().render(width)];
+	}
+
+	private bodyView(): Component {
+		return typeof this.body === "function" ? this.body() : this.body;
 	}
 }
 

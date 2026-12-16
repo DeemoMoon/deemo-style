@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 291 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 298 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -108,6 +108,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 |---|---|
 | 助手消息 | 悬挂缩进 + 去背景 + 思考块折叠预览（带耗时、统一 4 行内容窗口 + 统一提示） |
 | 用户消息 | 黄色加粗 + 图标 + 整体左移一列；`###` 以上的标题改写成 `▸` |
+| 搜索结果 | `web_search` 的 `⎿` 正文显示查询词和逐引擎状态；结束状态、交付条数和结果入口放在标题。点「查看结果」打开与子代理共用的只读弹窗；旧数据或弹窗不可用仍可展开文本 |
 | 工具面板 | bash / read / write / edit / grep / find / ls / powershell / codemode / web 统一视觉：图标 + 工具名 + `⏱ 耗时` + `· N 行`；target 或 query/URL 与结果同属一个内容窗口，不进标题、不另画参数行；内置工具一色、注册工具另一色；运行中取尾 4 个 visual rows，完成态有隐藏时为顶部提示 + 3 个尾部 visual rows；展开显示全文（`write` 运行中显示完整的已知内容，web 保留段间空行）；`ls` 展开保留圆角框，路径与结果都在框内（大输出仍有上限）；标准工具显示时钟 |
 | `!` 命令 | `Bash` 图标 + 内置工具族色圆角框整块包裹（`!!` 用唯一灰）；同样有耗时；折叠 20 行，隐藏内容另加 1 行统一提示 |
 | 技能横幅 | 标题 `图标 技能名 · N tok`（摘要色）；折叠优先显示技能 frontmatter 描述，正文最多 3 个 visual rows，有隐藏时为提示 + 3 行，缺失时回退正文前 3 行；展开保留同一个标题、显示技能全文（没有 `[skill]` 与重复的技能名） |
@@ -261,7 +262,9 @@ extensions/ui-style.modules/
   subagent-data.ts  子代理数据层（纯函数，可单测）
   subagent-block.ts 子代理块渲染
   subagent-panel.ts 子代理面板外壳 / 渲染器注册
-  subagent-result-overlay.ts 子代理结果弹窗
+  result-overlay.ts         共享只读结果弹窗
+  subagent-result-overlay.ts 子代理结论适配
+  web-search-display.ts     搜索状态与最终交付结果适配
   editor.ts         输入框 + 工作中动画
   tps-estimator.ts  速度估算（tokens/char 校准、首字延迟、tok/s）+ 内容字符量级
   infobar.ts        输入框上方信息条
@@ -289,7 +292,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         291 个用例（pure 140 + behavior 151）+ static-check.mjs + run.sh
+tests/                         298 个用例（pure 141 + behavior 157）+ static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载

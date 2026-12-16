@@ -3128,7 +3128,7 @@ test("layoutBlockHeader：按行数 → 耗时 → 身份降级，1~200 列都�
 test("blockHeaderLine：错误只追加 ✗，标题色不变（类别色）", () => {
 	const spec = { icon: "\uF489", label: "Bash", accent: PALETTE_TOOL_CORE };
 	const plain = blockHeaderLine(spec, layoutBlockHeader(80, spec, {}), { running: false });
-	const failed = blockHeaderLine(spec, layoutBlockHeader(80, spec, {}), { running: false, error: true });
+	const failed = blockHeaderLine(spec, layoutBlockHeader(80, spec, {}, { error: true }), { running: false });
 	assert.ok(stripAnsi(failed).includes("Bash ✗"), `错误标记紧跟工具名：${stripAnsi(failed)}`);
 	assert.equal(stripAnsi(plain).includes("✗"), false);
 	const fg = (line: string) => line.match(/\x1b\[38;2;(\d+;\d+;\d+)m/u)?.[1];
@@ -3141,9 +3141,19 @@ test("layoutBlockHeader：错误态的 ` ✗` 计入宽度预算，窄宽也不�
 	const parts = { clock: "1.2s", lines: "20 行" };
 	for (let width = visibleWidth(UI_INDENT) + visibleWidth("\uF489 Bash ✗"); width <= 200; width++) {
 		const layout = layoutBlockHeader(width, spec, parts, { error: true });
-		const line = stripAnsi(blockHeaderLine(spec, layout, { running: false, error: true }));
+		const line = stripAnsi(blockHeaderLine(spec, layout, { running: false }));
 		assert.ok(visibleWidth(UI_INDENT + line) <= width, `width=${width} 错误态超宽：${line}`);
 	}
+});
+
+test("结构化失败摘要和红叉共用同一份标题布局判定", () => {
+	const width = 18;
+	const spec = { label: "Search", accent: PALETTE_TOOL_REGISTERED };
+	const options = { running: false, error: true };
+	const layout = layoutBlockHeader(width, spec, { summary: { text: "搜索失败" } }, options);
+	const line = stripAnsi(UI_INDENT + blockHeaderLine(spec, layout, options));
+	assert.equal(line, " Search · 搜索失败");
+	assert.ok(visibleWidth(line) <= width);
 });
 
 // ---------------------------------------------------------------------------

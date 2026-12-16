@@ -79,7 +79,7 @@ import { textVersion } from "./content-version.ts";
 import { CachedView } from "./tail.ts";
 import { HeaderBodyView } from "./panel-views.ts";
 import { hitRateText } from "./context-bar.ts";
-import { captureOverlayUi, showChildResultOverlay } from "./subagent-result-overlay.ts";
+import { showChildResultOverlay } from "./subagent-result-overlay.ts";
 import { SIGNATURE_TICK_FAST_MS } from "./motion.ts";
 import { expandKey } from "./pi-shapes.ts";
 import {
@@ -806,8 +806,6 @@ export function subagentPanel(): {
 /** 注册 subagent 面板渲染器（只有 subagent 命中，其余交还 pi）。 */
 export function registerSubagentPanel(pi: ExtensionAPI): void {
 	if (typeof pi.registerToolRenderer !== "function") return;
-	// 结果弹窗要用 ctx.ui.custom，而渲染器里拿不到 ctx —— 在事件里存一份引用。
-	captureOverlayUi(pi);
 	// 只有 subagent 命中这个渲染器，其余工具交还 pi。
 	pi.registerToolRenderer((toolName, next) => {
 		if (toolName !== "subagent") return next();

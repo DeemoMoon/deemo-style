@@ -2,7 +2,7 @@
 import type { Component } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { cleanText } from "./ansi.ts";
-import { BlockHeaderView } from "./block-header.ts";
+import { BlockHeaderView, layoutBlockHeader, type BlockHeaderParts } from "./block-header.ts";
 import { clockText, getTimerState, MIN_EXEC_CLOCK_MS, touchClock, type BlockClock } from "./block-clock.ts";
 import { HeaderBodyView, ToolBodyView } from "./panel-views.ts";
 import { hiddenLinesHint, type RenderResultOptionsLike, type ToolRenderContextLike, type ToolResultLike } from "./pi-shapes.ts";
@@ -44,6 +44,13 @@ interface PanelSource {
 	completed(result: ToolResultLike, args: unknown): string | undefined;
 }
 
+interface ToolPresentation {
+	header?: BlockHeaderParts;
+	body: Component;
+}
+
+type PresentResult = (result: ToolResultLike, frame: RenderResultOptionsLike, theme: Theme, context: ToolRenderContextLike) => ToolPresentation | undefined;
+
 export interface ToolPanelOptions {
 	target?: (args: unknown) => ToolTarget | undefined;
 	emptyLabel?: string;
@@ -54,6 +61,8 @@ export interface ToolPanelOptions {
 	colorize?: (line: string) => string;
 	/** 每个块独立的工具专属正文来源。普通工具直接使用结果文本。 */
 	createSource?: () => PanelSource;
+	/** 结构化显示数据的适配器；无法识别时交给同一块的文本窗口。 */
+	createPresentation?: () => PresentResult;
 }
 
 interface ToolPanelState extends BlockClock {
@@ -63,6 +72,8 @@ interface ToolPanelState extends BlockClock {
 	partial?: string;
 	partialRevision?: number;
 	resultLines?: number;
+	present?: PresentResult;
+	presentation?: ToolPresentation;
 }
 
 function setPartial(state: ToolPanelState, text: string | undefined): void {
@@ -90,6 +101,7 @@ interface ToolPanelRenderer {
  * 有目标/占位；结果区只写入同一份正文。结束后结果区接管，历史直接渲染仍有正文。
  */
 export function createToolPanel(spec: ToolPanelSpec, options: ToolPanelOptions = {}): ToolPanelRenderer {
+	const headerSpec = { icon: spec.icon, label: spec.label, accent: toolAccent(spec.toolName) };
 	const targetOf = options.target ?? ((args: unknown) => toolTarget(spec.toolName, args));
 	const bodyOptions = (target: ToolTarget | undefined, running: boolean, expanded: boolean) => ({
 		target, running, expanded, expandedBox: options.expandedBox, skipEmptyLines: options.skipEmptyLines,
@@ -97,6 +109,7 @@ export function createToolPanel(spec: ToolPanelSpec, options: ToolPanelOptions =
 	const stateOf = (context: ToolRenderContextLike): ToolPanelState => {
 		const state = getTimerState(context) as ToolPanelState;
 		if (options.createSource && state.source === undefined) state.source = options.createSource();
+		if (options.createPresentation && state.present === undefined) state.present = options.createPresentation();
 		return state;
 	};
 
@@ -108,20 +121,22 @@ export function createToolPanel(spec: ToolPanelSpec, options: ToolPanelOptions =
 			if (state.args !== args) {
 				state.args = args;
 				setPartial(state, undefined);
+				state.presentation = undefined;
 			}
 			state.callOwnsBody = context.isPartial;
 			const header = new BlockHeaderView(
-				{ icon: spec.icon, label: spec.label, accent: toolAccent(spec.toolName) },
+				headerSpec,
 				() => ({
 					clock: duration(state, context),
-					lines: state.resultLines ? `${state.resultLines} 行` : undefined,
+					lines: state.presentation === undefined && state.resultLines ? `${state.resultLines} 行` : undefined,
+					...state.presentation?.header,
 				}),
 				{ running: context.isPartial && state.endedAt === undefined, startedAt: state.startedAt, error: context.isError === true },
 			);
 			if (!state.callOwnsBody) return header;
 
 			const preview = state.source?.preview(args, context);
-			return new HeaderBodyView(header, new ToolBodyView(
+			const textBody = new ToolBodyView(
 				() => {
 					if (state.partial) return { text: state.partial, isError: context.isError };
 					if (preview?.text.trim()) return { ...preview, colorize: options.colorize };
@@ -132,12 +147,15 @@ export function createToolPanel(spec: ToolPanelSpec, options: ToolPanelOptions =
 					...bodyOptions(targetOf(args), true, context.expanded),
 					version: () => state.partialRevision ?? 0,
 				},
-			));
+			);
+			return new HeaderBodyView(header, state.present ? () => state.presentation?.body ?? textBody : textBody);
 		},
 		renderResult(result, frame, theme, context) {
 			const state = stateOf(context);
 			const args = context.args ?? state.args;
+			state.presentation = state.present?.(result, frame, theme, context);
 			if (frame.isPartial) {
+				if (state.presentation) return state.callOwnsBody ? setText(context, "") : state.presentation.body;
 				const output = frame.expanded ? resultOutput(result) : liveOutputText(result);
 				const text = output.trim() === "" ? "" : output;
 				setPartial(state, text);
@@ -152,12 +170,14 @@ export function createToolPanel(spec: ToolPanelSpec, options: ToolPanelOptions =
 			touchClock(state, false);
 			state.callOwnsBody = false;
 			setPartial(state, undefined);
+			const presentation = state.presentation;
+			if (presentation && !presentation.header?.action) return presentation.body;
 			const source = context.isError ? undefined : state.source?.completed(result, args);
 			const text = (source ?? resultOutput(result)).replace(/\n+$/u, "");
 			state.resultLines = countTextLines(text);
 			const empty = text.trim() === "";
 			const label = options.emptyLabel ?? (context.isError ? "执行失败" : "(无输出)");
-			return new ToolBodyView(() => ({
+			const textBody = new ToolBodyView(() => ({
 				text: empty ? label : text,
 				isError: context.isError,
 				muted: empty,
@@ -166,6 +186,19 @@ export function createToolPanel(spec: ToolPanelSpec, options: ToolPanelOptions =
 				...bodyOptions(targetOf(args), false, frame.expanded),
 				hint: (hidden) => hiddenLinesHint(hidden, context.keyHint),
 			});
+			const structuredHeader = presentation?.header;
+			if (!presentation || !structuredHeader) return textBody;
+			return {
+				render(width) {
+					// 入口随宽度消失时，仍用原展开键访问文本；调整宽度即可恢复结构化视图。
+					const layout = layoutBlockHeader(width, headerSpec, structuredHeader, { error: context.isError });
+					return (layout.action ? presentation.body : textBody).render(width);
+				},
+				invalidate() {
+					presentation.body.invalidate();
+					textBody.invalidate();
+				},
+			};
 		},
 	};
 }

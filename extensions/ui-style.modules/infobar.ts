@@ -148,7 +148,7 @@ export function speedIcon(speed: number | undefined): { glyph: string; color: st
 
 class InfoBarWidget implements Component {
 	// 显式字段：不用 TS“参数属性”写法（不可擦除语法，node 的 strip-only / tsc
-	// `--erasableSyntaxOnly` 都会报错；项目约定见 subagent-result-overlay.ts）。
+	// `--erasableSyntaxOnly` 都会报错；项目约定见 result-overlay.ts）。
 	private readonly tui: TUI;
 	private readonly theme: Theme;
 	private readonly tps: TpsState;
@@ -257,7 +257,7 @@ class InfoBarWidget implements Component {
 	}
 }
 
-export function setupInfoBar(pi: ExtensionAPI): void {
+export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void {
 	const tps = createTpsState();
 	const task: TaskTimer = { startedAt: undefined, endedAt: undefined, running: false };
 	const turn: TurnStats = { input: 0, output: 0, hasUsage: false };
@@ -434,6 +434,7 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 		ctx.ui.setWidget(
 			WIDGET_KEY,
 			(ui, theme) => {
+				onTui?.(ui);
 				tui = ui;
 				return new InfoBarWidget(
 					ui,

@@ -553,7 +553,7 @@ class StatusLineFooter implements Component {
 	}
 }
 
-export function setupStatusline(pi: ExtensionAPI): void {
+export function setupStatusline(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void {
 	let footer: StatusLineFooter | undefined;
 
 	const refresh = () => footer?.refresh();
@@ -568,6 +568,7 @@ export function setupStatusline(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
 		ctx.ui.setFooter((tui, theme, footerData) => {
+			onTui?.(tui);
 			footer = new StatusLineFooter(
 				tui,
 				theme,

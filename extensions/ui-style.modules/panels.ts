@@ -5,6 +5,7 @@ import { colorizeDiffLine, computeEditPreview, getPreviewInput } from "./edit-pr
 import { cleanedTailText, createToolPanel, type ToolPanelOptions, type ToolPanelSpec } from "./panel-kit.ts";
 import { ICON_BASH, ICON_EDIT, ICON_READ, ICON_SEARCH, ICON_WEB, ICON_WRITE } from "./theme.ts";
 import { normalizeNewlines } from "./text-preview.ts";
+import { createWebSearchPresentation } from "./web-search-display.ts";
 
 const writeOptions: ToolPanelOptions = {
 	emptyLabel: "(空内容)",
@@ -99,7 +100,7 @@ const PANEL_SPECS: Record<string, Omit<ToolPanelSpec, "toolName"> & { options?: 
 	find: { icon: ICON_SEARCH, label: "Find" },
 	powershell: { icon: ICON_SEARCH, label: "PowerShell" },
 	ls: { icon: ICON_SEARCH, label: "Ls", options: { expandedBox: true } },
-	web_search: { icon: ICON_WEB, label: "Search", options: webOptions("query", "(无结果)") },
+	web_search: { icon: ICON_WEB, label: "Search", options: { ...webOptions("query", "(无结果)"), createPresentation: createWebSearchPresentation } },
 	web_fetch: { icon: ICON_WEB, label: "Fetch", options: webOptions("url", "(无内容)") },
 };
 

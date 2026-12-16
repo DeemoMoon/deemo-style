@@ -28,6 +28,7 @@ const {
 	PALETTE_THINK,
 	PALETTE_TOOL_CORE,
 	PALETTE_TOOL_REGISTERED,
+	PALETTE_SEARCH_INACTIVE,
 	PALETTE_SUMMARY,
 	PALETTE_COMPACTION,
 	BREATH_YELLOW_RGB,
@@ -5081,7 +5082,7 @@ test("subagent 面板：运行中也能展开（Ctrl+O / 鼠标点击都走 setE
 
 test("子代理结果弹窗：完成后点击某个块 → 弹窗只显示结论（无执行过程）", async () => {
 	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	const overlayMod = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
+	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
 
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
@@ -5166,7 +5167,7 @@ test("子代理结果弹窗：完成后点击某个块 → 弹窗只显示结论
 
 test("子代理结果弹窗：单个模式点击整块也能弹出结论", async () => {
 	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	const overlayMod = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
+	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
 	const panel = resolver("subagent", () => undefined);
@@ -5217,7 +5218,7 @@ test("子代理结果弹窗：单个模式点击整块也能弹出结论", async
 
 test("子代理结果弹窗：按内容自动尺寸，且 Esc/q 通过输入监听一定能关", async () => {
 	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	const overlayMod = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
+	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
 
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
@@ -5279,9 +5280,10 @@ test("子代理结果弹窗：按内容自动尺寸，且 Esc/q 通过输入监�
 	assert.equal(height, 1 + 4, `1 行内容 + 上下边框 = 5，实际 ${height}`);
 
 	// ③ 长内容：宽度封顶 100、高度不超终端
+	const { childLastTextOutput } = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
 	const longChild = mkChild("很长的结论".repeat(60));
 	const longOverlay = new (component.constructor)({
-		payload: { title: "t", body: overlayMod.childLastTextOutput(longChild) },
+		payload: { title: "t", body: childLastTextOutput(longChild) },
 		theme: { fg: (_t, x) => x },
 		done: () => {},
 		cols: 200,
@@ -5323,9 +5325,8 @@ test("子代理结果弹窗：按内容自动尺寸，且 Esc/q 通过输入监�
 });
 
 test("子代理结果弹窗：滚轮滚动生效、连点只开一个窗口", async () => {
-	const { ChildResultOverlay, wheelDirection, setOverlayUiForTest, showChildResultOverlay } = await import(
-		"../extensions/ui-style.modules/subagent-result-overlay.ts"
-	);
+	const { ResultOverlay, wheelDirection, setOverlayUiForTest } = await import("../extensions/ui-style.modules/result-overlay.ts");
+	const { showChildResultOverlay } = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
 
 	// ① 滚轮方向解析（SGR 鼠标序列）
 	assert.equal(wheelDirection("\x1b[<64;10;5M"), -1, "64 = 滚轮上");
@@ -5336,7 +5337,7 @@ test("子代理结果弹窗：滚轮滚动生效、连点只开一个窗口", as
 
 	// ② 滚轮真的滚动内容（长结论 + 矮终端，必须滚动才看得到后面）
 	const body = Array.from({ length: 30 }, (_, i) => `第 ${i + 1} 行结论`).join("\n");
-	const overlay = new ChildResultOverlay({
+	const overlay = new ResultOverlay({
 		payload: { title: "t", body },
 		theme: { fg: (_t, x) => x },
 		done: () => {},
@@ -5485,7 +5486,7 @@ test("信息面板：显示会话创建的具体日期时间（拿不到时退�
 });
 
 test("子代理结果弹窗：结论按 markdown 渲染（语法符号被消费，不是原始文本）", async () => {
-	const { ChildResultOverlay } = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
+	const { ResultOverlay } = await import("../extensions/ui-style.modules/result-overlay.ts");
 	const body = [
 		"## 结论",
 		"",
@@ -5494,7 +5495,7 @@ test("子代理结果弹窗：结论按 markdown 渲染（语法符号被消费�
 		"- 参数类型不匹配",
 		"- 未处理 undefined",
 	].join("\n");
-	const overlay = new ChildResultOverlay({
+	const overlay = new ResultOverlay({
 		payload: { title: "scout", body },
 		theme,
 		done: () => {},
@@ -5650,6 +5651,208 @@ test("web 工具标题恒为 Search/Fetch（运行/完成/回放同一名）", (
 	// 其它面板同样是固定工具名
 	assert.match(label("bash", running({ command: "ls" }, 500)), /Bash/);
 	assert.match(label("bash", finished({ command: "ls" })), /Bash/);
+});
+
+function structuredSearch(patch = {}) {
+	return {
+		version: 1, query: "Pi 工具渲染", limit: 10, status: "completed", elapsedMs: 2300,
+		hits: [{ title: "PI-RESULT-TITLE", url: "https://example.com/pi", snippet: "Sample snippet", engines: ["exa"] }],
+		resultCount: 1, engines: [{ id: "exa", label: "Exa", status: "completed", elapsedMs: 850, resultCount: 6 }],
+		degraded: [], partialFailures: [], enginesUsed: ["exa"], omitted: 0,
+		...patch,
+	};
+}
+
+test("Search：真实工具块从标题入口打开最终结果，点其它位置仍展开", async () => {
+	const { registerToolRenderers } = await import("../extensions/ui-style.modules/panels.ts");
+	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
+	let resolve;
+	registerToolRenderers({ registerToolRenderer(fn) { resolve = fn; } });
+	const opened = [];
+	overlayMod.setOverlayUiForTest({
+		custom: async (factory) => {
+			opened.push(factory({ terminal: { columns: 100, rows: 24 } }, theme, {}, () => {}));
+		},
+	});
+	try {
+		const tool = new piMain.ToolExecutionComponent(
+			"web_search", "structured-search", { query: "Pi 工具渲染" }, {},
+			resolve("web_search", () => undefined), { requestRender() {} }, "/tmp",
+		);
+		tool.updateResult({ content: [{ type: "text", text: "RAW-RESULT-TEXT" }], details: structuredSearch(), isError: false });
+		const width = 100;
+		const rows = tool.render(width).map(strip);
+		const y = rows.findIndex((row) => row.includes("Search"));
+		const title = rows[y];
+		assert.match(title, /Search.*2\.3s.*最终交付 1 条.*查看结果/);
+		assert.equal(rows.filter((row) => row.includes("最终交付")).length, 1);
+		assert.match(rows.join("\n"), /⎿.*Pi 工具渲染[\s\S]*✓.*Exa.*6 条/);
+		assert.doesNotMatch(rows.join("\n"), /RAW-RESULT-TEXT|PI-RESULT-TITLE/);
+
+		const click = (x) => tool.handleMouse({ type: "click", button: "left", x, y, width, height: rows.length, screenX: x, screenY: y });
+		assert.equal(click(4)?.handled, true, "标题其它位置仍由宿主展开");
+		assert.equal(opened.length, 0);
+		const currentTitle = strip(tool.render(width)[y]);
+		const x = visibleWidth(currentTitle.slice(0, currentTitle.indexOf("查看结果")));
+		assert.equal(click(x)?.handled, true);
+		assert.equal(opened.length, 1);
+		const popup = opened[0].render(width).map(strip).join("\n");
+		assert.match(popup, /PI-RESULT-TITLE/);
+		assert.match(popup, /Sample snippet/);
+		assert.doesNotMatch(popup, /RAW-RESULT-TEXT|Exa.*完成/);
+		opened[0].handleInput("q");
+
+		const narrow = 18;
+		const compact = tool.render(narrow).map(strip);
+		assert.ok(compact.every((row) => visibleWidth(row) <= narrow));
+		assert.match(compact[y], /Search.*↗/);
+		const arrowX = visibleWidth(compact[y].slice(0, compact[y].indexOf("↗")));
+		assert.equal(tool.handleMouse({ type: "click", button: "left", x: arrowX, y, width: narrow,
+			height: compact.length, screenX: arrowX, screenY: y })?.handled, true);
+		assert.equal(opened.length, 2);
+		opened[1].handleInput("q");
+
+		overlayMod.setOverlayUiForTest({ custom: async () => { throw new Error("overlay not supported"); } });
+		tool.setExpanded(false);
+		const beforeFallback = strip(tool.render(width)[y]);
+		click(visibleWidth(beforeFallback.slice(0, beforeFallback.indexOf("查看结果"))));
+		await new Promise((resolve) => setImmediate(resolve));
+		const afterFallback = tool.render(width).map(strip).join("\n");
+		assert.doesNotMatch(afterFallback, /查看结果/);
+		assert.match(afterFallback, /RAW-RESULT-TEXT/);
+	} finally {
+		overlayMod.setOverlayUiForTest(undefined);
+	}
+});
+
+test("Search：regular 或窄到没有入口时，原展开操作仍能读取结果", async () => {
+	const { registerToolRenderers } = await import("../extensions/ui-style.modules/panels.ts");
+	const { setOverlayUiForTest } = await import("../extensions/ui-style.modules/result-overlay.ts");
+	let resolve;
+	registerToolRenderers({ registerToolRenderer(fn) { resolve = fn; } });
+	try {
+		for (const [mode, width] of [["fullscreen", 11], ["regular", 100]]) {
+			setOverlayUiForTest({ custom: async () => assert.fail("不应试图打开弹窗") }, { mode });
+			const tool = new piMain.ToolExecutionComponent("web_search", "keyboard-search", { query: "Pi 工具渲染" },
+				{}, resolve("web_search", () => undefined), { requestRender() {} }, "/tmp");
+			tool.updateResult({
+				content: [{ type: "text", text: "raw\n\nhit\n\n1\n\n2\n\n3\n\n4" }],
+				details: structuredSearch(), isError: false,
+			});
+			assert.doesNotMatch(tool.render(width).map(strip).join("\n"), /查看结果|↗/);
+			tool.setExpanded(true);
+			const rows = tool.render(width).map(strip);
+			assert.match(rows.join("\n"), /raw[\s\S]*hit/, `[${mode}, ${width}] 展开退回文本`);
+			assert.ok(rows.every((row) => visibleWidth(row) <= width));
+			if (mode === "fullscreen") {
+				const resized = tool.render(100).map(strip).join("\n");
+				assert.match(resized, /查看结果/);
+				assert.doesNotMatch(resized, /raw/);
+			}
+		}
+	} finally {
+		setOverlayUiForTest(undefined);
+	}
+});
+
+test("结果弹窗：宿主在 factory 之后拒绝挂载，立即恢复普通输入", async () => {
+	const { setOverlayUiForTest, showResultOverlay } = await import("../extensions/ui-style.modules/result-overlay.ts");
+	const listeners = new Set();
+	let retained;
+	setOverlayUiForTest({
+		onTerminalInput(fn) {
+			retained = fn;
+			listeners.add(fn);
+			return () => listeners.delete(fn);
+		},
+		custom: async (factory) => {
+			factory({ terminal: { columns: 100, rows: 24 } }, theme, {}, () => {});
+			assert.equal(listeners.size, 1, "失败前监听已注册");
+			throw new Error("host rejected overlay");
+		},
+	});
+	try {
+		await assert.rejects(showResultOverlay({ title: "Search", body: "result" }), /host rejected overlay/);
+		assert.equal(listeners.size, 0, "拒绝挂载后输入监听必须移除");
+		assert.equal(retained("a"), undefined, "已排队的回调也不再吞键");
+	} finally {
+		setOverlayUiForTest(undefined);
+	}
+});
+
+test("Search：逐引擎状态原位更新，运行符号和已知耗时跟随节拍", () => {
+	const tool = new piMain.ToolExecutionComponent("web_search", "progress", { query: "Pi 工具渲染" }, {},
+		resolvePanel("web_search", () => undefined), { requestRender() {} }, "/tmp");
+	const engines = [
+		{ id: "exa", label: "Exa", status: "running", elapsedMs: 800 },
+		{ id: "tavily", label: "Tavily", status: "pending" },
+	];
+	const update = (engines) => tool.updateResult({
+		content: [{ type: "text", text: "Searching the web..." }], isError: false,
+		details: structuredSearch({ status: "running", engines, hits: [], resultCount: 0, elapsedMs: 900 }),
+	}, true);
+	const saved = Date.now;
+	try {
+		Date.now = () => 20_000;
+		update(engines);
+		const first = tool.render(80).map(strip).join("\n");
+		assert.match(first, /Exa +运行中.*800ms[\s\S]*○ Tavily +等待中/);
+		assert.doesNotMatch(first, /Searching the web|查看结果/);
+		Date.now = () => 20_300;
+		const moved = tool.render(80).map(strip).join("\n");
+		assert.notEqual(first.match(/(\S) Exa/)?.[1], moved.match(/(\S) Exa/)?.[1]);
+		assert.match(moved, /Exa +运行中.*1\.1s/);
+		update([engines[1], { ...engines[0], status: "completed", elapsedMs: 1100, resultCount: 0 }]);
+		const finalRows = tool.render(80);
+		assert.match(finalRows.map(strip).join("\n"), /✓ Exa +完成.*0 条[\s\S]*○ Tavily +等待中/);
+		assert.ok(finalRows.some((row) => row.includes(sgr(PALETTE_OK) + "✓")));
+		assert.ok(finalRows.some((row) => row.includes(sgr(PALETTE_TOOL_REGISTERED) + "○")));
+	} finally {
+		Date.now = saved;
+	}
+});
+
+test("Search：零结果、失败和取消只在标题报状态，展开补充引擎诊断", () => {
+	const tool = new piMain.ToolExecutionComponent("web_search", "diagnostics", {}, {},
+		resolvePanel("web_search", () => undefined), { requestRender() {} }, "/tmp");
+	const engines = [
+		{ id: "a", label: "Engine A", status: "completed", resultCount: 0 },
+		{ id: "b", label: "Engine B", status: "failed", reason: "timeout-detail" },
+		{ id: "c", label: "Engine C", status: "skipped", reason: "skipped-detail" },
+		{ id: "d", label: "Engine D", status: "cancelled" },
+	];
+	for (const [status, label] of [["completed", "最终交付 0 条"], ["failed", "搜索失败"], ["cancelled", "已取消"]]) {
+		tool.setExpanded(false);
+		tool.updateResult({
+			content: [{ type: "text", text: "FALLBACK" }], isError: status === "failed",
+			details: structuredSearch({ status, hits: [], resultCount: 0, engines, degraded: ["filter-detail"],
+				error: status === "failed" ? "call-error-detail" : undefined }),
+		});
+		const folded = tool.render(80);
+		const plain = folded.map(strip);
+		assert.ok(plain.find((row) => row.includes("Search"))?.includes(label));
+		assert.doesNotMatch(plain.join("\n"), /查看结果|timeout-detail|skipped-detail|filter-detail|call-error-detail|FALLBACK/);
+		assert.ok(folded.some((row) => row.includes(sgr(PALETTE_BAD) + "✗")));
+		assert.ok(folded.some((row) => row.includes(sgr(PALETTE_SEARCH_INACTIVE) + "–")));
+		assert.ok(folded.some((row) => row.includes(sgr(PALETTE_SEARCH_INACTIVE) + "⊘")));
+		tool.setExpanded(true);
+		const expanded = tool.render(80).map(strip).join("\n");
+		assert.match(expanded, /timeout-detail[\s\S]*skipped-detail[\s\S]*filter-detail/);
+		if (status === "failed") assert.match(expanded, /call-error-detail/);
+	}
+});
+
+test("Search：未知契约和无弹窗时保留可展开的原结果", () => {
+	const tool = new piMain.ToolExecutionComponent("web_search", "fallback", { query: "test" }, {},
+		resolvePanel("web_search", () => undefined), { requestRender() {} }, "/tmp");
+	for (const details of [structuredSearch(), structuredSearch({ version: 999 }), structuredSearch({ hits: null })]) {
+		tool.updateResult({ content: [{ type: "text", text: "FIRST-RESULT\n\nSECOND-RESULT" }], details, isError: false });
+		tool.setExpanded(true);
+		const rows = tool.render(80).map(strip);
+		assert.doesNotMatch(rows.join("\n"), /查看结果|最终交付/);
+		assert.deepEqual(rows.slice(rows.findIndex((row) => row.includes("FIRST-RESULT"))).map((row) => row.trim()),
+			["FIRST-RESULT", "", "SECOND-RESULT"]);
+	}
 });
 
 test("web 工具：展开保留段间空行，折叠不计空行", () => {

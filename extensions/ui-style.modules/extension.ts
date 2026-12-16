@@ -56,6 +56,7 @@ import {
 } from "./assistant.ts";
 import { resetThinkingTimings } from "./thinking-preview.ts";
 import { registerToolRenderers } from "./panels.ts";
+import { captureOverlayUi, observeResultOverlayTui } from "./result-overlay.ts";
 import { registerSubagentPanel } from "./subagent-panel.ts";
 import {
 	patchSummaryBlocks,
@@ -113,6 +114,7 @@ export default function (pi: ExtensionAPI): void {
 	}
 	if (capabilityPlan.bashExecBox?.install === true) withPrototypePatch(pi, patchBashExec, unpatchBashExec);
 
+	if (FEATURES.toolPanels || FEATURES.subagentPanel) captureOverlayUi(pi);
 	if (FEATURES.toolPanels) registerToolRenderers(pi);
 	if (FEATURES.subagentPanel) registerSubagentPanel(pi);
 	if (capabilityPlan.summaryBlocks?.install === true) {
@@ -129,8 +131,9 @@ export default function (pi: ExtensionAPI): void {
 		setupMarkdownTransforms(pi, { userMessage: capabilityPlan.userMessage?.install === true });
 	}
 	if (capabilityPlan.roundedEditor?.install === true) setupRoundedEditor(pi);
-	if (FEATURES.infoBar) setupInfoBar(pi);
-	if (FEATURES.statusline) setupStatusline(pi);
+	const observeTui = FEATURES.toolPanels ? observeResultOverlayTui : undefined;
+	if (FEATURES.infoBar) setupInfoBar(pi, observeTui);
+	if (FEATURES.statusline) setupStatusline(pi, observeTui);
 	if (FEATURES.startupHeader) setupStartupHeader(pi);
 	if (FEATURES.jumpToReplyStart && capabilityPlan.assistantStyle?.install === true) setupJumpToReplyStart(pi);
 	if (FEATURES.sessionInfoPanel) setupSessionInfoPanel(pi);

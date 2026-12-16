@@ -21,7 +21,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `theme.ts` | `FEATURES` 开关、对齐系统、配色/图标常量、`⎿` 连接符、颜色基元（`sgr` / `fg24` / `mixRgb` / `perCharGradient`）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（`prototype-patch.ts`）与扫光/节拍（`motion.ts`）；把 pi `Theme` 拼成 Markdown 主题的渲染适配在 `markdown-theme.ts` |
 | `theme-palette.ts` | **统一色板注入**：`applyThemePalette(theme)` / `restoreThemePalette()` 把新色板写进/还原 pi `Theme` 的 `fgAnsi`/`bgAnsi` token（主色、唯一灰、状态三色、`md*`、`userMessageText/Bg`）；`setupThemePalette(pi)` 把它接到 `session_start` 注入 / `session_shutdown` 还原，由独立 `FEATURES.themePalette` 控制（与用户消息样式解耦）。用户金是唯一深/浅双值色（`userColorFor(theme.appearance)`；其余 token 单值）；复用 `patchMapSlots` 槽位记账、多个 Theme 实例逐个还原；token 清单由 `themePaletteFgTokens` / `themePaletteBgTokens` 的键派生，`refreshThemePalette` 只在 token 表（`fgAnsi`/`bgAnsi`，随 Theme 实例一起新建）变化时重写——pi 的 `ui.theme` 是稳定代理，换主题时对象不变，按它判重会漏刷 |
 | `block-clock.ts` | **块时钟**：`BlockClock` / `TimerState` / `getTimerState`（只存时间戳，耗时渲染时现算）、`touchClock`（幂等打点）、`clockElapsedMs` / `clockText` / `execClockText` / `liveClockText`（首帧阈值 + 定格）、`liveTitle` / `blockTitle`（统一块标题） |
-| `block-header.ts` | **共享块标题视图**：`BlockHeaderView`（带缓存，每帧现取耗时/行数，running 时整行扫光）、`layoutBlockHeader`（标题只显示身份、已知耗时与正文行数，任何宽度都不超宽）、`blockHeaderLine`（拼行，错误只追加 ` ✗`、不改类别色）。工具 target 不在标题重复，而由内容窗口渲染 |
+| `block-header.ts` | **共享块标题视图**：`BlockHeaderView`（带缓存，每帧现取耗时/行数，running 时整行扫光）、`layoutBlockHeader`（决定标题片段、错误标记和可点击入口是否放得下）、`blockHeaderLine`（按布局拼行、不改类别色）。工具 target 不在标题重复，而由内容窗口渲染 |
 | `tool-target.ts` | **工具 target 取数（纯逻辑）**：`toolTarget`（按工具名 + args 取路径 / 命令首行 / pattern，未知工具回退首个非空字符串参数，web 显式不给 target）、`targetText`（路径 home 缩写 + 左省略保末尾、自由文本折叠空白 + 右截断，用于 `⎿` 内容首部）、`toolAccent` / `isCoreTool`（内置工具族 vs 注册工具族） |
 | `text-preview.ts` | **纯文本处理**：`takeTail`（字符/字节、按行/按 SGR/代理对对齐）、`normalizeNewlines` / `shortenTail` / `countTextLines` |
 | `connector-text.ts` | **⎿ 连接符拼行**：`connectorLines` 按宽度换行或截断，拼缩进、连接符和可选 hang 前缀 |
@@ -41,7 +41,9 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `subagent-data.ts` | 子代理面板的**数据层**：details 形状、图标常量、纯函数（状态标记 / 耗时 / 底行 / 标题 / display items / 过程摘要），可单测；块缓存签名收 `now`（不读墙钟）（结论取头 `conclusionHead` 已移回 `text.ts`） |
 | `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 标题色按块区分（压缩 `PALETTE_COMPACTION`、分支摘要 `PALETTE_SUMMARY`）+ `⎿` 统一 4 行内容窗口 + 全文展开；压缩标题带可信的 before/after token 与减少百分比，另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」，提示用警告色） |
 | `subagent-block.ts` | **子代理块渲染**：`AgentBlockView`（块标题（注册工具色）→ 完整警告色「任务」前缀 → `content-window.ts` 的实时输出 / 结论 / 错误证据窗口 → 过程摘要 → 底行）与行拼装助手；单个/并行/链式共用，保留并行折叠态 3 行紧凑布局 |
-| `subagent-result-overlay.ts` | 子代理结果弹窗（只读结论 + 鼠标/键盘/滚轮） |
+| `result-overlay.ts` | 共享只读结果弹窗（鼠标/键盘/滚轮、会话及失败清理）；搜索入口通过现有 Widget 或 Footer 提供的公开 `TUI.mode` 确认鼠标路由 |
+| `subagent-result-overlay.ts` | 子代理结论与失败证据适配 |
+| `web-search-display.ts` | `web_search` 公开展示数据适配：引擎状态、结束标题与最终结果 |
 | `subagent-panel.ts` | **子代理面板外壳**：`HeaderView`（call 区标题+完成态任务）、单个模式共享的 `SingleCallWindow` / 底行视图、进度点与状态行、窗口选择（并行固定前 3 块 / 链式只看当前步）、块渲染缓存、渲染器注册；单个 partial 结果只更新调用区正文，不重复绘制 |
 | `edit-preview.ts` | edit 工具的**执行中 diff 预览**：参数归一、与 pi edit 同语义的精确/fuzzy 匹配、唯一命中/重叠检查、unified diff（`+` / `-` 行用成功 / 错误色）；独立成模块便于单测 |
 | `render-stats.ts` | **助手消息的渲染行数统计**：按消息时间戳记账（有界 200 条）、同毫秒用仲裁序号取最新；读者是 `reading.ts`（整轮结束后要不要跳回回复开头）。拆出来是因为**读者在别的模块** |
@@ -92,7 +94,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 但只在下面五种情况下成立：
 
 1. **算法 / 纯函数 / 组件**：没有更高层的入口能同样精确地观测到它——`tailByBytes` 的 UTF-8
-   字节算术、`windowedChildren` 的窗口选择、`ChildResultOverlay` 的滚轮行为。绕到渲染层去
+   字节算术、`windowedChildren` 的窗口选择、`ResultOverlay` 的滚轮行为。绕到渲染层去
    断言只会变成间接验证。
 2. **契约常量**：图标、配色、窗口行数、文案。判据是**唯一出处**：测试断言的是「对外承诺的
    那个值」。**重复常量不算**——两个地方各写一份同样的字符串，那本来就该合并成一个出处

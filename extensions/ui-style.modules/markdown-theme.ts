@@ -3,7 +3,7 @@
  *
  * 为什么单独成模块：`theme.ts` 是"视觉原料"（开关/配色/图标/对齐），不 import pi 的
  * 值；而把一份 pi `Theme` 拼成 `MarkdownTheme` 是"渲染适配"，还要兜住测试桩缺方法、
- * 以及语法高亮未初始化时抛错。它被 `subagent-result-overlay.ts` 与 `history-view.ts`
+ * 以及语法高亮未初始化时抛错。它被 `result-overlay.ts` 与 `history-view.ts`
  * 共用，所以放在两者之上、不依赖任何业务模块。
  */
 

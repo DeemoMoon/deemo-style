@@ -3,10 +3,10 @@
  *
  * 工具面板、思考块、技能横幅都从这里取标题（`blockTitle()` 只管上色与扫光，
  * 这里管排版与降级）。工具 target 由内容窗口渲染，不重复进入标题；任何宽度都不输出超宽行。
- * 错误态只在标题末尾加 ` ✗`，不改变文案与类别色。
+ * 普通错误态沿用 ` ✗`；结构化标题可带结束摘要和独立的可点击尾段，不改变类别色。
  */
 
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { ICON_CLOCK, UI_INDENT, UI_INDENT_WIDTH } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 import { blockTitle } from "./block-clock.ts";
@@ -25,12 +25,17 @@ export interface BlockHeaderSpec {
 export interface BlockHeaderParts {
 	clock?: string;
 	lines?: string;
+	summary?: { text: string; compact?: string };
+	action?: { text: string; compact?: string; open: () => void };
 }
 
 /** 降级后实际画出来的标题内容。 */
 export interface BlockHeaderLayout {
 	clock?: string;
 	lines?: string;
+	summary?: string;
+	action?: string;
+	errorMark?: true;
 }
 
 export interface BlockHeaderRenderOptions {
@@ -59,29 +64,44 @@ export function layoutBlockHeader(
 	options: { error?: boolean } = {},
 ): BlockHeaderLayout {
 	const avail = Math.max(0, width - UI_INDENT_WIDTH);
-	const errorSuffix = options.error === true ? " ✗" : "";
-	const headWidth = visibleWidth(headText(spec)) + visibleWidth(errorSuffix);
+	const errorMark = options.error === true && parts.summary === undefined;
+	const headWidth = visibleWidth(headText(spec)) + (errorMark ? visibleWidth(" ✗") : 0);
+	const withError = (layout: BlockHeaderLayout): BlockHeaderLayout => errorMark ? { ...layout, errorMark: true } : layout;
 	const fits = (layout: BlockHeaderLayout): boolean =>
 		avail >=
 		headWidth +
 			metaWidth(layout.clock, (v) => ` · ${ICON_CLOCK} ${v}`) +
-			metaWidth(layout.lines, (v) => ` · ${v}`);
+			metaWidth(layout.lines, (v) => ` · ${v}`) +
+			metaWidth(layout.summary, (v) => ` · ${v}`) +
+			metaWidth(layout.action, (v) => ` · ${v}`);
+	if (parts.summary || parts.action) {
+		const clock = parts.clock;
+		const fullSummary = parts.summary?.text;
+		const shortSummary = parts.summary?.compact ?? fullSummary;
+		for (const action of [parts.action?.text, parts.action?.compact ?? parts.action?.text]) {
+			for (const variant of [
+				{ clock, summary: fullSummary, action }, { clock, summary: shortSummary, action },
+				{ summary: shortSummary, action }, { action },
+			]) if (fits(variant)) return withError(variant);
+		}
+		// 入口放不下后仍尽量保留结束状态，否则只显示工具身份。
+		return withError(fits({ summary: shortSummary }) ? { summary: shortSummary } : {});
+	}
 	const variants: BlockHeaderLayout[] = [
 		{ clock: parts.clock, lines: parts.lines },
 		{ clock: parts.clock },
 		{},
 	];
-	for (const variant of variants) if (fits(variant)) return variant;
-	return {};
+	return withError(variants.find(fits) ?? {});
 }
 
 /** 把降级结果拼成一行（上色 / 扫光走 `blockTitle`）。 */
 export function blockHeaderLine(
 	spec: BlockHeaderSpec,
 	layout: BlockHeaderLayout,
-	options: BlockHeaderRenderOptions,
+	options: Pick<BlockHeaderRenderOptions, "running" | "startedAt">,
 ): string {
-	const label = options.error ? `${spec.label} ✗` : spec.label;
+	const label = layout.errorMark ? `${spec.label} ✗` : spec.label;
 	return blockTitle({
 		icon: spec.icon,
 		label,
@@ -91,6 +111,8 @@ export function blockHeaderLine(
 		extras: [
 			layout.clock === undefined ? undefined : `${ICON_CLOCK} ${layout.clock}`,
 			layout.lines,
+			layout.summary,
+			layout.action,
 		],
 	});
 }
@@ -106,6 +128,7 @@ export class BlockHeaderView extends CachedView {
 	/** cacheKey() 里现取、renderLines() 里复用，避免一帧内取两次。 */
 	private currentParts: BlockHeaderParts = {};
 	private currentFrame = 0;
+	private actionRange?: { start: number; end: number; width: number };
 
 	constructor(
 		spec: BlockHeaderSpec,
@@ -137,18 +160,30 @@ export class BlockHeaderView extends CachedView {
 			this.spec.label,
 			this.currentParts.clock ?? "",
 			this.currentParts.lines ?? "",
+			this.currentParts.summary?.text ?? "",
+			this.currentParts.summary?.compact ?? "",
+			this.currentParts.action?.text ?? "",
+			this.currentParts.action?.compact ?? "",
 			this.currentFrame,
 			this.extraCacheKey(),
 		].join("\u0000");
 	}
 
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		const range = this.actionRange;
+		if (!range || event.width !== range.width || event.type !== "click" || event.button !== "left"
+			|| event.y !== 0 || event.x < range.start || event.x >= range.end) return undefined;
+		const action = this.currentParts.action;
+		if (!action) return undefined;
+		action.open();
+		return { handled: true };
+	}
+
 	protected renderLines(width: number): string[] {
-		const layout = layoutBlockHeader(width, this.spec, this.currentParts, {
-			error: this.options.error,
-		});
-		return [
-			UI_INDENT + blockHeaderLine(this.spec, layout, this.options),
-			...this.extraLines(width),
-		];
+		const layout = layoutBlockHeader(width, this.spec, this.currentParts, this.options);
+		const line = UI_INDENT + blockHeaderLine(this.spec, layout, this.options);
+		const end = layout.action === undefined ? 0 : visibleWidth(line);
+		this.actionRange = layout.action === undefined ? undefined : { start: end - visibleWidth(layout.action), end, width };
+		return [line, ...this.extraLines(width)];
 	}
 }
