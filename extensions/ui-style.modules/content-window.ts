@@ -7,12 +7,6 @@
  */
 
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import {
-	PREVIEW_CONNECTOR_FIRST,
-	PREVIEW_CONNECTOR_REST,
-	UI_INDENT,
-	contentWidthOf,
-} from "./theme.ts";
 
 export const UNIFIED_WINDOW_ROWS = 4;
 
@@ -92,37 +86,11 @@ export function contentWindowRows(
 	// 供技能等“无隐藏时也不能超过 N 行”的专用窗口使用。
 	const hiddenRows = Math.max(0, all.length - bodyRows);
 	const hintText = options.hint?.(hiddenRows) ?? `… 还有 ${hiddenRows} 行（展开）`;
-	const visible = options.direction === "head" ? all.slice(0, bodyRows) : all.slice(-bodyRows);
+	const visible = bodyRows === 0 ? [] : options.direction === "head" ? all.slice(0, bodyRows) : all.slice(-bodyRows);
 	return {
 		rows: visible,
 		totalRows: all.length,
 		hiddenRows,
 		hint: truncateToWidth(hintText, Math.max(1, width), "…"),
 	};
-}
-
-export interface ContentWindowLinesOptions extends ContentWindowOptions {
-	/** 正文可用宽度。 */
-	width: number;
-	/** 外层总宽度；默认用 width 直接作为正文宽度。 */
-	outerWidth?: number;
-	indent?: string;
-	firstPrefix?: string;
-	restPrefix?: string;
-}
-
-/** 统一窗口 + `⎿` 连接符的通用视图函数。 */
-export function contentWindowLines(
-	text: string,
-	options: ContentWindowLinesOptions,
-): string[] {
-	const indent = options.indent ?? UI_INDENT;
-	const firstPrefix = options.firstPrefix ?? PREVIEW_CONNECTOR_FIRST;
-	const restPrefix = options.restPrefix ?? PREVIEW_CONNECTOR_REST;
-	const width = options.outerWidth === undefined
-		? options.width
-		: contentWidthOf(options.outerWidth, { nest: indent });
-	const result = contentWindowRows(text, width, options);
-	const rows = result.hint === undefined ? result.rows : [result.hint, ...result.rows];
-	return rows.map((row, index) => `${indent}${index === 0 ? firstPrefix : restPrefix}${row}`);
 }

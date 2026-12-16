@@ -17,7 +17,7 @@ export interface BlockHeaderSpec {
 	/** 前缀图标；"" 或 undefined 表示不带。 */
 	icon?: string;
 	label: string;
-	/** 类别色（工具：内置 / 注册；后续思考、技能各有自己的类别色）。 */
+	/** 类别色（工具：内置 / 注册；思考、技能各有自己的类别色）。 */
 	accent: Rgb;
 }
 
@@ -97,7 +97,7 @@ export function blockHeaderLine(
 
 /**
  * 块标题视图（带缓存）：每帧现取「耗时 / 行数」，按宽度降级后画一行。
- * 子类可以追加标题下的行（工具面板的“执行中…”）与它们影响缓存的字段。
+ * 技能横幅可追加标题下的预览与对应缓存字段；普通工具正文由自己的窗口渲染。
  */
 export class BlockHeaderView extends CachedView {
 	private readonly spec: BlockHeaderSpec;

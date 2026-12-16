@@ -190,31 +190,50 @@ export function cosWave(phase: number): number {
 	return 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
 }
 
-/** resultOutput 的按对象缓存：key 用 content 数组。除了引用，还校验**文本总长度**
- * ——partial 流式时 pi 可能在同一个数组上原地追加文本，只按引用命中会永久停在第 1 帧。 */
-const outputCache = new WeakMap<object, { len: number; text: string }>();
+/** resultOutput 的按对象缓存：key 用 content 数组。
+ * 缓存项保留 text part 的对象、类型与文本快照，既能识别原地追加，也能识别
+ * 不改变长度的原地改写；命中路径仍只遍历 parts，不复制正文。 */
+type OutputCacheEntry = {
+	parts: readonly object[];
+	types: readonly string[];
+	texts: readonly string[];
+	text: string;
+};
+const outputCache = new WeakMap<object, OutputCacheEntry>();
 
-/** content 里所有 text 部分的字符数之和（O(part)，不复制正文）。 */
-function contentTextLength(content: Array<{ type: string; text?: string }>): number {
-	let len = 0;
-	for (const part of content) if (part.type === "text") len += (part.text?.length ?? 0) + 1;
-	return len;
+function outputCacheMatches(
+	cached: OutputCacheEntry,
+	content: Array<{ type: string; text?: string }>,
+): boolean {
+	if (cached.parts.length !== content.length) return false;
+	for (let i = 0; i < content.length; i += 1) {
+		const part = content[i]!;
+		if (
+			cached.parts[i] !== part ||
+			cached.types[i] !== part.type ||
+			cached.texts[i] !== (part.text ?? "")
+		) return false;
+	}
+	return true;
 }
 
 /** 工具结果的文本输出（合并 text 部分 + 清洗）。 */
 export function resultOutput(result: { content: Array<{ type: string; text?: string }> }): string {
 	const cacheKey = result.content;
-	const len = contentTextLength(result.content);
 	const cached = outputCache.get(cacheKey);
-	// 长度对不上说明同一数组被原地追加/改写（partial 流式）→ 重算，避免冻屏。
-	if (cached !== undefined && cached.len === len) return cached.text;
+	if (cached !== undefined && outputCacheMatches(cached, result.content)) return cached.text;
 	const text = cleanText(
 		result.content
 			.filter((part) => part.type === "text")
 			.map((part) => part.text ?? "")
 			.join("\n"),
 	).trim();
-	outputCache.set(cacheKey, { len, text });
+	outputCache.set(cacheKey, {
+		parts: result.content.map((part) => part),
+		types: result.content.map((part) => part.type),
+		texts: result.content.map((part) => part.text ?? ""),
+		text,
+	});
 	return text;
 }
 

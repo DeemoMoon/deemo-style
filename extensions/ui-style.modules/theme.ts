@@ -172,9 +172,9 @@ export const CARMINE_ON_LIGHT_RGB: Rgb = [166, 38, 57];
 // 由 `FEATURES.themePalette` 独立开关接线（与用户消息样式解耦）。
 
 /** 唯一灰：次要文字 / 提示 / 边框 / 只读工具 / 禁用项；`muted` 与 `dim` token 都映射到它。 */
-export const PALETTE_MUTED: Rgb = [178, 187, 206];
+export const PALETTE_MUTED: Rgb = [249, 233, 205];
 /** 主色：助手图标 / 面板焦点·标题 / Markdown 链接与行内代码 / `/` 输入符号。 */
-export const PALETTE_ACCENT: Rgb = [47, 144, 185];
+export const PALETTE_ACCENT: Rgb = [99, 187, 208];
 /**
  * 用户身份色：用户消息 / `❯` 输入符号。
  *
@@ -188,19 +188,19 @@ export function userColorFor(appearance: "dark" | "light" | undefined): Rgb {
 	return appearance === "light" ? PALETTE_USER_LIGHT : PALETTE_USER_DARK;
 }
 /** 状态三色：成功 / 警告 / 错误（diff、错误、阈值、速度、缓存、技能已载…）。 */
-export const PALETTE_OK: Rgb = [150, 194, 78];
+export const PALETTE_OK: Rgb = [58, 176, 140];
 export const PALETTE_WARN: Rgb = [240, 148, 93];
 export const PALETTE_BAD: Rgb = [240, 90, 70];
 /** 思考块标题色（正文用唯一灰斜体）。 */
 export const PALETTE_THINK: Rgb = [244, 206, 105];
 /** 内置工具族（read/write/edit/grep/find/ls/bash/powershell、`!`）。 */
-export const PALETTE_TOOL_CORE: Rgb = [186, 207, 101];
+export const PALETTE_TOOL_CORE: Rgb = [123, 192, 146];
 /** 注册工具族（web / codemode / MCP / 未知工具 / 子代理）。 */
 export const PALETTE_TOOL_REGISTERED: Rgb = [34, 162, 195];
 /** 摘要族（分支摘要 / 技能横幅）。 */
 export const PALETTE_SUMMARY: Rgb = [173, 101, 152];
 /** 压缩族（压缩块标题 + 输入框压缩指示）；与摘要族分开，便于单独调色。 */
-export const PALETTE_COMPACTION: Rgb = [129, 60, 133];
+export const PALETTE_COMPACTION: Rgb = [110, 77, 126];
 
 /** 思考正文的统一视觉：唯一灰 + 斜体（上色原语只在主题层）。 */
 export const MUTED_ITALIC = `${sgr(PALETTE_MUTED)}${ITALIC_ON}`;
@@ -255,8 +255,6 @@ export const ICON_SKILL = "\uE947"; // 技能横幅
 export const ICON_USER_MESSAGE = "\uE370"; // 用户消息（与助手同列的对齐图标）
 export const ICON_ASSISTANT_MESSAGE = "\uE22C"; // 助手消息
 
-/** 工具面板折叠预览行数。 */
-export const PANEL_PREVIEW_LINES = 3;
 /** `!` 命令框折叠预览行数（与 pi 原行为一致）。 */
 export const EXEC_PREVIEW_LINES = 20;
 /** 技能横幅折叠预览行数。 */

@@ -27,17 +27,17 @@ import {
 	userColorFor,
 } from "./theme.ts";
 import { patchMapSlots, unpatchMapSlots } from "./prototype-patch.ts";
+import {
+	themePaletteAppearance,
+	themePaletteMaps,
+	themePaletteMode,
+	type PiThemePaletteRuntime,
+} from "./pi-host.ts";
 
 type ColorMode = "truecolor" | "256color";
 
-/** pi `Theme` 里本模块会改写的最小接口（只取需要的字段，方便假 Theme 测试）。 */
-export interface PaletteTheme {
-	fgAnsi?: Map<string, string>;
-	bgAnsi?: Map<string, string>;
-	getColorMode?: () => ColorMode;
-	appearance?: "dark" | "light";
-}
-
+/** pi `Theme` 的内部 token 由 `pi-host.ts` 统一镜像；这里只保留业务需要的别名。 */
+export type PaletteTheme = PiThemePaletteRuntime;
 /** 用户消息背景：pi 默认会给 `userMessageBg` 上色，这里改成无背景（与旧行为一致）。 */
 const NO_BACKGROUND = "\x1b[49m";
 
@@ -109,11 +109,10 @@ let activeUi: ExtensionContext["ui"] | undefined;
 
 /** 把统一色板刷到当前 Theme 实例（只在换过 token 表时写入；无会话时 no-op）。 */
 export function refreshThemePalette(): void {
-	const theme = activeUi?.theme as unknown as PaletteTheme | undefined;
+	const theme = activeUi?.theme;
 	if (theme === undefined) return;
 	// 读的就是代理转发后的真实现值（新实例 → 新 Map）；两表都没变就不必重写。
-	const fg = theme.fgAnsi;
-	const bg = theme.bgAnsi;
+	const { fgAnsi: fg, bgAnsi: bg } = themePaletteMaps(theme);
 	if (fg === undefined && bg === undefined) return;
 	if (fg === lastAppliedFg && bg === lastAppliedBg) return;
 	applyThemePalette(theme);
@@ -127,7 +126,7 @@ export function setupThemePalette(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
 		activeUi = ctx.ui;
-		applyThemePalette(ctx.ui.theme as unknown as PaletteTheme);
+		applyThemePalette(ctx.ui.theme);
 	});
 	pi.on("session_shutdown", () => {
 		restoreThemePalette();
@@ -136,19 +135,20 @@ export function setupThemePalette(pi: ExtensionAPI): void {
 }
 
 /** 把统一色板写进 Theme（幂等，可多次调用；新外观的实例再 apply 一次即可）。 */
-export function applyThemePalette(theme: PaletteTheme): void {
+export function applyThemePalette(theme: unknown): void {
 	try {
-		const mode = theme.getColorMode?.() ?? "truecolor";
-		if (theme.fgAnsi) {
-			patchMapSlots(theme.fgAnsi, themePaletteFgTokens(mode, theme.appearance));
-			patchedFgMaps.add(theme.fgAnsi);
+		const mode = themePaletteMode(theme);
+		const { fgAnsi, bgAnsi } = themePaletteMaps(theme);
+		if (fgAnsi !== undefined) {
+			patchMapSlots(fgAnsi, themePaletteFgTokens(mode, themePaletteAppearance(theme)));
+			patchedFgMaps.add(fgAnsi);
 		}
-		if (theme.bgAnsi) {
-			patchMapSlots(theme.bgAnsi, themePaletteBgTokens());
-			patchedBgMaps.add(theme.bgAnsi);
+		if (bgAnsi !== undefined) {
+			patchMapSlots(bgAnsi, themePaletteBgTokens());
+			patchedBgMaps.add(bgAnsi);
 		}
-		lastAppliedFg = theme.fgAnsi;
-		lastAppliedBg = theme.bgAnsi;
+		lastAppliedFg = fgAnsi;
+		lastAppliedBg = bgAnsi;
 	} catch {
 		// 主题尚未初始化，或 pi 内部结构变化：尽力而为，不炸调用方。
 	}

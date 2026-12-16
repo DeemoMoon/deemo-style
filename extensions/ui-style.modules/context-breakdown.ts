@@ -262,7 +262,7 @@ export function messageChars(message: ContextMessageLike): number {
  * 拆分上下文构成。
  *
  * @param messages `sessionManager.buildSessionProjection().messages`
- * @param usage    `ctx.getContextUsage()`（形状复用 `text.ts` 的 `ContextUsageLike`，拿不到就传 undefined）
+ * @param usage    `ctx.getContextUsage()`（形状复用 `pi-shapes.ts` 的 `ContextUsageLike`，拿不到就传 undefined）
  */
 export function contextBreakdown(
 	messages: readonly ContextMessageLike[],

@@ -21,6 +21,7 @@ import { overlayInnerWidthForTerminal } from "./overlay.ts";
 import { CARMINE_ON_DARK_RGB, CARMINE_ON_LIGHT_RGB, GUTTER, ICON_ASSISTANT_MESSAGE, ICON_USER_MESSAGE, PALETTE_ACCENT, RESET_FG, sgr } from "./theme.ts";
 import { formatTokens, promptTokens } from "./text.ts";
 import { transformUserMarkdown } from "./user-message.ts";
+import { themePaletteAppearance } from "./pi-host.ts";
 
 /** 默认只渲染最近多少轮（超过时按 `a` 才渲染全部）。 */
 export const HISTORY_TURN_CAP = 60;
@@ -350,7 +351,7 @@ export function renderHistoryItems(
 	// 不走主题 token 是有意为之——主题的 accent/borderAccent/muted 拼起来会变成
 	// 紫、灰、淡黄三段；这里要的是固定"胭脂红"一个色相。
 	const carmine = sgr(
-		(theme as unknown as { appearance?: "dark" | "light" }).appearance === "light"
+		themePaletteAppearance(theme) === "light"
 			? CARMINE_ON_LIGHT_RGB
 			: CARMINE_ON_DARK_RGB,
 	);

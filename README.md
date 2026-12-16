@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 297 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 291 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -108,13 +108,13 @@ pi install C:\Users\<你>\Downloads\deemo-style
 |---|---|
 | 助手消息 | 悬挂缩进 + 去背景 + 思考块折叠预览（带耗时、统一 4 行内容窗口 + 统一提示） |
 | 用户消息 | 黄色加粗 + 图标 + 整体左移一列；`###` 以上的标题改写成 `▸` |
-| 工具面板 | bash / read / write / edit / grep / find / ls / powershell / codemode / web 统一视觉：图标 + 工具名 + `⏱ 耗时` + `· N 行`；target 或 query/URL 与结果合成同一个 `⎿` 内容窗口，不进标题、不另画参数行；内置工具一色、注册工具另一色；运行中取尾 4 个 visual rows，完成态提示置顶后取 3 个尾部 visual rows，展开全文；标准工具（含 `ls`）显示时钟 |
+| 工具面板 | bash / read / write / edit / grep / find / ls / powershell / codemode / web 统一视觉：图标 + 工具名 + `⏱ 耗时` + `· N 行`；target 或 query/URL 与结果同属一个内容窗口，不进标题、不另画参数行；内置工具一色、注册工具另一色；运行中取尾 4 个 visual rows，完成态有隐藏时为顶部提示 + 3 个尾部 visual rows；展开显示全文（`write` 运行中显示完整的已知内容，web 保留段间空行）；`ls` 展开保留圆角框，路径与结果都在框内（大输出仍有上限）；标准工具显示时钟 |
 | `!` 命令 | `Bash` 图标 + 内置工具族色圆角框整块包裹（`!!` 用唯一灰）；同样有耗时；折叠 20 行，隐藏内容另加 1 行统一提示 |
 | 技能横幅 | 标题 `图标 技能名 · N tok`（摘要色）；折叠优先显示技能 frontmatter 描述，正文最多 3 个 visual rows，有隐藏时为提示 + 3 行，缺失时回退正文前 3 行；展开保留同一个标题、显示技能全文（没有 `[skill]` 与重复的技能名） |
-| 摘要 / 子代理 / diff | 压缩块标题用压缩色 `#813C85`，分支摘要块 / 技能横幅标题用摘要色 `#AD6598`；子代理标题与状态点用注册工具色、任务行用警告色、完成 / 运行 / 失败标记用状态三色；diff 的 `+` / `-` 行用成功 / 错误色 |
-| 输入框 | 圆角边框（**边框色随思考等级**：off 终端默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红（思考档位专用 `THINKING_BORDER_*`，不与状态三色共用）；bash 模式用 `bashMode`）+ `❯`/`⌘`/`»` 输入符号；输入框上方的工作中、摘要生成中与三种压缩状态均为月相转圈 + 亮黄 ↔ 暗紫呼吸文案 |
+| 摘要 / 子代理 / diff | 压缩块标题用压缩色 `#6E4D7E`，分支摘要块 / 技能横幅标题用摘要色 `#AD6598`；子代理标题与状态点用注册工具色、任务行用警告色、完成 / 运行 / 失败标记用状态三色；子代理实时输出、结论和错误证据复用统一内容窗口（运行态紧凑 3 行、完成态提示 + 预览、展开全文），单个模式调用区与结果区不重复绘制正文；diff 的 `+` / `-` 行用成功 / 错误色 |
+| 输入框 | 圆角边框（**边框色随思考等级**：off 终端默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红（思考档位专用 `THINKING_BORDER_*`，不与状态三色共用）；bash 模式用 `bashMode`）+ `❯`/`⌘`/`»` 输入符号；输入框上方的工作中、摘要生成中、三种压缩状态与自动重试均为月相转圈 + 亮黄 ↔ 暗紫呼吸文案，重试保留次数/倒计时 |
 | 信息条（输入框上方） | 输入/输出 token、速度档图标（三档配色，不闪不动）、首字延迟、耗时 |
-| 状态栏（输入框下方） | **第一行左右两块等宽对称**（以左侧元信息宽度为标准）：左 = 模型(供应商) / 思考强度 / 缓存命中率（贴左），右 = 上下文百分比 + ▣ 色条（贴右），中间留空（整条状态栏右侧再留 1 列，右缘落在**输入框右边框内侧**，与左侧 1 列缩进对称）；第二行：会话名 / git / 目录 + 技能计数（原第三行并入）。**费用与总 token 已移到会话信息面板（`alt+i`）**。**颜色只表达“离危险多远”**：上下文 <70 绿 / <90 橙 / ≥90 红（色条整条一色，不渐变）；缓存命中率只在 ≥90% 用成功绿高亮，其余中性；思考档位文字不上色。**第二行用 `Skill(已载/启用/总)` 报告技能**：`已载`=完全加载（正文已注入，数字取绿）/ `启用`=名称+描述在系统提示里（**不含已载**）/ `总`=扫描到的全部（含未启用），恒有 已载 ≤ 启用 ≤ 总；清单未扫到时未知位写 `-`，真为零则整段隐藏。技能多时不再逐名铺开（28 个名 = 356 列，一行放不下），逐名清单见资源面板（`alt+r`） |
+| 状态栏（输入框下方） | 第一行左侧为模型(供应商) / 思考强度 / 缓存命中率，右侧为上下文百分比 + ▣ 色条；两侧分别贴左右边缘，中间留空，右侧色条最低保留 25 格（终端极窄时安全降级），左侧变长后右侧区域动态扩展；整条状态栏右侧再留 1 列，右缘落在**输入框右边框内侧**。第二行：会话名 / git / 目录 + 技能计数（原第三行并入）。**费用与总 token 已移到会话信息面板（`alt+i`）**。**颜色只表达“离危险多远”**：上下文 <70 绿 / <90 橙 / ≥90 红（色条整条一色，不渐变）；缓存命中率只在 ≥90% 用成功绿高亮，其余中性；思考档位文字不上色。**第二行用 `Skill(已载/启用/总)` 报告技能**：`已载`=完全加载（正文已注入，数字取绿）/ `启用`=名称+描述在系统提示里（原始三态计数**不含已载**）/ `总`=扫描到的全部（含未启用）；状态栏显示值会将“启用”下限夹到“已载”，因此显示值恒有 已载 ≤ 启用 ≤ 总；清单未扫到时未知位写 `-`，真为零则整段隐藏。技能多时不再逐名铺开（28 个名 = 356 列，一行放不下），逐名清单见资源面板（`alt+r`） |
 | 启动页 | logo + 上下文文件 / 技能 / 扩展清单（异步扫描，不卡首帧） |
 | 会话信息面板 | `alt+i` 打开：会话名、模型、思考强度可直接改；创建时间、累计用时、轮次/条目、Git 分支、目录、**Token（输入=prompt 含缓存 / 输出 / 总计=输入+输出）**、**缓存（命中/写入/命中率）**、**费用与来源拆分** |
 | 上下文占用面板 | `/context` 打开（命令上下文，精确分段）：16×9 占用网格（每格 ≈ 窗口的 1/144，7 类分类色；与右侧汇总隔 3 列）+ 7 类汇总（大小与占窗口百分比）+ **压缩预留/剩余** + 按类明细（每行三条，类内降序，技能/工具 Top 8） |
@@ -122,7 +122,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | 阅读辅助 | 长回复生成结束后，视口自动回到这条回复的开头（不再停在末尾） |
 | 历史问答 | `alt+h` 或 `/history` 打开：只把「我的问题 + 回复正文」按轮排成一篇可滚动文章；每轮用整宽**粗线** `━`（胭脂红单色、上下各留一空行；水平居中，垂直在「终端顶部 ~ 输入框上边框」之间居中）分隔：左组 `第 3 轮 · 共 12 轮 · 今天 14:05`、右组 `12.3s · ↑1.2k ↓350 tok · 2 次工具调用`（压缩摘要用虚线）；问题照搬用户消息样式（`U+E370` 图标 + 黄色加粗）、回复带 `U+E22C` 主色图标并悬挂缩进；思考与工具调用折成一行痕迹（只报次数），工具输出/思考正文不进视图；压缩摘要单独成条并保持 5 行折叠正文；轮数超 60 时先只渲染最近 60 轮，`a` 在全部/最近 60 轮之间切换 |
 | `/` 命令菜单 | 内置命令的**描述文字**换中文（命令名、参数提示、执行后的界面仍是英文）；输入命令名时按映射表替换，参数补全透传 |
-| 兼容性自检 | `alt+c` 打开：逐条列出扩展依赖的 pi 内部零件（包导出 / `pi` 实例 API / `ctx.*` / 7 个原型补丁的 12 个槽位）还在不在，升级 pi 后一眼看出哪块补丁的前提没了 |
+| 兼容性自检 | `alt+c` 打开：逐条列出扩展依赖的 pi 内部零件、能力接缝和按 feature 的安装计划；状态区分可用、降级、阻塞与关闭，升级 pi 后一眼看出哪块增强会退回原生行为 |
 
 ## 键位
 
@@ -146,7 +146,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 
 只保留一种加载路径：把 `ui-style.ts` 与 `ui-style.modules/` 放到 `~/.pi/agent/extensions`（vendored），**不要同时 `pi install` 这个包**。两份实例会造成：
 
-- `keyHint` 各读各的 keybindings（消息块的展开提示可能不跟用户改键）；
+- `keyHint` 各读各的 keybindings（重复实例会让消息块使用不同的键位上下文，正常单实例部署不会发生）；
 - 同名扩展重复加载，行为不确定。
 
 消息块（技能横幅/摘要）没有 `ToolRenderContext`，只能直接用包里的 `keyHint`；vendored 部署是它与 pi 同实例的前提。
@@ -186,7 +186,8 @@ export const FEATURES = {
 
 - 扩展会给 pi 的 `AssistantMessageComponent` / `UserMessageComponent` / `SkillInvocationMessageComponent` /
   `BashExecutionComponent` / 两个摘要块 / `Loader` / `CustomEditor` 打原型补丁。pi 大版本升级后如果内部结构变了，
-  样式会**静默退回原生渲染**（不会炸 TUI）。升级后先按 `alt+c` 看「兼容性自检」，哪项变红就是哪块补丁的前提没了。
+  能力计划会**按 feature 跳过不可安装的增强，并保留 pi 原生行为**；运行时补丁异常也会尽力清理半套槽位，
+  不炸 TUI。升级后先按 `alt+c` 看「兼容性自检」，`~` 表示降级，`✗` 表示阻塞，`—` 表示开关关闭。
 - 信息面板的模型/思考改动**不会持久化**（pi 的扩展 API 没有 `persist`）。
 - 鼠标在 tmux / zellij 下不上报"纯移动"，但点击和滚轮正常。
 - 本扩展默认折叠思考块；pi 设置里的 `hideThinkingBlock: false` 在扩展启用期间会被默认折叠覆盖，
@@ -225,18 +226,18 @@ extensions/ui-style.modules/
   motion.ts         动画层：节拍 / 缓存粒度 / 观感参数 + 标题扫光
   block-clock.ts    块时钟（计时状态 + 耗时/标题展示口径）
   text.ts           数字/时长格式化、上下文缓存、工具输出、宽度与 LRU 工具
-  text-preview.ts   折叠预览 / 取尾（字符·字节·行·SGR 对齐） / 换行归一 / 行数
-  connector-text.ts ⎿ 连接符拼行（换行/截断、执行中行、整段折叠预览）
+  text-preview.ts   取尾（字符·字节·行·SGR 对齐） / 换行归一 / 行数
+  connector-text.ts ⎿ 连接符拼行（换行/截断）
   content-version.ts 内容版本号（缓存键用，有界 LRU + 内容哈希）
   content-window.ts 统一块内容窗口（运行尾 4 / 完成提示 + 3 / 展开全文）
-  tail.ts           CachedView / LiveTailView / IndentedPreviewView / hiddenRowCount
+  tail.ts           按宽度缓存（CachedView / WidthKeyCache）
   path-text.ts      路径显示（home 缩写、从左侧截断）
   block-header.ts   共享块标题视图（身份 + 时钟 + 正文行数；target 不重复进标题）
   tool-target.ts    工具 target 取数与内容首部格式化（路径 / 命令首行 / pattern / 未知工具首参数）
   prototype-patch.ts 补丁槽位接缝（原型/共享对象字段 + 主题 token）
   compaction-state.ts 压缩原因（manual/threshold/overflow）与文案
   pi-shapes.ts      pi 外部契约的形状镜像（usage / 工具渲染上下文 / keyHint）
-  （无 barrel：共享层 17 个模块由消费者直接 import）
+  （无 barrel：共享层 18 个模块由消费者直接 import）
   levels.ts         思考档位（顺序 / 模型能力过滤）
   context-bar.ts    上下文色条 + 档位阈值
   context-breakdown.ts 上下文构成拆分（面板用：按来源估算 token）
@@ -246,10 +247,9 @@ extensions/ui-style.modules/
   context-panel-view.ts 上下文面板纯逻辑（7 类归并 / 格子分配 / 明细）
   resources-panel.ts 技能/扩展/MCP 面板（`alt+r`）+ 注册
   resources-panel-view.ts 资源面板纯逻辑（三态分组 / 大小 / 换行）
-  panel-views.ts    工具面板的视图层（标题/组合视图/ls 圆角框/结果窗口）
-  panel-kit.ts      面板工具集（计时、状态结算、标题/正文装配、结果区前置）
-  panels.ts         本地工具面板（read/write/edit/grep/find/ls/bash/codemode/powershell）+ 注册
-  web-tool-panel.ts web_search / web_fetch 的面板（标题 + query/URL 与结果共用统一 4 行窗口）
+  panel-views.ts    工具块正文视图（⎿ 窗口、ls 圆角框）与标题/正文组合
+  panel-kit.ts      普通工具块生命周期（调用区/结果区、计时、正文与空态）
+  panels.ts         本地与 web 工具的取数、配置和渲染器注册
   edit-preview.ts   edit 工具的执行中 diff 预览（与 pi edit 语义对齐）
   render-stats.ts   助手消息的渲染行数统计（reading.ts 跳回开头时读）
   thinking-preview.ts 思考块：计时 / 折叠预览 / 标题
@@ -271,7 +271,8 @@ extensions/ui-style.modules/
   startup-view.ts   启动页渲染（logo + 清单）
   startup.ts        启动页生命周期（65 行）
   overlay.ts        overlay 基建（浮层外框 / 滚动 / 导航键）
-  compat-check.ts   兼容性自检（alt+c）：探测 pi 内部零件
+  compat-check.ts   兼容性自检（alt+c）：探测私有零件、能力接缝与 feature 安装计划
+  pi-host.ts        pi 私有运行时接缝（原型 / 私有字段 / Theme token / 布局树 / 能力计划）
   info-panel.ts     会话信息面板（alt+i，组件与交互）
   info-panel-view.ts 信息面板的数据与纯渲染层（纯函数 / 增量统计器）
   info-panel-dropdown.ts 下拉的纯逻辑（选项生成 / 过滤 / 可见行数）
@@ -288,7 +289,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         297 个用例（pure 150 + behavior 147）+ static-check.mjs + run.sh
+tests/                         291 个用例（pure 140 + behavior 151）+ static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载
@@ -296,7 +297,7 @@ scripts/
   check-drift.sh               仓库 ⇄ 部署目录一致性
   hooks/pre-commit             提交前跑 tests/run.sh
 docs/
-  adr/                         架构决策记录（补丁槽位接缝 / 无 barrel / 待收敛值）
+  adr/                         架构决策记录（补丁槽位接缝 / 无 barrel / 模型切换状态 / 浮窗布局）
   agents/                      给 agent 的仓库约定（issue tracker / triage 标签 / 域文档）
   DESIGN-new-session-wizard.md 新会话向导设计稿（实施前需对着当前 pi 重核）
 .scratch/                       工单与 spec（本地 markdown tracker，见 docs/agents/issue-tracker.md）

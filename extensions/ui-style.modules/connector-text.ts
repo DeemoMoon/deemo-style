@@ -1,6 +1,5 @@
 /**
- * 块正文的「⎿ 连接符」拼行：把源行按宽度换行/截断、给每行加缩进与连接符，
- * 以及工具面板常用的「执行中…」行与整段折叠预览（`⎿ … 还有 N 行（键位 展开）`）。
+ * 块正文的「⎿ 连接符」拼行：把源行按宽度换行/截断、给每行加缩进与连接符。
  *
  * 拆自 `text.ts`：这是**块视觉**的一部分（连接符几何与内容宽度口径在 `theme.ts`），
  * 与数字格式化无关。
@@ -8,16 +7,10 @@
 
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import {
-	PANEL_PREVIEW_LINES,
 	PREVIEW_CONNECTOR_FIRST,
 	PREVIEW_CONNECTOR_REST,
 	UI_INDENT,
-	PREVIEW_CONNECTOR_WIDTH,
 } from "./theme.ts";
-import type { ThemeLike } from "./theme.ts";
-import { collapsePreviewLines } from "./text-preview.ts";
-import { hiddenLinesHint } from "./pi-shapes.ts";
-import type { KeyHintFn } from "./pi-shapes.ts";
 
 /** `⎿` 连接符行拼装的选项。 */
 interface ConnectorLineOptions {
@@ -92,71 +85,4 @@ export function connectorLines(
 		}
 	}
 	return lines;
-}
-
-/** 执行中的第二行（各面板共用）。 */
-export function runningLine(theme: ThemeLike): string {
-	return `${theme.fg("dim", PREVIEW_CONNECTOR_FIRST)}${theme.fg("text", "执行中…")}`;
-}
-
-/** `⎿` 连接的折叠预览格式化（bash/read/write/edit/grep/find/powershell 共用）。 */
-export function formatIndentedPreview(
-	sourceLines: string[],
-	expanded: boolean,
-	isError: boolean,
-	theme: ThemeLike,
-	width: number,
-	options: {
-		emptyLabel?: string;
-		colorize?: (line: string) => string;
-		keyHint?: KeyHintFn;
-	} = {},
-): string[] {
-	const firstPrefix = PREVIEW_CONNECTOR_FIRST;
-	const nextPrefix = PREVIEW_CONNECTOR_REST;
-	const contentWidth = Math.max(1, width - PREVIEW_CONNECTOR_WIDTH);
-
-	if (!sourceLines.some((line) => line.trim())) {
-		const label = theme.fg(
-			isError ? "error" : "muted",
-			isError ? "执行失败" : (options.emptyLabel ?? "(无输出)"),
-		);
-		return wrapTextWithAnsi(label, contentWidth).map(
-			(segment, index) => `${index === 0 ? firstPrefix : nextPrefix}${segment}`,
-		);
-	}
-
-	const style = isError
-		? (line: string) => theme.fg("error", line)
-		: options.colorize
-			? options.colorize
-			: (line: string) => theme.fg("text", line);
-	const withPrefix = (segments: readonly string[]): string[] =>
-		segments.map((segment, index) => `${index === 0 ? firstPrefix : nextPrefix}${segment}`);
-
-	if (expanded) {
-		// 展开态：全部显示，不计数。
-		const visualLines: string[] = [];
-		for (const line of sourceLines) {
-			visualLines.push(...wrapTextWithAnsi(style(line), contentWidth));
-		}
-		return withPrefix(visualLines);
-	}
-
-	// 折叠态：收满 PANEL_PREVIEW_LINES 行即停，剩余按源行数计（见 collapsePreviewLines）。
-	const { lines, remaining } = collapsePreviewLines(
-		sourceLines,
-		PANEL_PREVIEW_LINES,
-		contentWidth,
-		style,
-	);
-	const visibleLines = withPrefix(lines);
-	if (remaining > 0) {
-		const hint = theme.fg("muted", hiddenLinesHint(remaining, options.keyHint));
-		for (const segment of wrapTextWithAnsi(hint, contentWidth)) {
-			visibleLines.push(`${nextPrefix}${segment}`);
-		}
-	}
-
-	return visibleLines;
 }

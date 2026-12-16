@@ -3,7 +3,6 @@
  */
 
 import {
-	Loader,
 	type EditorTheme,
 	type TUI,
 	type TuiMouseEvent,
@@ -14,10 +13,8 @@ import type {
 	ExtensionContext,
 	KeybindingsManager,
 } from "@earendil-works/pi-coding-agent";
-import {
-	CustomEditor,
-	keyText,
-} from "@earendil-works/pi-coding-agent";
+import * as Pi from "@earendil-works/pi-coding-agent";
+import { keyText } from "@earendil-works/pi-coding-agent";
 import {
 	BOLD_OFF,
 	BOLD_ON,
@@ -45,6 +42,14 @@ import {
 } from "./prototype-patch.ts";
 import { withPrototypePatch } from "./lifecycle.ts";
 import { thinkingBorderRgb } from "./levels.ts";
+import {
+	editorAutocompleteHeight,
+	editorLines,
+	loaderPrototype,
+	selectListTheme,
+	themePaletteAppearance,
+	type PiLoaderRuntime,
+} from "./pi-host.ts";
 
 /**
  * 输入框内左边距：输入符号占 1 列 + 其后 1 个空格，因此符号本身落在
@@ -106,31 +111,47 @@ export function workingMessage(elapsedMs: number, text = WORKING_TEXT): string {
 }
 
 /**
- * pi 的两个"元事件"指示器（分支摘要 / 上下文压缩）文案都是英文硬编码：
+ * pi 的元事件指示器（分支摘要 / 上下文压缩 / 自动重试）文案都是英文硬编码：
  *   - `BranchSummaryStatusIndicator`：`Summarizing branch... (esc to cancel)`
  *   - `CompactionStatusIndicator`：`Compacting context... (esc to cancel)`
- * 两个类都**没有从包里导出**，改不到实例。
+ *   - `RetryStatusIndicator`：`Retrying (1/3) in 2s... (esc to cancel)`
+ * 这些类都**没有从包里导出**，改不到实例。
  *
  * 所以补丁打在它们的基类 `Loader.prototype.updateDisplay` 上，只对
  * `kind` 命中的实例生效——文案换成我们「工作中」那套**呼吸文字**，spinner 换成
  * 月相、节拍换成 `WORKING_INTERVAL_MS`，与正常生成时完全一致。
- * 这两个指示器**不显示时钟/耗时**（压缩耗时另有摘要块在完成后展示）。
- * 其它 Loader（普通加载、重试倒计时等）原样不动。
+ * 这些指示器**不显示时钟/耗时**（压缩耗时另有摘要块在完成后展示）。
+ * 普通 Loader 仍保持 Pi 原生样式；自动重试则只保留次数/倒计时语义，改用同一套视觉。
  */
-interface LoaderLike {
-	kind?: string;
-	message?: string;
-	frames?: string[];
-	intervalMs?: number;
-	restartAnimation?(): void;
-	updateDisplay(): void;
+interface LoaderLike extends PiLoaderRuntime {
 	__uiStyleStart?: number;
 	__uiStylePatched?: boolean;
-	[key: `ui-style:${string}`]: unknown;
+	__uiStyleRetryLabel?: string;
 }
 
 /** 分支摘要时的文案（压缩文案按原因区分，见 compaction-state.ts 的 `compactionLabel`）。 */
 export const BRANCH_SUMMARY_TEXT = "摘要生成中";
+/** 自动重试/重连状态的统一中文文案前缀。 */
+export const RETRY_STATUS_TEXT = "重试中";
+
+/**
+ * 从 Pi 当前 Loader 文案中保留重试的动态信息。
+ *
+ * `RetryStatusIndicator` 没有从 pi 包导出，attempt / maxAttempts / countdown
+ * 只会进入 Loader 的私有 `message`。这里仅识别当前稳定文案的可见语义；识别失败
+ * 时安全退回固定「重试中」，不把 Pi 的英文实现细节暴露到界面上。
+ */
+function retryStatusText(loader: LoaderLike): string {
+	const nativeMessage = loader.message;
+	if (typeof nativeMessage === "string") {
+		const match = /^Retrying \((\d+)\/(\d+)\) in (\d+)s\.\.\./.exec(nativeMessage);
+		if (match !== null) {
+			const [, attempt, maxAttempts, seconds] = match;
+			loader.__uiStyleRetryLabel = `${RETRY_STATUS_TEXT} · ${attempt}/${maxAttempts} · ${seconds}s 后重试`;
+		}
+	}
+	return loader.__uiStyleRetryLabel ?? RETRY_STATUS_TEXT;
+}
 
 /**
  * 指示器文案。
@@ -138,22 +159,25 @@ export const BRANCH_SUMMARY_TEXT = "摘要生成中";
  * - 分支摘要：固定 `摘要生成中`
  * - 上下文压缩：按共享的 `reason` 区分「压缩上下文中 / 自动压缩中 / 溢出压缩中」
  *   （Loader 补丁拿不到结构化 reason，只能读 summary-blocks 写入的共享状态）
+ * - 自动重试：固定「重试中」，并尽力保留 Pi 文案中的次数与倒计时
  */
-function statusTextFor(kind: string | undefined): string | undefined {
+function statusTextFor(kind: string | undefined, loader?: LoaderLike): string | undefined {
 	if (kind === "branchSummary") return BRANCH_SUMMARY_TEXT;
 	if (kind === "compaction") return compactionLabel(getActiveCompactionReason(), "running");
+	if (kind === "retry" && loader !== undefined) return retryStatusText(loader);
 	return undefined;
 }
 
-/** 打补丁：分支摘要 + 上下文压缩的指示器文案/动画统一成「工作中」那套。 */
+/** 打补丁：摘要、压缩与自动重试的指示器文案/动画统一成「工作中」那套。 */
 export function patchSummaryStatusIndicators(): void {
-	const proto = Loader.prototype as unknown as LoaderLike;
+	const proto = loaderPrototype() as LoaderLike;
+	if (typeof proto.updateDisplay !== "function") return;
 	// 必须用 prototypeOriginal（而不是直读 proto.updateDisplay）：本补丁在 factory 期
 	// 与每次 session_start 都会重打，直读会抓到上一次的 patched 闭包，套成 patched2→
 	// patched1→原生 的逐层叠加链（每多一次 session_start 多一层）。
 	const originalUpdateDisplay = prototypeOriginal(proto, "ui-style:loader-status", "updateDisplay");
 	const patched = function (this: LoaderLike): void {
-		const text = statusTextFor(this.kind);
+		const text = statusTextFor(this.kind, this);
 		if (text !== undefined) {
 			if (!this.__uiStylePatched) {
 				this.__uiStylePatched = true;
@@ -178,7 +202,7 @@ export function patchSummaryStatusIndicators(): void {
 /** 恢复 pi 原来的指示器文案。 */
 export function unpatchSummaryStatusIndicators(): void {
 	unpatchPrototypeSlots(
-		Loader.prototype as unknown as LoaderLike,
+		loaderPrototype() as LoaderLike,
 		"ui-style:loader-status",
 		["updateDisplay"],
 	);
@@ -187,16 +211,14 @@ export function unpatchSummaryStatusIndicators(): void {
 const LIST_THEME_PREFIX = "ui-style:select-list";
 
 /** pi 主题里命令菜单的选中文字样式（只用到 selectedText 一项）。 */
-interface SelectListTheme {
-	selectedText: (text: string) => string;
-	[key: `ui-style:${string}`]: unknown;
-}
+type SelectListTheme = NonNullable<ReturnType<typeof selectListTheme>>;
 
-/** 已打过补丁的 selectList 对象（每个 Theme 实例一个）。 */
-const patchedListThemes = new Set<SelectListTheme>();
+/** 当前编辑器使用的 selectList 对象；旧实例切换后立即还原，避免会话内强引用增长。 */
+let activeListTheme: SelectListTheme | undefined;
 
 /** 命令菜单选中箭头 → 天青色（可逆：原函数保存在槽位上）。 */
 function patchSelectListTheme(selectList: SelectListTheme): void {
+	if (typeof selectList.selectedText !== "function") return;
 	const original = prototypeOriginal(selectList, LIST_THEME_PREFIX, "selectedText");
 	patchPrototypeSlots(selectList, LIST_THEME_PREFIX, {
 		selectedText: (text: string): string =>
@@ -204,7 +226,10 @@ function patchSelectListTheme(selectList: SelectListTheme): void {
 				? `${sgr(PALETTE_ACCENT)}→ ${RESET_FG}` + original(text.slice(2))
 				: original(text),
 	});
-	patchedListThemes.add(selectList);
+	if (activeListTheme !== undefined && activeListTheme !== selectList) {
+		unpatchPrototypeSlots(activeListTheme, LIST_THEME_PREFIX, ["selectedText"]);
+	}
+	activeListTheme = selectList;
 }
 
 /** 还原命令菜单的选中箭头颜色（关功能 / 卸载 / 会话结束）。
@@ -214,13 +239,28 @@ function patchSelectListTheme(selectList: SelectListTheme): void {
  * session_start 时没有可重打的对象，下一条编辑器的构造就是重打。
  */
 function restoreSelectListThemes(): void {
-	for (const selectList of patchedListThemes) {
-		unpatchPrototypeSlots(selectList, LIST_THEME_PREFIX, ["selectedText"]);
+	if (activeListTheme !== undefined) {
+		unpatchPrototypeSlots(activeListTheme, LIST_THEME_PREFIX, ["selectedText"]);
+		activeListTheme = undefined;
 	}
-	patchedListThemes.clear();
 }
 
-class RoundedEditor extends CustomEditor {
+/** pi 缺少 CustomEditor 导出时仅作为加载期占位；安装计划会阻止实例注册。 */
+class FallbackEditor {
+	borderColor: (text: string) => string = (text) => text;
+	constructor(..._args: unknown[]) {}
+	render(_width: number): string[] { return []; }
+	handleMouse(_event: TuiMouseEvent): TuiMouseEventResult | undefined { return undefined; }
+	setPaddingX(_padding: number): void {}
+	getText(): string { return ""; }
+	["setText"](_text: string): void {}
+	["handleInput"](_data: string): void {}
+	invalidate(): void {}
+}
+
+const EditorBase = (Pi.CustomEditor ?? FallbackEditor) as typeof FallbackEditor;
+
+class RoundedEditor extends EditorBase {
 	/** 主题的默认边框色（off / 未知档位用它 → 在 system 主题下就是终端配色）。 */
 	private readonly neutralBorder: (text: string) => string;
 	/** bash 模式（`!` 开头）：边框与 `»` 都用 bashMode 色。 */
@@ -270,8 +310,9 @@ class RoundedEditor extends CustomEditor {
 		// 命令菜单的选中箭头 → 用主色；后面的命令名保持主题原来的强调色。
 		// 与其他猴子补丁走同一道槽位接缝（prototype-patch.ts）：取真正属于 pi 的
 		// selectedText 重建包装，所以同一主题实例下反复 /new、/resume 不会叠加；
-		// session_shutdown 时统一还原（旧写法只防叠加、不回滚）。
-		patchSelectListTheme(theme.selectList as unknown as SelectListTheme);
+		// 新编辑器替换旧实例时立即还原，session_shutdown 时再清理当前实例。
+		const selectList = selectListTheme(theme);
+		if (selectList !== undefined) patchSelectListTheme(selectList);
 	}
 
 	/** 防御性覆盖：pi-tui 当前直接读写 paddingX 字段、不经过这个方法；
@@ -302,7 +343,7 @@ class RoundedEditor extends CustomEditor {
 	}
 
 	private computeLeadingChar(): string {
-		const lines = (this as unknown as { state?: { lines?: string[] } }).state?.lines;
+		const lines = editorLines(this);
 		if (Array.isArray(lines)) {
 			for (const line of lines) {
 				for (let i = 0; i < line.length; i++) {
@@ -335,14 +376,13 @@ class RoundedEditor extends CustomEditor {
 		// 每帧只扫一遍输入：borderColor（2 次）、prompt、firstContentLine 都读缓存。
 		this.renderLead = this.computeLeadingChar();
 		this.refreshBorderPaint();
-		// pi 1.6 的 `Editor.render()` 仍声明为 `string[]`（只有 Box/Markdown/ScrollView 等
-		// 改成了 `readonly string[]`），所以直接返回是安全的；一旦上游也改了，
-		// 这里要改成 `[...super.render(width)]`（见 README「只读 render」约定）。
+		// pi 1.6 的 `Editor.render()` 声明为 `string[]`（Box/Markdown/ScrollView
+		// 已声明为 `readonly string[]`），所以这里直接返回满足当前类型契约。
 		if (width < 8) return super.render(width);
 
 		const inner = super.render(width - BORDER_INSET * 2);
 		const autoHeight =
-			(this as unknown as { renderedAutocompleteHeight?: number }).renderedAutocompleteHeight ?? 0;
+			editorAutocompleteHeight(this);
 		// [0] 上边框，[1..bottomIndex-1] 内容，[bottomIndex] 下边框，其后是自动补全列表
 		const bottomIndex = Math.max(1, inner.length - 1 - autoHeight);
 		const border = this.borderColor;
@@ -397,6 +437,7 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 		breathingStartedAt = Date.now();
 		// 不自己开定时器：跟信息条、沙漏共用 motion.ts 的统一节拍（ANIMATION_TICK_MS），
 		// 这样任务期间的整屏重渲染次数不再叠加。
+		if (typeof ctx.ui.setWorkingMessage !== "function") return;
 		const paint = (now: number): void => {
 			ctx.ui.setWorkingMessage(workingMessage(now - breathingStartedAt, WORKING_TEXT));
 		};
@@ -405,8 +446,12 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 	};
 
 	const applyWorkingStyle = (ctx: ExtensionContext): void => {
-		ctx.ui.setWorkingIndicator({ frames: WORKING_FRAMES, intervalMs: WORKING_INTERVAL_MS });
-		ctx.ui.setWorkingMessage(workingMessage(0, WORKING_TEXT));
+		if (typeof ctx.ui.setWorkingIndicator === "function") {
+			ctx.ui.setWorkingIndicator({ frames: WORKING_FRAMES, intervalMs: WORKING_INTERVAL_MS });
+		}
+		if (typeof ctx.ui.setWorkingMessage === "function") {
+			ctx.ui.setWorkingMessage(workingMessage(0, WORKING_TEXT));
+		}
 	};
 
 	pi.on("session_start", (_event, ctx) => {
@@ -422,6 +467,7 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 			active = false;
 		}
 		if (active) startBreathing(ctx);
+		if (typeof ctx.ui.setEditorComponent !== "function") return;
 		ctx.ui.setEditorComponent((tui, theme, keybindings) =>
 			new RoundedEditor(tui, theme, keybindings, {
 				paintBash: (text) => ctx.ui.theme.fg("bashMode", text),
@@ -429,7 +475,7 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 				getThinkingLevel: () => pi.getThinkingLevel(),
 				// 用户金深/浅两版：切外观后 `❯` 跟着变（`userColorFor`）。
 				getAppearance: () =>
-					(ctx.ui.theme as unknown as { appearance?: "dark" | "light" }).appearance,
+					themePaletteAppearance(ctx.ui.theme),
 			}),
 		);
 	});

@@ -77,13 +77,16 @@ import type {
 } from "./pi-shapes.ts";
 import { textVersion } from "./content-version.ts";
 import { CachedView } from "./tail.ts";
+import { HeaderBodyView } from "./panel-views.ts";
 import { hitRateText } from "./context-bar.ts";
 import { captureOverlayUi, showChildResultOverlay } from "./subagent-result-overlay.ts";
 import { SIGNATURE_TICK_FAST_MS } from "./motion.ts";
 import { expandKey } from "./pi-shapes.ts";
 import {
 	cacheHitRate,
+	childActivityText,
 	childCacheSignature,
+	childFooterText,
 	childKey,
 	childStateSignature,
 	isChildActive,
@@ -97,16 +100,16 @@ import type {
 	SubagentPanelState,
 } from "./subagent-data.ts";
 
-// 纯函数与形状对外统一从本模块转发，调用方只认一个入口（与 core → path-text 同做法）。
-// 三.9：不再 `export *` 转发 data/block（避免“两套入口”让依赖方向模糊）。
-// 外部要数据层请直接 import "./subagent-data.ts"，块组件请 import "./subagent-block.ts"；
-// 本模块只导出自己的 registerSubagentPanel。
+// 数据层与块组件保持直接依赖：数据调用方 import "./subagent-data.ts"，块组件调用方
+// import "./subagent-block.ts"；本模块只负责组装子代理面板并注册自己的入口。
 
 import {
 	AgentBlockView,
 	BLANK_CONNECTOR,
 	CHILD_NEST,
 	childClock,
+	footerLine,
+	subagentWindowLines,
 	taskLines,
 } from "./subagent-block.ts";
 
@@ -134,7 +137,7 @@ const DOT_PENDING_RGB: Rgb = PALETTE_MUTED;
  *
  * **不轮播**：早期做过"每 2.5s 往后挪一格"，但每换一屏窗口内容整体变一次、屏幕
  * 跟着重排（等高补齐也挡不住），读起来很吵。现在固定显示**前 N 个**，其余按
- * Ctrl+O 展开。
+ * 按用户配置的展开键展开。
  */
 const CHILD_WINDOW = 3;
 /** 并行块里"执行内容"窗口的行数（一屏要放 3 块，所以比单个/链式矮）。 */
@@ -327,42 +330,81 @@ class LineView extends CachedView {
 	}
 }
 
-/**
- * 标题 + 任务描述。
- *
- * 任务描述**换行而不是截断**：它是"这块在做什么"的唯一线索，被截掉半句就没用了。
- * 首行用 ⎿ 连接，后续行用等宽续行前缀，所以换行后仍然对齐。
- *
- * 两个 getter 都是**惰性**求值：pi 的 updateDisplay 会先调 renderCall、再调
- * renderResult，状态标记由后者写入 state；如果标题在构造时就把状态取出来，
- * 就会永远读到上一帧的旧状态（跑完还显示"执行中"）。
- */
+/** 标题视图；完成态可保留调用区任务，运行态由统一窗口负责任务 + 活动输出。 */
 class HeaderView extends CachedView {
 	private readonly title: () => string;
-	private readonly task: () => string | undefined;
+	private readonly task?: () => string | undefined;
 
-	constructor(title: () => string, task: () => string | undefined) {
+	constructor(title: () => string, task?: () => string | undefined) {
 		super();
 		this.title = title;
 		this.task = task;
 	}
 
 	protected override cacheKey(): string {
-		return `${this.title()}\u0000${this.task() ?? ""}`;
+		return `${this.title()}\u0000${this.task?.() ?? ""}`;
 	}
 
 	protected renderLines(width: number): string[] {
 		const lines = [truncateToWidth(this.title(), Math.max(1, width), "…")];
-		const task = this.task();
-		if (task === undefined) return lines;
-		// 任务行与块内任务共用同一套实现（「」包裹 + 黄色 + 续行对齐 + 压空行），
-		// 别在这里再抄一遍——以前两份实现漂过一次（宽度预算漏扣 1 列）。
-		lines.push(...taskLines(task, width));
-		return lines;
+		const task = this.task?.();
+		return task === undefined ? lines : [...lines, ...taskLines(task, width)];
 	}
 }
 
 // ---- 运行中：整块（并行 / 链式） --------------------------------------------
+
+/** 单个模式调用区的统一正文窗口；结果区只更新共享 source，避免双画。 */
+class SingleCallWindow extends CachedView {
+	private readonly task: string;
+	private readonly state: SubagentPanelState;
+	private readonly theme: ThemeLike;
+	private readonly expanded: boolean;
+
+	constructor(task: string, state: SubagentPanelState, theme: ThemeLike, expanded: boolean) {
+		super();
+		this.task = task;
+		this.state = state;
+		this.theme = theme;
+		this.expanded = expanded;
+	}
+
+	protected override cacheKey(): string {
+		return `${this.task}\u0000${this.state.liveVersion ?? 0}\u0000${this.expanded ? 1 : 0}`;
+	}
+
+	protected renderLines(width: number): string[] {
+		return subagentWindowLines({
+			task: this.task,
+			body: this.state.liveText,
+			fallback: "(执行中…)",
+			width,
+			theme: this.theme,
+			running: true,
+			expanded: this.expanded,
+		});
+	}
+}
+
+/** 单个模式结果区的底行；正文已经由调用区的共享窗口负责。 */
+class SingleFooterView extends CachedView {
+	private readonly state: SubagentPanelState;
+
+	constructor(state: SubagentPanelState) {
+		super();
+		this.state = state;
+	}
+
+	protected override cacheKey(): string {
+		const child = this.state.singleChild;
+		return child === undefined ? "" : childFooterText(child);
+	}
+
+	protected renderLines(_width: number): string[] {
+		const child = this.state.singleChild;
+		return child === undefined ? [] : [footerLine(child)];
+	}
+}
 
 class MultiAgentView extends CachedView {
 	private readonly details: SubagentDetailsLike;
@@ -372,7 +414,7 @@ class MultiAgentView extends CachedView {
 	/** 计划里的总数量（链式从 args.chain.length 来）。 */
 	private readonly expectedTotal: number | undefined;
 	/**
-	 * 展开态（Ctrl+O **或鼠标点击**都会让 pi 调 setExpanded → 这里拿到 true）。
+	 * 展开态（用户配置的展开键**或鼠标点击**都会让 pi 调 setExpanded → 这里拿到 true）。
 	 *
 	 * 运行中也要响应：以前这里写死 false，所以点击/快捷键都没反应，只有结束后展开
 	 * 才看得出来。展开后显示全部子代理（不再折叠成「还有 N 个」），执行窗口也放宽。
@@ -440,8 +482,8 @@ class MultiAgentView extends CachedView {
 						showTitle: true,
 						nest: CHILD_NEST,
 						index,
-						// 并行块一屏要放 3 个，执行内容只留 2 行（展开态放宽到 4 行）；
-						// 单个/链式保持 4 行。
+						// 并行块一屏要放 3 个，执行内容只留 3 行（展开态放宽到 4 行）；
+						// 单个/链式保持 3 行。
 						tailLines:
 							this.details.mode === "parallel" && !this.expanded
 								? PARALLEL_TAIL_LINES
@@ -526,7 +568,7 @@ class SubagentResultView extends CachedView {
 	}
 
 	/**
-	 * 单个：结论 + 过程摘要 + 底行（任务行与标题由 renderCall 负责）。
+	 * 单个：任务 + 结论 + 过程摘要 + 底行（调用区完成后只保留标题）。
 	 *
 	 * 和并行/链式里的每一块是**同一个渲染器**（AgentBlockView），只是这里
 	 * showTitle=false、结论来自 result.content。
@@ -675,20 +717,25 @@ export function subagentPanel(): {
 			// 用 context.isPartial 而不是写死 true：结束后 renderCall 仍会重渲染，
 			// 写死 true 会让标题永远扫光、耗时一直往上涨。
 			touchClock(state, context.isPartial);
-			// 参数流式期间还没有 details：标题（模式与数量从 args 取）+ 任务行。
-			// 任务也是一行，所以这里返回两行的视图。
+			// 参数流式期间，单个模式的任务与实时输出挂到同一个统一窗口；并行/链式
+			// 仍由 result 区按子代理分别画自己的窗口。
 			// 状态标记必须**惰性**读 state：pi 的 updateDisplay 先调 renderCall 再调
 			// renderResult，后者才把这一帧的状态写进 state.mark。构造时就取会永远
 			// 慢一帧（跑完还显示"执行中"）。
-			return new HeaderView(
+			const task = (args as { task?: unknown } | undefined)?.task;
+			const taskText = typeof task === "string" && task.trim() ? task : undefined;
+			const header = new HeaderView(
 				() => {
 					const mark = state.mark ?? { kind: context.isPartial ? "running" : "ok" };
 					return `${UI_INDENT}${titleFromArgs(args, state, context.isPartial, mark)}`;
 				},
-				() => {
-					const task = (args as { task?: unknown } | undefined)?.task;
-					return typeof task === "string" && task.trim() ? task : undefined;
-				},
+				!context.isPartial && taskText !== undefined ? () => taskText : undefined,
+			);
+			state.callWindow = context.isPartial && taskText !== undefined;
+			if (!context.isPartial || taskText === undefined) return header;
+			return new HeaderBodyView(
+				header,
+				new SingleCallWindow(taskText, state, theme, context.expanded),
 			);
 		},
 
@@ -712,15 +759,23 @@ export function subagentPanel(): {
 			// 把状态缓存下来：renderCall 拿不到 details，标题行尾的 ✓/✗/󰈑 靠它。
 			state.mark = statusMark(details.results, options.isPartial);
 			if (options.isPartial) {
-				// 运行中：单个走扁平块（标题在 renderCall 里，这里不重复画）；
-				// 并行/链式每个子代理一块，块内自带标题。
+				// 单个模式：调用区已经挂载任务 + 活动的统一窗口，结果区只更新 source
+				// 并保留底行，避免同一份正文画两次。
 				if (details.mode === "single" && details.results.length === 1) {
+					const child = details.results[0]!;
+					state.singleChild = child;
+					const nextText = childActivityText(child.messages);
+					if (state.liveText !== nextText) {
+						state.liveText = nextText;
+						state.liveVersion = (state.liveVersion ?? 0) + 1;
+					}
+					if (state.callWindow) return new SingleFooterView(state);
 					return new AgentBlockView({
-						child: details.results[0]!,
+						child,
 						state,
 						theme,
 						running: true,
-						expanded: false,
+						expanded: options.expanded,
 						showTitle: false,
 						showTask: false,
 						index: 0,
@@ -750,6 +805,7 @@ export function subagentPanel(): {
 
 /** 注册 subagent 面板渲染器（只有 subagent 命中，其余交还 pi）。 */
 export function registerSubagentPanel(pi: ExtensionAPI): void {
+	if (typeof pi.registerToolRenderer !== "function") return;
 	// 结果弹窗要用 ctx.ui.custom，而渲染器里拿不到 ctx —— 在事件里存一份引用。
 	captureOverlayUi(pi);
 	// 只有 subagent 命中这个渲染器，其余工具交还 pi。

@@ -63,17 +63,12 @@ import {
 	ExtensionStatusText,
 } from "../extensions/ui-style.modules/text.ts";
 import {
-	formatIndentedPreview,
-} from "../extensions/ui-style.modules/connector-text.ts";
-import {
 	clockElapsedMs,
 	execClockText,
 	touchClock,
 } from "../extensions/ui-style.modules/block-clock.ts";
 import {
 	countTextLines,
-	collapsePreviewLines,
-	headLinesOfTexts,
 	shortenTail,
 	takeTail,
 } from "../extensions/ui-style.modules/text-preview.ts";
@@ -86,8 +81,7 @@ import {
 	LEADING_SPACES,
 } from "../extensions/ui-style.modules/ansi.ts";
 import { textVersion } from "../extensions/ui-style.modules/content-version.ts";
-import { hiddenRowCount, tailVisualRows, tailWindow, visualRowCount } from "../extensions/ui-style.modules/tail.ts";
-import { contentWindowRows, contentWindowLines } from "../extensions/ui-style.modules/content-window.ts";
+import { contentWindowRows } from "../extensions/ui-style.modules/content-window.ts";
 import { hiddenLinesHint } from "../extensions/ui-style.modules/pi-shapes.ts";
 import {
 	shortenHome,
@@ -248,43 +242,6 @@ test("shortenTail：ASCII 快路径与宽字符都收在宽度内", () => {
 	assert.ok(cjk.endsWith("路径"));
 });
 
-test("headLinesOfTexts：只留头部行但总数算全", () => {
-	const source = headLinesOfTexts(["a\nb", "c"], 2);
-	assert.deepEqual(source.head, ["a", "b"]);
-	assert.equal(source.total, 4); // a / b / 分隔空行 / c
-});
-
-test("collapsePreviewLines：折叠态按源行数计剩余", () => {
-	const array = collapsePreviewLines(["1", "2", "3", "4"], 2, 40, (line) => line);
-	assert.deepEqual(array.lines, ["1", "2"]);
-	assert.equal(array.remaining, 2);
-
-	// 尾部空行不计数
-	const trailing = collapsePreviewLines(["1", "2", "", "  "], 2, 40, (line) => line);
-	assert.deepEqual(trailing.lines, ["1", "2"]);
-	assert.equal(trailing.remaining, 0);
-
-	// 单行被换行拆开时，这一行也算未显示
-	const wrapped = collapsePreviewLines(["x".repeat(30)], 2, 10, (line) => line);
-	assert.equal(wrapped.lines.length, 2);
-	assert.equal(wrapped.remaining, 1);
-
-	// 全部放得下
-	assert.deepEqual(collapsePreviewLines(["1"], 2, 40, (line) => line), {
-		lines: ["1"],
-		remaining: 0,
-	});
-});
-
-
-
-test("formatIndentedPreview：优先使用调用方传入的 keyHint", () => {
-	const out = formatIndentedPreview(["a", "b", "c", "d", "e"], false, false, plainTheme, 80, {
-		keyHint: (binding, description) => `[${binding}:${description}]`,
-	});
-	const text = out.join("\n");
-	assert.ok(text.includes("[app.tools.expand:展开]"), text);
-});
 test("统一块内容窗口：运行尾 4、完成提示顶部+3尾行、无隐藏不提示、展开全量", () => {
 	const running = contentWindowRows("1\n2\n3\n4\n5", 80, { running: true });
 	assert.deepEqual(running.rows, ["2", "3", "4", "5"]);
@@ -304,14 +261,10 @@ test("统一块内容窗口：运行尾 4、完成提示顶部+3尾行、无隐�
 	assert.deepEqual(expanded.rows, ["1", "2", "3", "4", "5"]);
 	assert.equal(expanded.hiddenRows, 0);
 
-	const connected = contentWindowLines("1\n2\n3\n4\n5", {
-		width: 40,
-		running: false,
-		hint: (hidden) => `… 还有 ${hidden} 行（展开）`,
-	});
-	assert.equal(connected.length, 4, "提示占总窗口 4 行中的 1 行");
-	assert.match(connected[0] ?? "", /⎿.*还有 2 行/);
-	assert.match(connected[1] ?? "", /3$/);
+	const oneRow = contentWindowRows("1\n2", 40, { maxRows: 1 });
+	assert.deepEqual(oneRow.rows, [], "一行总预算只能留折叠提示，不能显示全文");
+	assert.equal(oneRow.hiddenRows, 2);
+	assert.match(oneRow.hint ?? "", /还有 2 行/);
 });
 
 test("统一块内容窗口：previewRows 让技能保持前 3 行 + 可选提示", () => {
@@ -343,24 +296,6 @@ test("统一块内容窗口：隐藏计数按宽度折行，长文本不超宽",
 	assert.equal(folded.hiddenRows, 3, "总 6 个 visual rows - 可见尾部 3 个");
 	assert.equal(folded.rows.length, 3);
 	for (const row of folded.rows) assert.ok(visibleWidth(row) <= 5);
-});
-
-test("formatIndentedPreview：空/错误/展开/折叠四种形态", () => {
-	const empty = formatIndentedPreview([""], false, false, plainTheme, 40);
-	assert.deepEqual(empty, ["  ⎿  (无输出)"]);
-
-	const failed = formatIndentedPreview(["  "], false, true, plainTheme, 40);
-	assert.deepEqual(failed, ["  ⎿  执行失败"]);
-
-	const expanded = formatIndentedPreview(["a", "b", "c"], true, false, plainTheme, 40);
-	assert.deepEqual(expanded, ["  ⎿  a", "     b", "     c"]);
-
-	const folded = formatIndentedPreview(["a", "b", "c", "d"], false, false, plainTheme, 60);
-	assert.equal(folded[0], "  ⎿  a");
-	assert.equal(folded[1], "     b");
-	assert.equal(folded[2], "     c");
-	assert.match(folded[3] ?? "", /… 还有 1 行（.*展开.*）/u);
-	assert.ok(!folded[3]?.includes("..."), "提示统一用中文省略号");
 });
 
 test("BlockClock：开始幂等、结束定格", () => {
@@ -400,21 +335,21 @@ test("mixRgb：按比例混合并钳制越界值", () => {
 
 test("主题统一色板：角色 → 唯一 RGB 值", () => {
 	// 期望值来自 spec.md 的十六进制（独立真源），不是从常量反算。
-	assert.deepEqual(PALETTE_MUTED, [178, 187, 206]); // #B2BBCE 唯一灰
-	assert.deepEqual(PALETTE_ACCENT, [47, 144, 185]); // #2F90B9 主色
+	assert.deepEqual(PALETTE_MUTED, [249, 233, 205]); // #F9E9CD 唯一灰
+	assert.deepEqual(PALETTE_ACCENT, [99, 187, 208]); // #63BBD0 主色
 	assert.deepEqual(PALETTE_USER_DARK, [235, 177, 13]); // #EBB10D 用户（深色）
 	assert.deepEqual(PALETTE_USER_LIGHT, [154, 107, 0]); // #9A6B00 用户（浅色）
 	assert.deepEqual(userColorFor("dark"), PALETTE_USER_DARK);
 	assert.deepEqual(userColorFor(undefined), PALETTE_USER_DARK, "无外观信息按深色");
 	assert.deepEqual(userColorFor("light"), PALETTE_USER_LIGHT);
-	assert.deepEqual(PALETTE_OK, [150, 194, 78]); // #96C24E
+	assert.deepEqual(PALETTE_OK, [58, 176, 140]); // #3AB08C
 	assert.deepEqual(PALETTE_WARN, [240, 148, 93]); // #F0945D
 	assert.deepEqual(PALETTE_BAD, [240, 90, 70]); // #F05A46
 	assert.deepEqual(PALETTE_THINK, [244, 206, 105]); // #F4CE69 思考
-	assert.deepEqual(PALETTE_TOOL_CORE, [186, 207, 101]); // #BACF65 内置工具
+	assert.deepEqual(PALETTE_TOOL_CORE, [123, 192, 146]); // #7BC092 内置工具
 	assert.deepEqual(PALETTE_TOOL_REGISTERED, [34, 162, 195]); // #22A2C3 注册工具
 	assert.deepEqual(PALETTE_SUMMARY, [173, 101, 152]); // #AD6598 摘要（分支摘要 / 技能横幅）
-	assert.deepEqual(PALETTE_COMPACTION, [129, 60, 133]); // #813C85 压缩（块标题 + 输入框指示）
+	assert.deepEqual(PALETTE_COMPACTION, [110, 77, 126]); // #6E4D7E 压缩（块标题 + 输入框指示）
 });
 
 test("装饰/图表色已上收到主题层，值保持原样", () => {
@@ -544,57 +479,14 @@ test("shimmerText：宽度不变、颜色随时间变化、无起点时退化成
 	assert.equal(visibleWidth(cjk), visibleWidth("思考中"));
 });
 
-test("tailVisualRows：按可视行封顶（长段落不会把窗口撑爆）", () => {
-	// 一整段 3000 字、没有换行 → 折行后只取最后 6 行
-	const long = "很长的思考内容，".repeat(375);
-	const tail = tailVisualRows(long, 6, 40);
-	assert.equal(tail.rows.length, 6, `应恰好 6 行，实际 ${tail.rows.length}`);
-	assert.equal(tail.more, true);
-	for (const row of tail.rows) assert.ok(visibleWidth(row) <= 40, `行宽超限：${visibleWidth(row)}`);
-	// 尾部内容对得上
-	assert.ok(tail.rows[tail.rows.length - 1]?.includes("内容"));
-
-	// 多行文本：窗口不超过 rows
-	const multi = Array.from({ length: 50 }, (_, i) => `line ${i + 1}`).join("\n");
-	const tail2 = tailVisualRows(multi, 5, 40);
-	assert.deepEqual(tail2.rows, ["line 46", "line 47", "line 48", "line 49", "line 50"]);
-	assert.equal(tail2.more, true);
-
-	// 内容比窗口短：全显示、more=false
-	const short = tailVisualRows("a\nb", 5, 40);
-	assert.deepEqual(short.rows, ["a", "b"]);
-	assert.equal(short.more, false);
-
-	assert.deepEqual(tailVisualRows("", 5, 40), { rows: [], more: false });
-});
-
-test("visualRowCount / tailWindow：尾窗的「还有 N 行」按可视行计（不占正文额度）", () => {
-	// 一整段无换行的长文本：源行是 1，但可视行很多
-	const long = "很长的思考内容，".repeat(375);
-	const total = visualRowCount(long, 40);
-	assert.ok(total > 40, `应折成很多可视行，实际 ${total}`);
-	assert.equal(visualRowCount("", 40), 0);
-	assert.equal(visualRowCount("a\nb\n\n", 40), 2, "尾部空行不计");
-
-	// 窗口只取最后 6 行，提示另外加一行（不挤占正文 6 行）
-	const window = tailWindow(long, 6, 40);
-	assert.equal(window.rows.length, 6, "正文额度仍是 6 行");
-	assert.equal(window.more, true);
-	assert.equal(total - window.rows.length, visualRowCount(long, 40) - 6, "隐藏行数 = 总可视行 - 正文行");
-
-	// 内容装得下：不打提示
-	const fits = tailWindow("a\nb", 5, 40);
-	assert.equal(fits.more, false);
-	assert.deepEqual(fits.rows, ["a", "b"]);
-});
-
-test("hiddenRowCount：隐藏行数的唯一口径（web 结果跳过段落空行）", () => {
-	const text = "a\n\nb\n\nc";
-	assert.equal(visualRowCount(text, 40), 5, "空行各算 1 个可视行");
-	assert.equal(visualRowCount(text, 40, { skipEmptyLines: true }), 3, "跳空行后只剩 3 行");
-	assert.equal(hiddenRowCount(text, 3, 40), 2);
-	assert.equal(hiddenRowCount(text, 3, 40, { skipEmptyLines: true }), 0);
-	assert.equal(hiddenRowCount("a", 5, 40), 0, "内容不足窗口时不出负数");
+test("统一块内容窗口：跳过空行时，可视行数和隐藏行数都不计空行", () => {
+	const source = "a\n\nb\n\nc\n";
+	const plain = contentWindowRows(source, 40);
+	assert.equal(plain.totalRows, 5);
+	assert.equal(plain.hiddenRows, 2);
+	const compact = contentWindowRows(source, 40, { skipEmptyLines: true });
+	assert.deepEqual(compact.rows, ["a", "b", "c"]);
+	assert.equal(compact.hiddenRows, 0);
 });
 
 test("hiddenLinesHint：唯一的折叠提示句式「… 还有 N 行（键位 展开）」", () => {
@@ -676,8 +568,8 @@ test("computeSessionStats：assistant 收尾后不补尾；user/toolResult 收�
 
 test("配色 A 方案：上下文 <70 成功绿 / <90 警告橙 / ≥90 错误红；命中率只在 ≥90 用成功绿高亮", () => {
 	// 上下文占用（越高越糟）：<70 绿、70~89 橙、≥90 红（统一色板 PALETTE_OK/WARN/BAD）
-	assert.deepEqual(contextPercentRgb(10), [150, 194, 78]);
-	assert.deepEqual(contextPercentRgb(69.9), [150, 194, 78]);
+	assert.deepEqual(contextPercentRgb(10), [58, 176, 140]);
+	assert.deepEqual(contextPercentRgb(69.9), [58, 176, 140]);
 	assert.deepEqual(contextPercentRgb(70), [240, 148, 93]);
 	assert.deepEqual(contextPercentRgb(89.9), [240, 148, 93]);
 	assert.deepEqual(contextPercentRgb(90), [240, 90, 70]);
@@ -686,12 +578,12 @@ test("配色 A 方案：上下文 <70 成功绿 / <90 警告橙 / ≥90 错误�
 	// 缓存命中率：<90 一律中性（不上色），≥90 才有成功绿高亮；永远不给红/橙
 	assert.equal(hitRateAccent(40), undefined);
 	assert.equal(hitRateAccent(89.9), undefined);
-	assert.deepEqual(hitRateAccent(90), [150, 194, 78]);
-	assert.deepEqual(hitRateAccent(99.2), [150, 194, 78]);
+	assert.deepEqual(hitRateAccent(90), [58, 176, 140]);
+	assert.deepEqual(hitRateAccent(99.2), [58, 176, 140]);
 
 	// 文案：没有高亮时不带任何颜色序列
 	assert.equal(hitRateText(60.5), "60.5%");
-	assert.ok(hitRateText(95).includes("38;2;150;194;78"));
+	assert.ok(hitRateText(95).includes("38;2;58;176;140"));
 	assert.equal(hitRateText(undefined), "--");
 });
 
@@ -717,7 +609,7 @@ test("renderContextBar：格子数正确、整条一色、档位阈值 <70/<90",
 	assert.equal((full.match(/\x1b\[39m/g) ?? []).length, 1, "整条只需一次前景复位");
 
 	// 整条一个颜色：不逐格渐变（95% 全红、30% 全绿，各自只出现一种前景色）
-	for (const [percent, rgb] of [[95, "240;90;70"], [30, "150;194;78"]] as const) {
+	for (const [percent, rgb] of [[95, "240;90;70"], [30, "58;176;140"]] as const) {
 		const colors = new Set(
 			[...renderContextBar(percent, 8).matchAll(/\x1b\[38;2;(\d+;\d+;\d+)m/g)].map((m) => m[1]),
 		);
@@ -816,6 +708,7 @@ test("兼容性自检：分组排版 / 汇总 / 当前 pi 上静态探测全绿"
 	const { collectCompatReport, compatSummary, formatCompatRows } = await import(
 		"../extensions/ui-style.modules/compat-check.ts"
 	);
+	const host = await import("../extensions/ui-style.modules/pi-host.ts");
 
 	// 排版：分组只打印一次，失败项带原因
 	const rows = [
@@ -851,6 +744,48 @@ test("兼容性自检：分组排版 / 汇总 / 当前 pi 上静态探测全绿"
 		true,
 	);
 	assert.equal(proxyReport.some((entry) => entry.label === "ui.theme.selectList.selectedText"), false);
+
+	// 私有接缝的所有 prototype 入口由 pi-host 统一提供，业务模块不再各自取 prototype。
+	assert.equal(typeof host.assistantPrototype().render, "function");
+	assert.equal(typeof host.userMessagePrototype().render, "function");
+	assert.equal(typeof host.loaderPrototype().updateDisplay, "function");
+	assert.equal(typeof host.bashExecutionPrototype().updateDisplay, "function");
+	assert.equal(typeof host.skillBannerPrototype().updateDisplay, "function");
+	assert.equal(typeof host.compactionSummaryPrototype().updateDisplay, "function");
+	assert.equal(typeof host.branchSummaryPrototype().updateDisplay, "function");
+
+	const degradedPlan = host.buildHostCapabilityPlan(
+		{ assistantStyle: true, userMessage: true, skillBanner: true, bashExecBox: true, summaryBlocks: true, roundedEditor: true },
+		undefined,
+		{
+			assistant: { render() {} },
+			userMessage: {},
+			skillBanner: { updateDisplay() {} },
+			bashExecution: {},
+			compactionSummary: { updateDisplay() {} },
+			branchSummary: {},
+			loader: {},
+			editor: { render() {}, handleInput() {} },
+		},
+	);
+	assert.equal(degradedPlan.features.assistantStyle?.outcome, "degraded");
+	assert.equal(degradedPlan.features.userMessage?.outcome, "blocked");
+	assert.equal(degradedPlan.features.bashExecBox?.outcome, "blocked");
+	assert.equal(degradedPlan.features.summaryBlocks?.outcome, "degraded");
+
+	const { withPrototypePatch } = await import("../extensions/ui-style.modules/lifecycle.ts");
+	const handlers = new Map<string, (() => void)[]>();
+	const fakePi = {
+		on(event: string, handler: () => void) {
+			const list = handlers.get(event) ?? [];
+			list.push(handler);
+			handlers.set(event, list);
+		},
+	} as never;
+	let unpatches = 0;
+	withPrototypePatch(fakePi, () => { throw new Error("missing private seam"); }, () => { unpatches++; });
+	for (const handler of handlers.get("session_shutdown") ?? []) handler();
+	assert.equal(unpatches, 1, "安装失败后仍应尽力清理半套槽位，但 shutdown 不应重复清理");
 });
 
 test("TpsEstimator：估算 / 首字延迟 / 校准 / 实时速度 / 落账值", async () => {
@@ -1537,47 +1472,6 @@ test("buildSessionInfoRows：只有一项可选时不画箭头", () => {
 	}
 });
 
-test("#2 LiveTailView：等长但内容不同的文本必须重绘", async () => {
-	const { LiveTailView } = await import("../extensions/ui-style.modules/tail.ts");
-	let text = "aaaa\nbbbb";
-	const view = new LiveTailView(
-		{ text: () => text, finished: () => false },
-		plainTheme,
-		{ maxLines: 2 },
-	);
-	const first = view.render(40);
-	text = "cccc\ndddd"; // 长度完全相同
-	const second = view.render(40);
-	assert.notDeepEqual(second, first, "长度相同但内容变化时必须重绘");
-	assert.ok(stripAnsi(second.join("\n")).includes("cccc"), second.join("\n"));
-});
-
-test("#2 LiveTailView：moreHint 折行时也只占一行，且不占用 maxLines 的正文额度", async () => {
-	const { LiveTailView } = await import("../extensions/ui-style.modules/tail.ts");
-	const text = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
-	// 40 列下必然折成好几行的长提示：只允许取第一行
-	const hint = "更早的内容已折叠，".repeat(10);
-	const view = new LiveTailView(
-		{ text: () => text, finished: () => true },
-		plainTheme,
-		{ maxLines: 2, moreHint: () => hint },
-	);
-	const lines = view.render(40);
-	// 2 行正文 + 1 行提示：提示不挤占正文额度（契约：正文 N 行 + 可选 1 行提示）
-	assert.equal(lines.length, 3, `提示不该挤占正文：\n${lines.join("\n")}`);
-	assert.ok(stripAnsi(lines[0] ?? "").includes("更早的内容已折叠"), "首行应是折叠提示");
-	assert.ok(stripAnsi(lines[1] ?? "").includes("line 18"), lines.join("\n"));
-	assert.ok(stripAnsi(lines[2] ?? "").includes("line 19"), lines.join("\n"));
-
-	// 没有隐藏内容时不打提示（hint 回调也不会被调用）
-	const short = new LiveTailView(
-		{ text: () => "a\nb", finished: () => true },
-		plainTheme,
-		{ maxLines: 2, moreHint: () => "不该出现" },
-	);
-	assert.equal(short.render(40).length, 2, "内容装得下时不加提示行");
-});
-
 test("bash-exec 显示上限按 UTF-8 真实字节算，且切尾不切代理对", async () => {
 	const { utf8Bytes, tailByBytes } = await import(
 		"../extensions/ui-style.modules/bash-exec.ts"
@@ -1596,27 +1490,6 @@ test("bash-exec 显示上限按 UTF-8 真实字节算，且切尾不切代理对
 	// 上限足够时不改动内容
 	assert.equal(tailByBytes(line, 100), line);
 	assert.equal(tailByBytes("中文中文", 7), "中文", "7 字节只装得下最后两个汉字");
-});
-
-test("#2 LiveTailView：内容完全相同时仍然命中缓存", async () => {
-	const { LiveTailView } = await import("../extensions/ui-style.modules/tail.ts");
-	const text = "same\ncontent";
-	const view = new LiveTailView(
-		{ text: () => text, finished: () => false },
-		plainTheme,
-		{ maxLines: 2 },
-	);
-	const first = view.render(40);
-	const second = view.render(40);
-	assert.deepEqual(second, first);
-});
-
-test("#4 collapsePreviewLines：PreviewSource 的尾部空行不算剩余行数", () => {
-	const source = headLinesOfTexts(["line1\nline2\nline3\n\n\n"], 10);
-	const fromSource = collapsePreviewLines(source, 1, 80, (line) => line);
-	const fromArray = collapsePreviewLines(["line1", "line2", "line3", "", ""], 1, 80, (l) => l);
-	assert.equal(fromSource.remaining, 2, "应为 2 而不是 4");
-	assert.equal(fromSource.remaining, fromArray.remaining);
 });
 
 test("edit-preview：与 pi edit 同语义（多编辑/fuzzy/唯一命中/重叠）", () => {
@@ -1927,13 +1800,13 @@ test("命中率与占用率的语义不能混：命中率不给红黄，占用�
 	assert.equal(levelOf(12), "ok");
 	assert.equal(levelOf(70), "warn");
 	assert.equal(levelOf(99.2), "bad");
-	assert.deepEqual(levelRgb(12), [150, 194, 78]);
+	assert.deepEqual(levelRgb(12), [58, 176, 140]);
 	assert.deepEqual(levelRgb(75), [240, 148, 93]);
 	assert.deepEqual(levelRgb(99.2), [240, 90, 70]);
 	assert.deepEqual(levelRgb(99.2), LEVEL_COLORS.bad);
 
 	// 命中率（越高越好，但只有"高"才高亮；低命中保持中性，不报警）
-	assert.deepEqual(hitRateAccent(99.2), [150, 194, 78]);
+	assert.deepEqual(hitRateAccent(99.2), [58, 176, 140]);
 	assert.deepEqual(hitRateAccent(99.2), LEVEL_COLORS.ok);
 	assert.equal(hitRateAccent(70), undefined);
 	assert.equal(hitRateAccent(12), undefined);
@@ -2413,7 +2286,7 @@ test("countSkillStates：已载/启用（不含已载）/总数（含未启用�
 });
 
 test("formatSkillCounts：Skill(已载/启用/总)，只给 loaded 上绿；未知写 -、真零隐藏", () => {
-	const GREEN = "\x1b[38;2;150;194;78m";
+	const GREEN = "\x1b[38;2;58;176;140m";
 
 	// 三个数都知道：只有 loaded 那一位带绿，其余不包 SGR。
 	const known = formatSkillCounts({ loaded: 1, enabled: 2, total: 3 });
@@ -2527,12 +2400,14 @@ test("createUsageByKindComputer：增量累加 + 末条被就地改写立即生�
 	assert.deepEqual(compute(entries), full(entries));
 });
 
-test("resultOutput：同一 content 数组原地追加文本后缓存失效（partial 不冻屏）", () => {
+test("resultOutput：同一 content 数组原地追加或等长改写都必须失效", () => {
 	const content: Array<{ type: string; text?: string }> = [{ type: "text", text: "A" }];
 	const result = { content };
 	assert.equal(resultOutput(result), "A");
 	content.push({ type: "text", text: "B" }); // 原地追加、数组引用不变
 	assert.equal(resultOutput(result), "A\nB", "追加后必须重算，不能命中旧缓存");
+	content[0]!.text = "Z"; // 长度不变的原地改写也不能命中旧缓存
+	assert.equal(resultOutput(result), "Z\nB", "等长改写后必须重算，不能显示旧文本");
 });
 
 test("lruGet / lruSet：有界 LRU 淘汰最旧、命中挪队尾", () => {

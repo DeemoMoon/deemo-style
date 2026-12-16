@@ -28,8 +28,6 @@ import {
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import {
-	BranchSummaryMessageComponent,
-	CompactionSummaryMessageComponent,
 	estimateTokens,
 	type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
@@ -86,6 +84,11 @@ import {
 	prototypeOriginal,
 	unpatchPrototypeSlots,
 } from "./prototype-patch.ts";
+import {
+	branchSummaryPrototype,
+	compactionSummaryPrototype,
+	type PiSummaryRuntime,
+} from "./pi-host.ts";
 
 /** 压缩块图标（Nerd Font U+F0CFF）。 */
 export const ICON_COMPACTION = "\uDB83\uDCFF";
@@ -279,22 +282,8 @@ export class SummaryBlockView extends CachedView {
 	}
 }
 
-/** 打补丁所需的组件运行时形状（pi 里是 private 字段）。 */
-interface SummaryPrototype {
-	expanded: boolean;
-	message?: unknown;
-	/** pi 给每条会话条目分配的 id（用来对上本地测到的压缩结果）。 */
-	messageId?: string;
-	paddingX?: number;
-	bgFn?: (text: string) => string;
-	clear(): void;
-	addChild(component: Component): void;
-	setBgFn(bgFn?: (text: string) => string): void;
-	setPaddingX(padding: number): void;
-	setExpanded(expanded: boolean): void;
-	updateDisplay(): void;
-	[key: `ui-style:${string}`]: unknown;
-}
+/** pi 私有形状由 `pi-host.ts` 统一提供。 */
+type SummaryPrototype = PiSummaryRuntime;
 
 // 不再用 Map 记录每个实例的原 padding/bg（那是强引用，实例在会话里被永久持有）。
 // 每个块的 paddingX/bgFn 只在它自己 render 时被改写，/reload 时 pi 会从消息重建
@@ -306,6 +295,7 @@ function patchSummaryComponent(
 	prefix: string,
 	buildTitle: (message: SummaryMessageLike, messageId: string | undefined) => string,
 ): void {
+	if (typeof proto.updateDisplay !== "function") return;
 	const originalUpdateDisplay = prototypeOriginal(proto, prefix, "updateDisplay");
 	const patched = function (this: SummaryPrototype): void {
 		try {
@@ -435,12 +425,12 @@ export function branchTitle(message: SummaryMessageLike): string {
 /** 给两个摘要块打补丁（幂等；/reload 会先恢复再重打）。 */
 export function patchSummaryBlocks(): void {
 	patchSummaryComponent(
-		CompactionSummaryMessageComponent.prototype as unknown as SummaryPrototype,
+		compactionSummaryPrototype(),
 		"ui-style:compaction-summary",
 		(message, messageId) => compactionTitle(message, compactionRecord(messageId)),
 	);
 	patchSummaryComponent(
-		BranchSummaryMessageComponent.prototype as unknown as SummaryPrototype,
+		branchSummaryPrototype(),
 		"ui-style:branch-summary",
 		(message) => branchTitle(message),
 	);
@@ -449,12 +439,12 @@ export function patchSummaryBlocks(): void {
 /** 恢复 pi 原来的两个摘要块。 */
 export function unpatchSummaryBlocks(): void {
 	unpatchPrototypeSlots(
-		CompactionSummaryMessageComponent.prototype as unknown as SummaryPrototype,
+		compactionSummaryPrototype(),
 		"ui-style:compaction-summary",
 		["updateDisplay"],
 	);
 	unpatchPrototypeSlots(
-		BranchSummaryMessageComponent.prototype as unknown as SummaryPrototype,
+		branchSummaryPrototype(),
 		"ui-style:branch-summary",
 		["updateDisplay"],
 	);
@@ -576,7 +566,7 @@ export function setupCompactionIndicator(pi: ExtensionAPI): void {
 	let reason: CompactionReason | undefined;
 
 	pi.on("session_before_compact", (event, ctx) => {
-		if (ctx.mode !== "tui") return;
+		if (ctx.mode !== "tui" || typeof ctx.ui.setWidget !== "function") return;
 		clock.startedAt = Date.now();
 		clock.endedAt = undefined;
 		reason = (event as { reason?: CompactionReason }).reason;
@@ -624,7 +614,7 @@ export function setupCompactionIndicator(pi: ExtensionAPI): void {
 		setActiveCompactionReason(undefined);
 		// 整段待压缩原文可能有几百 KB，压缩结束就释放，别常驻到下一次压缩。
 		source = "";
-		ctx.ui.setWidget(INDICATOR_WIDGET_KEY, undefined);
+		if (typeof ctx.ui.setWidget === "function") ctx.ui.setWidget(INDICATOR_WIDGET_KEY, undefined);
 	};
 
 	pi.on("session_compact", (event, ctx) => finish(event as never, ctx as never, false));

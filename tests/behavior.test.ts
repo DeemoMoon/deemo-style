@@ -521,20 +521,19 @@ test("运行中统一内容窗口：没有 partial result 的工具也必须显�
 
 	for (const [toolName, args, expected] of cases) {
 		const panel = resolvePanel(toolName, () => undefined);
-		const context = panelContext({ args, isPartial: true, executionStarted: true, argsComplete: true });
-		const lines = panel.renderCall(args, theme, context).render(100).map(strip);
-		assert.ok(
-			lines.some((line) => line.includes(expected)),
-			`${toolName} 运行态应在共享内容窗口显示 target/参数，实际：\\n${lines.join("\\n")}`,
-		);
-		assert.ok(
-			lines.some((line) => line.includes("⎿")),
-			`${toolName} 运行态应有内容窗口连接符，实际：\\n${lines.join("\\n")}`,
-		);
+		for (const expanded of [false, true]) {
+			const context = panelContext({ args, expanded, isPartial: true, executionStarted: true, argsComplete: true });
+			const lines = panel.renderCall(args, theme, context).render(100).map(strip);
+			assert.ok(
+				lines.some((line) => line.includes(expected)),
+				`${toolName} expanded=${expanded} 应在正文显示目标：\n${lines.join("\n")}`,
+			);
+			const connector = expanded && toolName === "ls" ? "╎" : "⎿";
+			assert.ok(lines.some((line) => line.includes(connector)), lines.join("\n"));
+		}
 	}
 
-	// 真实 pi 顺序：先 renderCall，再 renderResult；partial 文本由调用区的同一窗口读取，
-	// 结果区不能再画第二份。展开时则反过来只由结果区承载正文。
+	// 真实 pi 顺序：先 renderCall，再 renderResult；不论是否展开，partial 都只画一份。
 	const panel = resolvePanel("bash", () => undefined);
 	const args = { command: "printf live" };
 	const state = {};
@@ -564,53 +563,44 @@ test("运行中统一内容窗口：没有 partial result 的工具也必须显�
 	assert.equal(expandedLines.filter((line) => line.includes("four")).length, 1, expandedLines.join("\\n"));
 });
 
-test("B2/B3 edit 预览：异步、按 cwd 解析、CRLF 与 fuzzy 与 pi 同语义", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "ui-style-edit-"));
-	writeFileSync(join(dir, "a.txt"), "line1\r\nline2\r\n");
-
+test("B2/B3 edit 预览：异步、按 cwd 解析、CRLF 与 fuzzy 与 pi 同语义", { timeout: 3000 }, async () => {
+	const cwd = mkdtempSync(join(tmpdir(), "ui-style-edit-"));
+	writeFileSync(join(cwd, "a.txt"), "line1\r\nline2\r\n");
+	writeFileSync(join(cwd, "b.txt"), "他说\u201Chello\u201D\n");
 	const panel = resolvePanel("edit", () => undefined);
-	let invalidated = 0;
 	const state = {};
-	const args = { path: "a.txt", edits: [{ oldText: "line1", newText: "LINE1" }] };
-	const context = panelContext({
-		args,
-		state,
-		cwd: dir,
-		invalidate() {
-			invalidated++;
-		},
-	});
-
-	panel.renderCall(args, theme, context).render(80);
-	assert.equal(state.previewDiff, undefined, "首帧不应有同步读盘算出的 diff");
-	await new Promise((resolve) => setTimeout(resolve, 100));
-	assert.ok(invalidated > 0, "算完必须请求重绘");
-	assert.equal(typeof state.previewDiff, "string", state.previewError);
-	assert.ok(state.previewDiff.includes("LINE1"));
-
-	const file2 = join(dir, "b.txt");
-	writeFileSync(file2, "他说\u201Chello\u201D\n");
-	const state2 = {};
-	const args2 = { path: file2, edits: [{ oldText: '他说"hello"', newText: "他说bye" }] };
-	panel.renderCall(args2, theme, panelContext({ args: args2, state: state2 })).render(80);
-	await new Promise((resolve) => setTimeout(resolve, 100));
-	assert.equal(typeof state2.previewDiff, "string", state2.previewError);
+	const cases = [
+		{ path: "a.txt", oldText: "line1", newText: "LINE1" },
+		{ path: "b.txt", oldText: '他说"hello"', newText: "他说bye" },
+	];
+	for (const { path, oldText, newText } of cases) {
+		const args = { path, edits: [{ oldText, newText }] };
+		const ready = Promise.withResolvers<void>();
+		const ctx = panelContext({ args, state, cwd, isPartial: true, expanded: true, invalidate: () => ready.resolve() });
+		const initial = strip(panel.renderCall(args, theme, ctx).render(80).join("\n"));
+		assert.match(initial, /执行中…/, "首帧不应有同步读盘算出的 diff");
+		assert.ok(!initial.includes(newText));
+		await ready.promise;
+		const updated = strip(panel.renderCall(args, theme, ctx).render(80).join("\n"));
+		assert.ok(updated.includes(newText), updated);
+		assert.ok(!updated.includes("执行中…"), updated);
+	}
 });
 
 test("B8 极窄终端下 ls 框不出超宽行/内嵌换行", () => {
 	const panel = resolvePanel("ls", () => undefined);
-	const context = panelContext({ args: { path: "/tmp" } });
-	const view = panel.renderResult(
-		{ content: [{ type: "text", text: "a\nb\nc" }] },
-		{ expanded: false, isPartial: false },
-		theme,
-		context,
-	);
-	for (const width of [1, 2, 3, 4]) {
-		const lines = view.render(width);
-		for (const line of lines) {
-			assert.ok(!line.includes("\n"), `width=${width} 出现换行`);
-			assert.ok(visibleWidth(line) <= width, `width=${width} 超宽`);
+	for (const expanded of [false, true]) {
+		const view = panel.renderResult(
+			{ content: [{ type: "text", text: "a\nb\nc" }] },
+			{ expanded, isPartial: false },
+			theme,
+			panelContext({ args: { path: "/tmp" }, expanded }),
+		);
+		for (const width of [1, 2, 3, 4]) {
+			for (const line of view.render(width)) {
+				assert.ok(!line.includes("\n"), `width=${width} expanded=${expanded} 出现换行`);
+				assert.ok(visibleWidth(line) <= width, `width=${width} expanded=${expanded} 超宽`);
+			}
 		}
 	}
 });
@@ -1040,6 +1030,17 @@ test("session_start 接线：状态栏 / 信息条 / 输入框 / 启动页都能
 	assert.ok(header, "没有设置启动页");
 
 	const targets = { footer, widget, editor, header };
+	const bulletColor = (line: string): string[] =>
+		[...line.matchAll(/(\x1b\[[0-9;]*m)(?= +•)/g)].map((match) => match[1]!);
+	const infoBulletColors = bulletColor(widget.render(120)[0] ?? "");
+	const footerBulletColors = footer.render(120).flatMap(bulletColor);
+	assert.ok(infoBulletColors.length > 0, "输入框上方信息条没有可检查的分隔点");
+	assert.ok(footerBulletColors.length > 0, "输入框下方状态栏没有可检查的分隔点");
+	assert.deepEqual(
+		new Set([...infoBulletColors, ...footerBulletColors]),
+		new Set([theme.fg("muted", "").match(/\x1b\[[0-9;]*m/)?.[0] ?? ""]),
+		"输入框上下两侧的 • 应共用 muted 颜色",
+	);
 	for (const [name, component] of Object.entries(targets)) {
 		for (const width of [40, 80, 120]) {
 			const lines = component.render(width);
@@ -1312,7 +1313,7 @@ test("信息条图标：沙漏 4 帧轮转（不上色）+ 速度档字形，宽
 			plains.push(plain);
 			rawLines.push(line);
 			widths.push(visibleWidth(line));
-			// 收集整行所有 24-bit 前景色（现在只应有速度图标的那一个）
+			// 收集整行所有 24-bit 前景色：分隔点共用 muted，速度图标另用档位色。
 			for (const match of line.matchAll(/\x1b\[38;2;\d+;\d+;\d+m/g)) colors.push(match[0]);
 		}
 
@@ -1323,11 +1324,14 @@ test("信息条图标：沙漏 4 帧轮转（不上色）+ 速度档字形，宽
 		// 2) 整行宽度全程不变（字形都是 1 列，不会左右抖）
 		assert.equal(new Set(widths).size, 1, `宽度抖动: ${[...new Set(widths)].join(",")}`);
 
-		// 3) 沙漏不再单独上色：整行唯一的 24-bit 前景色是速度图标的三档色（这里落到最低档 = 警告橙）
+		// 3) 沙漏不再单独上色：整行只有分隔点的 muted 色和速度图标的档位色。
 		assert.deepEqual(
-			[...new Set(colors)],
-			["\x1b[38;2;240;148;93m"],
-			`整行应只有速度图标带色，实际 ${[...new Set(colors)].join(" | ")}`,
+			[...new Set(colors)].sort(),
+			[
+				theme.fg("muted", "").match(/\x1b\[38;2;\d+;\d+;\d+m/)?.[0] ?? "",
+				"\x1b[38;2;240;148;93m",
+			].sort(),
+			`整行不应出现沙漏专属颜色，实际 ${[...new Set(colors)].join(" | ")}`,
 		);
 
 		// 4) 速度图标：本测试里没有真实速度 → 固定落在最低档（慢 = 警告橙），
@@ -1381,8 +1385,8 @@ test("速度图标：3 档字形各配一色（≤60 慢 = 橙 / 61~150 正常 =
 	};
 	assert.deepEqual(rgbOf(speedIcon(0)), [240, 148, 93], "慢档 = 警告橙（偏慢，提醒但不算错）");
 	assert.deepEqual(rgbOf(speedIcon(60)), [240, 148, 93], "60 仍是慢档");
-	assert.deepEqual(rgbOf(speedIcon(61)), [150, 194, 78], "61 进入正常档 = 成功绿");
-	assert.deepEqual(rgbOf(speedIcon(150)), [150, 194, 78], "150 仍在正常档");
+	assert.deepEqual(rgbOf(speedIcon(61)), [58, 176, 140], "61 进入正常档 = 成功绿");
+	assert.deepEqual(rgbOf(speedIcon(150)), [58, 176, 140], "150 仍在正常档");
 	assert.deepEqual(rgbOf(speedIcon(151)), [240, 90, 70], "151 进入过快档 = 错误红");
 	assert.deepEqual(rgbOf(speedIcon(300)), [240, 90, 70], "更快仍是过快档");
 	assert.deepEqual(rgbOf(speedIcon(undefined)), [240, 148, 93], "无数据落到最低档");
@@ -1584,7 +1588,7 @@ test("状态栏第二行：技能只显示 Skill(已载/启用/总)，不再铺�
 		assert.equal(Number(afterMatch[3]), Number(total0) + 1, after);
 		// loaded 数取绿。
 		const rawAfter = footer.render(120)[1] ?? "";
-		assert.ok(rawAfter.includes("\x1b[38;2;150;194;78m1\x1b[39m"), "loaded 数应取成功绿");
+		assert.ok(rawAfter.includes("\x1b[38;2;58;176;140m1\x1b[39m"), "loaded 数应取成功绿");
 		noNames(after);
 
 		for (const width of [40, 80, 120]) {
@@ -1665,7 +1669,7 @@ test("输入框边框按思考档位上色（off 默认 / low 青 / high 黄 / m
 		const bashFrame = bashLines[0] ?? "";
 		assert.ok(bashFrame.includes("38;2;100;100;100"), `bash 边框应走 bashMode：${JSON.stringify(bashFrame)}`);
 		const promptLine = bashLines.find((line) => line.includes("»")) ?? "";
-		assert.ok(promptLine.includes("38;2;186;207;101"), `» 应使用内置工具族色：${JSON.stringify(promptLine)}`);
+		assert.ok(promptLine.includes("38;2;123;192;146"), `» 应使用内置工具族色：${JSON.stringify(promptLine)}`);
 
 		// 输入符号：`❯` 用用户色（深色外观 PALETTE_USER_DARK），`/`（⌘）用主色（PALETTE_ACCENT）
 		level = "off";
@@ -1677,7 +1681,7 @@ test("输入框边框按思考档位上色（off 默认 / low 青 / high 黄 / m
 		const cmd = factory(tui, theme, { matches: () => false });
 		cmd.setText?.("/help");
 		const cmdPrompt = cmd.render(40).find((line) => line.includes("⌘")) ?? "";
-		assert.ok(cmdPrompt.includes("38;2;47;144;185"), `⌘ 应使用主色：${JSON.stringify(cmdPrompt)}`);
+		assert.ok(cmdPrompt.includes("38;2;99;187;208"), `⌘ 应使用主色：${JSON.stringify(cmdPrompt)}`);
 	} finally {
 		for (const handler of localHandlers.get("session_shutdown") ?? []) {
 			await handler({ type: "session_shutdown" });
@@ -1718,6 +1722,51 @@ test("统一块窗口：Bash 目标移到内容首部，标题只保留身份与
 	assert.match(emptyBody, /printf 'command must remain visible'/, `空结果仍应保留 target：${emptyBody}`);
 	assert.match(emptyBody, /\(无输出\)/, `空结果应显示中性空态：${emptyBody}`);
 	assert.ok(emptyBody.split("\n").length <= 4, `空结果窗口不得超过 4 行：${emptyBody}`);
+});
+
+test("write：无 partial 时，运行中展开显示完整的已知内容，折叠仍取尾部", () => {
+	const content = [
+		"WRITE-BEGIN",
+		...Array.from({ length: 220 }, (_, index) => `line ${index}: ${"x".repeat(40)}`),
+		"WRITE-END",
+	].join("\n");
+	const tool = new piMain.ToolExecutionComponent(
+		"write", "write-preview", { path: "/tmp/long.txt", content }, {},
+		resolvePanel("write", () => undefined), { requestRender() {} }, "/tmp",
+	);
+	const folded = strip(tool.render(100).join("\n"));
+	assert.doesNotMatch(folded, /WRITE-BEGIN/);
+	assert.match(folded, /WRITE-END▍/);
+
+	tool.setExpanded(true);
+	const expanded = strip(tool.render(100).join("\n"));
+	assert.match(expanded, /\/tmp\/long\.txt[\s\S]*WRITE-BEGIN[\s\S]*WRITE-END/);
+	assert.doesNotMatch(expanded, /▍/);
+
+	tool.setExpanded(false);
+	const foldedAgain = strip(tool.render(100).join("\n"));
+	assert.doesNotMatch(foldedAgain, /WRITE-BEGIN/);
+	assert.match(foldedAgain, /WRITE-END▍/);
+});
+
+test("ls：展开保留同一份路径和结果，圆角框不重复正文", () => {
+	const panel = resolvePanel("ls", () => undefined);
+	const args = { path: "/tmp/path-only-in-args" };
+	const result = { content: [{ type: "text", text: "alpha.ts\nbeta.ts" }] };
+	const state = {};
+	for (const expanded of [false, true]) {
+		const ctx = panelContext({ args, expanded, state });
+		const call = panel.renderCall(args, theme, ctx);
+		const body = panel.renderResult(result, { expanded, isPartial: false }, theme, ctx);
+		const lines = [...call.render(80), ...body.render(80)].map(strip);
+		assert.ok(!lines[0]?.includes(args.path), "路径不属于标题");
+		assert.equal(lines.filter((line) => line.includes(args.path)).length, 1, lines.join("\n"));
+		assert.match(lines.join("\n"), /alpha\.ts[\s\S]*beta\.ts/);
+		if (expanded) {
+			assert.match(lines.join("\n"), /╭[╌]+╮/);
+			assert.match(lines.find((line) => line.includes(args.path)) ?? "", /╎.*path-only-in-args.*╎/);
+		}
+	}
 });
 
 test("工具框：运行中/完成都显示统一 4 行窗口，展开后看全部", () => {
@@ -1781,12 +1830,48 @@ test("工具框：运行中/完成都显示统一 4 行窗口，展开后看全�
 	}
 });
 
+test("普通工具块：同一调用区接收等长 partial 改写，展开/收折不重复，完成后交给结果区", () => {
+	const panel = resolvePanel("bash", () => undefined);
+	const args = { command: "printf prepared" };
+	const state = {};
+	const running = panelContext({ args, state, isPartial: true });
+	const call = panel.renderCall(args, theme, running);
+	assert.match(strip(call.render(80).join("\n")), /执行中…/);
+	const result = (text) => ({ content: [{ type: "text", text }] });
+	const partial = (ctx, text) => panel.renderResult(
+		result(text), { expanded: ctx.expanded, isPartial: true }, theme, ctx,
+	);
+	const join = (left, right) => strip([...left.render(80), ...right.render(80)].join("\n"));
+	const original = join(call, partial(running, "PARTIAL-A"));
+	const rewritten = join(call, partial(running, "PARTIAL-B"));
+	assert.match(original, /PARTIAL-A/);
+	assert.equal(rewritten.split("PARTIAL-B").length - 1, 1, rewritten);
+	assert.doesNotMatch(rewritten, /PARTIAL-A|执行中…/);
+
+	const output = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6";
+	const expanded = { ...running, expanded: true };
+	const expandedText = join(panel.renderCall(args, theme, expanded), partial(expanded, output));
+	assert.match(expandedText, /printf prepared[\s\S]*line 1[\s\S]*line 6/);
+	assert.equal(expandedText.split("line 6").length - 1, 1);
+	const folded = join(panel.renderCall(args, theme, running), partial(running, output));
+	assert.doesNotMatch(folded, /line 1|还有/);
+	assert.match(folded, /line 6▍/);
+
+	const done = panelContext({ args, state });
+	const doneCall = panel.renderCall(args, theme, done);
+	const doneBody = panel.renderResult(result("DONE"), { expanded: false, isPartial: false }, theme, done);
+	const completed = join(doneCall, doneBody);
+	assert.equal(completed.split("DONE").length - 1, 1);
+	assert.match(completed, /1 行/);
+	assert.doesNotMatch(completed, /line 6|执行中…|▍/);
+});
+
 test("折叠提示：工具窗口提示在顶部，且不占 3 行尾部正文", () => {
 	const panel = resolvePanel("bash", () => undefined);
 	const args = { command: "seq 1 10" };
 	const output = Array.from({ length: 10 }, (_, i) => `out ${i + 1}`).join("\n");
 	const result = { content: [{ type: "text", text: output }] };
-	const ctx = panelContext({ args });
+	const ctx = panelContext({ args, keyHint: (_binding, label) => `alt+z ${label}` });
 	const lines = panel
 		.renderResult(result, { expanded: false, isPartial: false }, theme, ctx)
 		.render(80)
@@ -1796,7 +1881,7 @@ test("折叠提示：工具窗口提示在顶部，且不占 3 行尾部正文",
 	// 目标与结果共同计入 1 行提示 + 3 行正文，总高不超过 4
 	assert.equal(lines.length, 4, `应为 1 行提示 + 3 行正文，实际 ${lines.length}：\n${lines.join("\n")}`);
 	const hint = lines[0] ?? "";
-	assert.match(hint, /… 还有 8 行（.*展开.*）/u, `目标也应计入隐藏 visual rows：${hint}`);
+	assert.match(hint, /… 还有 8 行（alt\+z 展开）/u, `目标计入隐藏行数，提示跟随宿主键位：${hint}`);
 	assert.ok(!hint.includes("..."), `提示统一用中文省略号：${hint}`);
 	// 正文仍是最后 3 行（提示没有吃掉任何一行正文）
 	assert.ok(lines.some((line) => line.includes("out 8")), lines.join("\n"));
@@ -3159,12 +3244,12 @@ test("状态栏缓存命中率：有缓存数据时必须渲染成功，≥90% �
 	const text = strip(lines.join("\n"));
 	assert.match(text, /Cache\s+90\.0%/, `应显示 90.0%：\n${text}`);
 	// 命中率只有"高"才高亮：90% 命中用成功绿（150;194;78），不出现橙/红
-	assert.ok(lines.join("").includes("38;2;150;194;78"), "90% 命中应着成功绿");
+	assert.ok(lines.join("").includes("38;2;58;176;140"), "90% 命中应着成功绿");
 	assert.ok(!lines.join("").includes("38;2;240;148;93"), "命中率不该用橙");
 	assert.ok(!lines.join("").includes("38;2;240;90;70"), "命中率不该用红");
 });
 
-test("状态栏：上下文色条在第一行右侧、与左侧元信息等宽对称（未占用格子默认色）", async () => {
+test("状态栏：上下文色条在第一行右侧、短左侧时至少 25 格（未占用格子默认色）", async () => {
 	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const footerData = {
 		getGitBranch: () => "main",
@@ -3226,6 +3311,8 @@ test("状态栏：上下文色条在第一行右侧、与左侧元信息等宽�
 		);
 		// ② 已占用格子仍然带档位色（别把整个色条弄成无彩色）
 		assert.ok(visible.includes("▣"), `width=${width} 应仍能画出色条：${JSON.stringify(visible)}`);
+		const barCells = visible.match(/[▣❑]/g)?.length ?? 0;
+		assert.ok(barCells >= 25, `width=${width} 色条至少应有 25 格，实际 ${barCells}：${JSON.stringify(visible)}`);
 		assert.ok(line.includes("\u001b[38;2;"), `width=${width} 已占用格子应仍有档位色`);
 		// ③ 色条在右侧并铺到行尾；行首是模型元信息
 		assert.ok(/[\u25A3\u2751]$/.test(visible), `width=${width} 行尾应是色条最后一格：${JSON.stringify(visible.slice(-20))}`);
@@ -3234,13 +3321,12 @@ test("状态栏：上下文色条在第一行右侧、与左侧元信息等宽�
 				visible.includes("claude-sonnet-4-5-thinking"),
 				`width=${width} 行首应是模型元信息：${JSON.stringify(visible.slice(0, 40))}`,
 			);
-			// ④ 左右两块等宽（以左侧元信息宽度 W 为标准，右侧 Ctx + 色条也占 W）
+			// ④ 右侧区域不小于左侧；左侧较短时由最小色条宽度主导。
 			const split = visible.match(/^(\s*)(\S.*?\S)\s{2,}(\S.*\S)\s*$/);
 			assert.ok(split, `width=${width} 应能分出左右两块：${JSON.stringify(visible)}`);
-			assert.equal(
-				visibleWidth(split[2]),
-				visibleWidth(split[3]),
-				`width=${width} 左右应等宽：${JSON.stringify(visible)}`,
+			assert.ok(
+				visibleWidth(split[3]) >= visibleWidth(split[2]),
+				`width=${width} 右侧不应短于左侧：${JSON.stringify(visible)}`,
 			);
 		}
 	}
@@ -3779,7 +3865,7 @@ test("subagent 面板：任务描述换行显示完整（不截断）", async ()
 	const ctx = panelContext({ isPartial: true, state: { startedAt: Date.now() - 3000 } });
 	const lines = panel.renderCall({ agent: "scout", task }, theme, ctx).render(70).map(strip);
 
-	const body = lines.slice(1);
+	const body = lines.slice(1).filter((line) => !line.includes("(执行中…"));
 	assert.ok(body.length >= 2, `长任务应折成多行，实际 ${body.length} 行`);
 	assert.match(body[0], /⎿/);
 	for (const line of body.slice(1)) assert.doesNotMatch(line, /⎿/);
@@ -3860,7 +3946,9 @@ test("subagent 面板：任务描述用「」包裹并着黄色", async () => {
 		.map(strip);
 
 	// 第二行起是任务描述：首行以「开头，末行以」结尾
-	const taskLines = lines.slice(1).filter((line) => line.trim() !== "");
+	const taskLines = lines
+		.slice(1)
+		.filter((line) => line.trim() !== "" && !line.includes("(执行中…"));
 	assert.ok(taskLines.length >= 1, "应有任务行");
 	assert.ok(
 		taskLines[0].includes(TASK_WRAP_OPEN),
@@ -3925,8 +4013,8 @@ test("subagent 面板：任意终端宽度下任务描述都不会被兜底截�
 			.renderCall({ agent: "scout", task }, theme, ctx)
 			.render(width)
 			.map(strip);
-		// 标题之后都是任务描述
-		const body = lines.slice(1);
+		// 标题之后先是任务描述，末尾的统一窗口占位不属于任务。
+		const body = lines.slice(1).filter((line) => !line.includes("(执行中…"));
 		assert.ok(body.length > 0, `width=${width} 应有任务行`);
 		// 去掉行首前缀（缩进空格 + ⎿ 连接符）后拼起来，必须与「+原文+」完全一致
 		// （兜底截断会吃掉尾字，拼起来就会对不上）
@@ -4382,13 +4470,17 @@ test("subagent 面板：长结论/长错误在展开态按宽度折行（不被 
 				.render(60)
 				.map(strip);
 			const text = lines.join("");
-			// 内容必须完整：把渲染结果去掉空白后，应包含原文本整段
+			// 展开态必须保留完整文本；折叠态由统一窗口只保留预览并给出隐藏提示。
 			const flat = text.replace(/\s+/g, "");
 			const expect = (label === "长结论" ? longConclusion : longError).replace(/\s+/g, "");
-			assert.ok(
-				flat.includes(expect),
-				`${label}（expanded=${expanded}）应完整显示、不能丢字：\n${lines.join("\n")}`,
-			);
+			if (expanded) {
+				assert.ok(
+					flat.includes(expect),
+					`${label}（expanded=true）应完整显示：\n${lines.join("\n")}`,
+				);
+			} else {
+				assert.match(text, /还有 \d+ 行/, `${label} 折叠态应使用统一隐藏提示：\n${lines.join("\n")}`);
+			}
 			// 每行都不超宽
 			for (const line of lines) {
 				assert.ok(visibleWidth(line) <= 60, `${label} 行宽超限：${visibleWidth(line)}`);
@@ -4688,11 +4780,12 @@ test("压缩中指示：4 行窗口按时间自动下滚（流式观感）", asy
 	}
 });
 
-test("摘要/压缩指示器：文案换成「摘要生成中」/「手动压缩中」+ 月相帧（与工作中同款）", async () => {
+test("摘要/压缩/重试指示器：中文文案 + 月相帧（与工作中同款）", async () => {
 	const {
 		patchSummaryStatusIndicators,
 		unpatchSummaryStatusIndicators,
 		BRANCH_SUMMARY_TEXT,
+		RETRY_STATUS_TEXT,
 		workingMessage,
 	} = await import("../extensions/ui-style.modules/editor.ts");
 	const { Loader } = await import("@earendil-works/pi-tui");
@@ -4713,6 +4806,9 @@ test("摘要/压缩指示器：文案换成「摘要生成中」/「手动压缩
 	};
 	const branch = make("branchSummary");
 	const compaction = make("compaction");
+	const retry = new Loader(undefined, (t) => t, (t) => t);
+	retry.kind = "retry";
+	retry.setMessage("Retrying (1/3) in 2s... (esc to cancel)");
 	const plain = new Loader(undefined, (t) => t, (t) => t);
 	plain.updateDisplay();
 	try {
@@ -4730,18 +4826,29 @@ test("摘要/压缩指示器：文案换成「摘要生成中」/「手动压缩
 		assert.ok(!compactionText.includes(ICON_CLOCK), `压缩指示不应有时钟：\n${compactionText}`);
 		assert.doesNotMatch(compactionText, /\d+\.\d+s|\d+ms/, `压缩指示不应有耗时：\n${compactionText}`);
 
-		// ③ 都是月相 + 呼吸换色
-		for (const text of [branchText, compactionText]) {
+		// ③ 自动重试：中文统一文案，但保留次数与倒计时语义。
+		const retryText = retry.render(80).map(strip).join("\n");
+		assert.ok(retryText.includes(`${RETRY_STATUS_TEXT} · 1/3 · 2s 后重试`), `应保留重试进度：\n${retryText}`);
+		assert.ok(!retryText.includes("Retrying"), `不该再有 Pi 的英文重试文案：\n${retryText}`);
+		assert.ok(retryText.includes("取消"), `应保留取消提示：\n${retryText}`);
+		retry.setMessage("Retrying (1/3) in 1s... (esc to cancel)");
+		assert.ok(
+			strip(retry.render(80).join("\n")).includes(`${RETRY_STATUS_TEXT} · 1/3 · 1s 后重试`),
+			"倒计时更新后仍应显示最新重试信息",
+		);
+
+		// ④ 都是月相 + 呼吸换色
+		for (const text of [branchText, compactionText, retryText]) {
 			assert.ok(/[🌕🌖🌗🌘🌑🌒🌓🌔]/.test(text), `应使用月相 spinner：\n${text}`);
 		}
-		for (const loader of [branch, compaction]) {
+		for (const loader of [branch, compaction, retry]) {
 			const colors = new Set(
 				[...loader.render(80).join("").matchAll(/38;2;\d+;\d+;\d+/g)].map((m) => m[0]),
 			);
 			assert.ok(colors.size >= 2, `应逐字符呼吸换色，实际 ${colors.size} 种颜色`);
 		}
 
-		// ④ 其它 Loader 不受影响
+		// ⑤ 其它 Loader 不受影响
 		assert.ok(
 			strip(plain.render(80).join("\n")).includes("Loading..."),
 			"普通 Loader 不该被改写",
@@ -4750,6 +4857,7 @@ test("摘要/压缩指示器：文案换成「摘要生成中」/「手动压缩
 		// Loader 会自建 spinner 定时器；测试里必须停掉，否则 node --test 不退出。
 		branch.stop();
 		compaction.stop();
+		retry.stop();
 		plain.stop();
 		unpatchSummaryStatusIndicators();
 	}
@@ -5542,6 +5650,34 @@ test("web 工具标题恒为 Search/Fetch（运行/完成/回放同一名）", (
 	// 其它面板同样是固定工具名
 	assert.match(label("bash", running({ command: "ls" }, 500)), /Bash/);
 	assert.match(label("bash", finished({ command: "ls" })), /Bash/);
+});
+
+test("web 工具：展开保留段间空行，折叠不计空行", () => {
+	const cases = [
+		["web_search", { query: "paragraphs" }],
+		["web_fetch", { url: "https://example.com" }],
+	] as const;
+	const text = ["PARAGRAPH-1", "PARAGRAPH-2", "PARAGRAPH-3", "PARAGRAPH-4"].join("\n\n");
+	for (const [name, args] of cases) {
+		const tool = new piMain.ToolExecutionComponent(
+			name, "web-paragraphs", args, {}, resolvePanel(name, () => undefined), { requestRender() {} }, "/tmp",
+		);
+		for (const isPartial of [true, false]) {
+			tool.setExpanded(false);
+			tool.updateResult({ content: [{ type: "text", text }], isError: false }, isPartial);
+			const folded = strip(tool.render(100).join("\n"));
+			assert.match(folded, /PARAGRAPH-2[\s\S]*PARAGRAPH-3[\s\S]*PARAGRAPH-4/);
+			if (!isPartial) assert.match(folded, /还有 2 行/);
+
+			tool.setExpanded(true);
+			const rows = tool.render(100).map((line) => strip(line).trim());
+			const start = rows.findIndex((line) => line.includes("PARAGRAPH-1"));
+			assert.ok(start >= 0);
+			assert.deepEqual(rows.slice(start, start + 7), [
+				"PARAGRAPH-1", "", "PARAGRAPH-2", "", "PARAGRAPH-3", "", "PARAGRAPH-4",
+			], `${name} partial=${isPartial}`);
+		}
+	}
 });
 
 test("web_fetch 面板：URL 与正文共用统一窗口，空内容/失败各有占位", () => {

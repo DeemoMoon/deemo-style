@@ -59,7 +59,7 @@ export interface ContextPanelModel {
 	freeTokens: number;
 	freePercent: number;
 	freeCells: number;
-	/** 100 个格子：类别下标 / -1 预留 / -2 空。 */
+	/** 16 × 9 = 144 个格子：类别下标 / -1 预留 / -2 空。 */
 	grid: number[];
 	compactionEnabled?: boolean;
 }
@@ -126,7 +126,7 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 	const nonZero = models.filter((model) => model.chars > 0);
 	const targetCells = Math.max(usedCells, Math.min(GRID_CELLS, nonZero.length));
 	const cellCounts = models.map((model) => (model.chars > 0 ? 1 : 0));
-	const remaining = Math.max(0, targetCells - cellCounts.reduce((acc, value) => acc + value, 0));
+	const remaining = Math.max(0, targetCells - cellCounts.reduce<number>((acc, value) => acc + value, 0));
 	const extras = largestRemainder(
 		models.map((model) => (model.chars > 0 ? model.chars : 0)),
 		remaining,

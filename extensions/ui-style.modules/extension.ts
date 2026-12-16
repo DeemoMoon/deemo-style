@@ -10,15 +10,15 @@
  *   ├ theme-palette.ts 统一色板注入（独立 `themePalette` 开关）：把色板写进 pi Theme 的 token
  *   ├ editor.ts       圆角输入框 + ❯/⌘/» 输入符号 + 工作中呼吸动画
  *   ├ infobar.ts      输入框上方信息条：tokens/速度/首字延迟/耗时
- *   ├ statusline.ts   输入框下方状态栏：模型(供应商)/缓存/费用/▣❑ 上下文色条
- *   ├ info-panel.ts  会话信息面板（`alt+i`）：模型/思考/会话名可改 + 时长/目录 + 已载技能/扩展/MCP
+ *   ├ statusline.ts   输入框下方状态栏：模型(供应商)/缓存/▣❑ 上下文色条
+ *   ├ info-panel.ts  会话信息面板（`alt+i`）：模型/思考/会话名可改 + 时长/目录 + token/缓存/费用
  *   ├ session-stats.ts 会话统计口径（状态栏与信息面板共用）
  *   ├ startup.ts      启动页生命周期（扫描/缓存/渲染见 resource-scan / resource-cache / startup-view）
  *   ├ skill-banner.ts 技能调用横幅：无背景 + 预览样式（原型补丁）
  *   ├ bash-exec.ts    `!` 内联命令：内置工具族色圆角边框整块包裹（原型补丁）
  *   └ panels.ts       工具面板：bash/codemode/read/write/edit/grep/find/ls/powershell
  *
- * 各面板统一视觉：Nerd Font 图标 + 着色工具名 + ⎿ 连接的折叠预览（ctrl+o 展开）、
+ * 各面板统一视觉：Nerd Font 图标 + 着色工具名 + ⎿ 连接的折叠预览（用户配置的展开键）、
  * 无状态背景色、块左边缘与助手图标同列（0）。仅显示层，不影响会话内容。
  *
  * 块计时（重要，勿改回定时器方案）：思考块、工具面板、`!` 内联命令共用
@@ -47,6 +47,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { FEATURES } from "./theme.ts";
+import { buildHostCapabilityPlan } from "./pi-host.ts";
 import { resetContextUsageCache } from "./text.ts";
 import { withPrototypePatch } from "./lifecycle.ts";
 import {
@@ -87,12 +88,13 @@ import { setupCommandLabels } from "./command-labels.ts";
 import { openCompatPanel } from "./compat-check.ts";
 
 export default function (pi: ExtensionAPI): void {
+	const capabilityPlan = buildHostCapabilityPlan(FEATURES, pi).features;
 	// 只清「跨 feature 共享」的会话级缓存（上下文占用投影）。其余缓存各有归属：
 	// 思考计时/行号与压缩记录由各自 patch 的 shutdown 回调清（withPrototypePatch），
 	// 用户消息 padding 缓存在 unpatch 时换新 WeakMap；内容寻址的（色条/扫光/补丁槽）
 	// 与 WeakMap（messages/entry）本身不会跨会话错配，不需要集中清。
 	pi.on("session_shutdown", () => resetContextUsageCache());
-	if (FEATURES.assistantStyle) {
+	if (capabilityPlan.assistantStyle?.install === true) {
 		withPrototypePatch(
 			pi,
 			patchAssistantMessageStyle,
@@ -101,7 +103,7 @@ export default function (pi: ExtensionAPI): void {
 		);
 	}
 	// 技能描述按 location 缓存：会话结束清掉，免得换了技能文件还读旧值。
-	if (FEATURES.skillBanner) {
+	if (capabilityPlan.skillBanner?.install === true) {
 		withPrototypePatch(
 			pi,
 			patchSkillBanner,
@@ -109,26 +111,28 @@ export default function (pi: ExtensionAPI): void {
 			resetSkillDescriptionCache,
 		);
 	}
-	if (FEATURES.bashExecBox) withPrototypePatch(pi, patchBashExec, unpatchBashExec);
+	if (capabilityPlan.bashExecBox?.install === true) withPrototypePatch(pi, patchBashExec, unpatchBashExec);
 
 	if (FEATURES.toolPanels) registerToolRenderers(pi);
 	if (FEATURES.subagentPanel) registerSubagentPanel(pi);
-	if (FEATURES.summaryBlocks) {
+	if (capabilityPlan.summaryBlocks?.install === true) {
 		// 原型补丁（两个摘要块）+ 压缩中指示（事件驱动）；resetCompactionTiming 清掉
 		// 跨会话残留的耗时记录。
 		withPrototypePatch(pi, patchSummaryBlocks, unpatchSummaryBlocks, resetCompactionTiming);
 		setupCompactionIndicator(pi);
 	}
 	if (FEATURES.themePalette) setupThemePalette(pi);
-	if (FEATURES.userMessage) {
+	if (capabilityPlan.userMessage?.install === true) {
 		withPrototypePatch(pi, patchUserMessagePad, unpatchUserMessagePad);
 	}
-	if (FEATURES.userMessage || FEATURES.headingRewrite || FEATURES.themePalette) setupMarkdownTransforms(pi);
-	if (FEATURES.roundedEditor) setupRoundedEditor(pi);
+	if (FEATURES.userMessage || FEATURES.headingRewrite || FEATURES.themePalette) {
+		setupMarkdownTransforms(pi, { userMessage: capabilityPlan.userMessage?.install === true });
+	}
+	if (capabilityPlan.roundedEditor?.install === true) setupRoundedEditor(pi);
 	if (FEATURES.infoBar) setupInfoBar(pi);
 	if (FEATURES.statusline) setupStatusline(pi);
 	if (FEATURES.startupHeader) setupStartupHeader(pi);
-	if (FEATURES.jumpToReplyStart) setupJumpToReplyStart(pi);
+	if (FEATURES.jumpToReplyStart && capabilityPlan.assistantStyle?.install === true) setupJumpToReplyStart(pi);
 	if (FEATURES.sessionInfoPanel) setupSessionInfoPanel(pi);
 	if (FEATURES.resourcesPanel) setupResourcesPanel(pi);
 	if (FEATURES.contextPanel) setupContextPanel(pi);

@@ -21,13 +21,13 @@ const dataCache = new Map<string, StartupData>();
 const dataPromiseCache = new Map<string, Promise<StartupData>>();
 
 /**
- * 缓存感知的启动页数据：命中就用缓存，否则扫一次并回填（面板的「加载」区也走这里）。
- * `force` 用于面板按 `r` 时真正重扫（否则 dataCache 会一直返回旧技能/扩展清单）。
+ * 缓存感知的启动页数据：命中就用缓存，否则扫一次并回填（资源面板也复用这里）。
+ * `force` 是缓存 API 的强制重扫入口，资源面板打开时取快照，不注册额外刷新键。
  */
 export async function getStartupData(
 	cwd: string,
 	options: {
-		/** 强制重扫（面板按 `r` 时用），不读缓存。 */
+		/** 强制重扫，不读缓存。 */
 		force?: boolean;
 		/**
 		 * 扫描实现（默认 `collectStartupData`）。显式传入是为了**能测**

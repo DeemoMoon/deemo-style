@@ -7,7 +7,16 @@
  * 坐标（正文右移 + 围栏行被删都会让命中点偏移）。
  */
 
-import { AssistantMessageComponent } from "@earendil-works/pi-coding-agent";
+import {
+	assistantContentContainer,
+	assistantIsStreaming,
+	assistantMarkdownTheme,
+	assistantOutputPad,
+	assistantPrototype,
+	setAssistantHideThinkingBlock,
+	type PiAssistantRuntime,
+	type PiRuntimeChild,
+} from "./pi-host.ts";
 import { recordRenderedLines, renderedLinesKey } from "./render-stats.ts";
 import { applyThinkingHeaders } from "./thinking-preview.ts";
 import {
@@ -61,57 +70,19 @@ interface MouseEventLike {
 	[key: string]: unknown;
 }
 
-interface RuntimeChild {
-	render(width: number): string[];
-	/** MouseRegion 包装的 thinking 块带有 child。 */
-	child?: RuntimeChild;
-	/** Markdown / Text 的文本内容。 */
-	text?: string;
-}
-
 interface AssistantMessageLike {
 	content?: ThinkingContentLike[];
 	/** 组件构造时传入的 timestamp：流式为 undefined，历史重建时可能是 ISO 字符串。 */
 	timestamp?: string | number;
 }
 
-interface RuntimePrototype {
-	render(width: number): string[];
+/** pi 私有形状由 `pi-host.ts` 统一提供；这里只声明 ui-style 自己的缓存字段。 */
+interface RuntimePrototype extends PiAssistantRuntime {
 	handleMouse?: (event: MouseEventLike) => unknown;
-	updateContent?: (message: unknown, isStreaming?: boolean) => void;
-	setHideThinkingBlock?: (hide: boolean) => void;
-	/** AssistantMessageComponent 的运行时字段（TS 里是 private）。 */
-	hideThinkingBlock?: boolean;
-	/** 用户显式切换过全局 thinking 可见性（快捷键 / 设置）：之后不再强制折叠。 */
 	__piAssistantHideThinkingUserSet?: boolean;
-	/** 用户点击后写入的展开/折叠覆盖，键为 thinking runIndex。 */
-	thinkingVisibilityOverrides?: Map<number, boolean>;
-	markdownTheme?: { codeBlockIndent?: string };
-	outputPad?: number;
-	isStreaming?: boolean;
-	contentContainer?: {
-		children?: RuntimeChild[];
-		/**
-		 * pi-tui `Container` 的运行时布局缓存（1.6+）：`parts[i]` 是第 i 个子组件
-		 * 刚渲染出的行数组，`parts[i].length` 就是它的高度。Container.render 每帧
-		 * 填好它，直接读就不必再把每个子组件渲染一遍来量高。
-		 */
-		childLines?: {
-			width: number;
-			children?: readonly RuntimeChild[];
-			parts?: ReadonlyArray<readonly string[]>;
-		};
-		removeChild?: (component: RuntimeChild) => void;
-	};
-	/** 渲染缓存失效计数：pi 里所有内容/流式状态变化都经过 updateContent，每次 +1。 */
 	__piAssistantStyleVersion?: number;
-	/** 最近一次 updateContent 看到的 pi-ai 消息时间戳（number，毫秒）。 */
 	__piAssistantStyleTimestamp?: number;
-	/** pi 组件自身的时间戳（运行时字段，用于跳回行数定位）。 */
-	timestamp?: number | string;
-	/** 变换结果缓存：pi 的 ScrollView 每帧全量重渲染，没缓存时逐行正则会反复执行。 */
 	__piAssistantStyleCache?: AssistantRenderCache;
-	[key: `ui-style:${string}`]: unknown;
 }
 
 /**
@@ -281,7 +252,7 @@ interface AssistantContentLayout {
 function contentChildLayout(
 	container: NonNullable<RuntimePrototype["contentContainer"]>,
 	width: number,
-): Array<{ component: RuntimeChild; height: number }> | undefined {
+): Array<{ component: PiRuntimeChild; height: number }> | undefined {
 	const lines = container.childLines;
 	if (lines && lines.width === width && Array.isArray(lines.parts)) {
 		const components = Array.isArray(lines.children)
@@ -300,7 +271,7 @@ function contentChildLayout(
 }
 
 function analyzeContentLayout(instance: RuntimePrototype, width: number): AssistantContentLayout {
-	const container = instance.contentContainer;
+	const container = assistantContentContainer(instance);
 	if (!container) return { mask: [], textLine: undefined };
 
 	const children = contentChildLayout(container, width);
@@ -327,7 +298,7 @@ function analyzeContentLayout(instance: RuntimePrototype, width: number): Assist
 }
 
 export function patchAssistantMessageStyle(): void {
-	const proto = AssistantMessageComponent.prototype as unknown as RuntimePrototype;
+	const proto = assistantPrototype() as RuntimePrototype;
 
 	// 从 original 槽位取 pi 的实现：/reload 时新模块可能先于旧模块的 unpatch 加载，
 	// 直接读 proto.render 会把旧补丁当成 original，套出一层旧闭包。
@@ -363,7 +334,7 @@ export function patchAssistantMessageStyle(): void {
 		// 对所有助手消息重复执行。缓存键：宽度 + 内容版本（updateContent 递增）。
 		const version = this.__piAssistantStyleVersion ?? 0;
 		// 流式中按时间分帧，让思考块的扫光/耗时有机会在帧之间推进。
-		const frame = this.isStreaming === true ? Math.floor(Date.now() / SIGNATURE_TICK_FAST_MS) : 0;
+		const frame = assistantIsStreaming(this) ? Math.floor(Date.now() / SIGNATURE_TICK_FAST_MS) : 0;
 		const cache = this.__piAssistantStyleCache;
 		if (isAssistantCacheValid(cache, width, version, frame)) {
 			// P2：命中即内容/宽度/帧都未变，行数也不变——不必每帧重写两张 Map。
@@ -390,8 +361,8 @@ export function patchAssistantMessageStyle(): void {
 			return lines;
 		}
 
-		const rawPadding =
-			typeof this.outputPad === "number" ? this.outputPad : PI_OUTPUT_PAD;
+		const outputPad = assistantOutputPad(this);
+		const rawPadding = typeof outputPad === "number" ? outputPad : PI_OUTPUT_PAD;
 		// 与 Markdown/Text 的 paddingX 上限保持一致，窄屏时不会误删正文缩进。
 		const padding = Math.max(0, Math.min(rawPadding, Math.floor((contentWidth - 1) / 2)));
 
@@ -401,7 +372,7 @@ export function patchAssistantMessageStyle(): void {
 		// 围栏行删除依赖“代码内容行带缩进”。用户把 markdown.codeBlockIndent 设为空
 		// （或缩进不比 outputPad 宽）时，代码块里作为示例出现的 ``` 行会被误删，
 		// 此时宁可不删围栏，也不能吃内容。
-		const codeIndent = this.markdownTheme?.codeBlockIndent;
+		const codeIndent = assistantMarkdownTheme(this)?.codeBlockIndent;
 		const fenceRemovalSafe = typeof codeIndent !== "string" || codeIndent.length > padding;
 
 		const bodies: string[] = [];
@@ -524,7 +495,7 @@ export function patchAssistantMessageStyle(): void {
 			// 本扩展的默认视觉是折叠思考块（给预览+耗时）；pi 的设置
 			// hideThinkingBlock 在扩展启用时会被这个默认值覆盖，直到用户按 Ctrl+T
 			// 显式切换一次（setHideThinkingBlock 会打上标记，之后不再覆盖）。
-			if (!this.__piAssistantHideThinkingUserSet) this.hideThinkingBlock = true;
+			if (!this.__piAssistantHideThinkingUserSet) setAssistantHideThinkingBlock(this, true);
 			// 渲染缓存失效信号：内容重建（包括 thinking 展开/收起、换预览）都经过这里。
 			this.__piAssistantStyleVersion = (this.__piAssistantStyleVersion ?? 0) + 1;
 			const messageTimestamp = (message as { timestamp?: unknown } | undefined)?.timestamp;
@@ -538,7 +509,7 @@ export function patchAssistantMessageStyle(): void {
 				applyThinkingHeaders(
 					this,
 					message as AssistantMessageLike | undefined,
-					isStreaming ?? this.isStreaming,
+					isStreaming ?? assistantIsStreaming(this),
 				);
 			} catch {
 				// 标题/预览只是装饰：失败就保留 pi 自己的标签，不能影响消息本体。
@@ -575,7 +546,7 @@ export function patchAssistantMessageStyle(): void {
  * 旧实例的 shutdown 可能在之后才跑——那时它已经没有所有权了，什么都不该动。
  */
 export function unpatchAssistantMessageStyle(): void {
-	const proto = AssistantMessageComponent.prototype as unknown as RuntimePrototype;
+	const proto = assistantPrototype() as RuntimePrototype;
 	// 只恢复"当前槽位上仍是我们的函数"的那些；其余情况（别人改过/没打过）原样不动。
 	unpatchPrototypeSlots(proto, "ui-style:assistant", [
 		"render",

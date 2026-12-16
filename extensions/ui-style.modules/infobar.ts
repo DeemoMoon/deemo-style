@@ -244,7 +244,10 @@ class InfoBarWidget implements Component {
 			`${hourglass} ${this.currentElapsed()}`,
 		];
 
-		const line = parts.join(INFO_SEP);
+		// 上下信息条的分隔点与下方状态栏共用 muted，避免同样的 `•` 因继承
+		// 默认前景色而显得更亮；间距仍保留信息条自己的宽松口径。
+		const separator = this.theme.fg("muted", INFO_SEP);
+		const line = parts.join(separator);
 
 		// 右侧要留出缩进的列数，保证整条只占一行、不换行。
 		const available = Math.max(1, width - CHROME_LEFT_PAD);
@@ -262,7 +265,7 @@ export function setupInfoBar(pi: ExtensionAPI): void {
 	let tui: TUI | undefined;
 	/** 当前是否在 TUI 模式：非 TUI（print/json）没有 widget 可刷，别空转 100ms 定时器。 */
 	let tuiMode = false;
-	/** 统一动画节拍的退订函数（见 text.ts 的 subscribeAnimationTick）。 */
+	/** 统一动画节拍的退订函数（见 motion.ts 的 subscribeAnimationTick）。 */
 	let unsubscribeTick: (() => void) | undefined;
 	let lastRenderAt = 0;
 	/** tick 空转去重：上次触发重渲染时的廉价显示快照。 */

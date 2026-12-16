@@ -13,7 +13,12 @@ import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { UserMessageComponent } from "@earendil-works/pi-coding-agent";
+import {
+	userMessageOutputPad,
+	userMessagePrototype,
+	userMessageText,
+	type PiUserMessageRuntime,
+} from "./pi-host.ts";
 import {
 	BOLD_OFF,
 	BOLD_ON,
@@ -47,15 +52,7 @@ import {
  */
 const USER_PAD_SHIFT = PI_OUTPUT_PAD;
 
-interface UserMessageRuntime {
-	render(width: number): string[];
-	invalidate?(): void;
-	/** UserMessageComponent 的运行时字段。 */
-	text?: string;
-	outputPad?: number;
-	[key: `ui-style:${string}`]: unknown;
-}
-
+type UserMessageRuntime = PiUserMessageRuntime;
 interface UserPadCacheEntry {
 	width: number;
 	text: string | undefined;
@@ -77,7 +74,7 @@ let userPadCache = new WeakMap<object, UserPadCacheEntry>();
  * 关闭时由调用方走 unpatch。
  */
 export function patchUserMessagePad(): void {
-	const proto = UserMessageComponent.prototype as unknown as UserMessageRuntime;
+	const proto = userMessagePrototype();
 	// 从 original 槽位取 pi 的实现（避免 /reload 时把旧补丁当成 original）。
 	const originalRender = prototypeOriginal(proto, "ui-style:user-pad", "render");
 	const originalInvalidate = prototypeOriginal(proto, "ui-style:user-pad", "invalidate");
@@ -90,8 +87,8 @@ export function patchUserMessagePad(): void {
 		if (
 			cached !== undefined &&
 			cached.width === width &&
-			cached.text === this.text &&
-			cached.outputPad === this.outputPad
+			cached.text === userMessageText(this) &&
+			cached.outputPad === userMessageOutputPad(this)
 		) {
 			return cached.lines;
 		}
@@ -137,8 +134,8 @@ export function patchUserMessagePad(): void {
 		}
 		userPadCache.set(this, {
 			width,
-			text: this.text,
-			outputPad: this.outputPad,
+			text: userMessageText(this),
+			outputPad: userMessageOutputPad(this),
 			lines: result,
 		});
 		return result;
@@ -158,7 +155,7 @@ export function patchUserMessagePad(): void {
 
 /** 恢复 pi 原来的用户消息渲染方法。 */
 export function unpatchUserMessagePad(): void {
-	const proto = UserMessageComponent.prototype as unknown as UserMessageRuntime;
+	const proto = userMessagePrototype();
 	unpatchPrototypeSlots(proto, "ui-style:user-pad", ["render", "invalidate"]);
 	// 缓存里藏着旧代码的行结果；换一张新表，旧实例的行随旧表一起被回收。
 	userPadCache = new WeakMap();
@@ -303,7 +300,12 @@ function rewriteDeepHeadings(markdown: string, theme: ExtensionContext["ui"]["th
 	return out.join("\n");
 }
 
-export function setupMarkdownTransforms(pi: ExtensionAPI): void {
+export function setupMarkdownTransforms(
+	pi: ExtensionAPI,
+	options: { userMessage?: boolean } = {},
+): void {
+	if (typeof pi.registerMarkdownTransformer !== "function") return;
+	const userMessageEnabled = options.userMessage ?? FEATURES.userMessage;
 	let ui: ExtensionContext["ui"] | undefined;
 
 	pi.on("session_start", (_event, ctx) => {
@@ -329,7 +331,7 @@ export function setupMarkdownTransforms(pi: ExtensionAPI): void {
 		if (context.messageType !== "user") return markdown;
 		// 用户消息的两个开关彼此独立：关掉上色（userMessage）不该连带关掉
 		// 标题改写（headingRewrite）——开关说明写的是“助手/用户消息都改写”。
-		if (!FEATURES.userMessage) {
+		if (!userMessageEnabled) {
 			return FEATURES.headingRewrite ? rewriteDeepHeadings(markdown, ui.theme) : markdown;
 		}
 		return transformUserMarkdown(markdown, FEATURES.headingRewrite);

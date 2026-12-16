@@ -57,12 +57,12 @@ export const ICON_TIMER = ICON_CLOCK;
  */
 export const ICON_STATUS_RUNNING = "\uDB80\uDE11";
 
-/** 每个子代理块的滚动窗口行数。 */
+/** 子代理块的紧凑内容窗口行数；窗口算法仍统一，避免并行布局突然增高。 */
 export const SUBAGENT_TAIL_LINES = 3;
 /** 子代理标题色（注册工具族色：subagent 是扩展注册的工具）。 */
 export const ACCENT_SUBAGENT: Rgb = PALETTE_TOOL_REGISTERED;
 
-/** 完成态**结论**保留的行数（看头部）：超出用「还有 N 行」提示，Ctrl+O 展开。 */
+/** 完成态**结论**保留的行数（看头部）：超出用统一提示，按用户配置的展开键展开。 */
 export const RESULT_CONCLUSION_LINES = 4;
 /** 展开态每个子代理最多显示多少个 display item（过程）。 */
 export const RESULT_SINGLE_ITEMS = 10;
@@ -130,6 +130,11 @@ export interface SubagentPanelState extends BlockClock {
 	clocks?: Map<string, BlockClock>;
 	/** 块渲染结果缓存（面板层填充：签名 → 渲染好的行，避免每帧重渲全部块）。 */
 	blockCache?: Map<string, { signature: string; lines: string[] }>;
+	/** 单个模式调用区与结果区共享的统一窗口正文。 */
+	callWindow?: boolean;
+	liveText?: string;
+	liveVersion?: number;
+	singleChild?: SubagentChildLike;
 }
 
 // ---- 纯函数 -----------------------------------------------------------------
@@ -186,7 +191,7 @@ export function displayItems(messages: SubagentMessageLike[]): DisplayItem[] {
 /**
  * 执行内容文本的缓存（键 = messages 数组引用 + 一份轻量结构快照）。
  *
- * 每帧至少被问 3 次（块的 cacheKey、LiveTailView 的 cacheKey 与 renderLines），
+ * 每帧可能由多个缓存键与正文渲染重复读取，
  * 长会话下每次全量拼一个 O(正文) 大字符串太贵。这里只存“结构快照”：
  * role / 思考档位 / 每个 content part 的 text 引用或 toolCall 名，命中时流式逐项
  * `===` 比较（O2：命中路径零分配、不新建 parts 数组）——**不复制正文、不哈希、不 join**。

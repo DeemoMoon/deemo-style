@@ -13,13 +13,29 @@ export function withPrototypePatch(
 	unpatch: () => void,
 	onShutdown?: () => void,
 ): void {
+	let installed = false;
+	const install = (): void => {
+		try {
+			patch();
+			installed = true;
+		} catch {
+			// 私有接缝在运行时变化时，先尽力清理半套槽位，再保留 pi 原生实现。
+			try {
+				unpatch();
+			} catch {
+				// 清理本身也可能依赖已变化的内部结构，不能影响 pi 主循环。
+			}
+			installed = false;
+		}
+	};
 	// 工厂期就要上补丁（助手消息补丁必须最先，保证后续渲染走新逻辑）。
-	patch();
+	install();
 	pi.on("session_start", () => {
-		patch();
+		install();
 	});
 	pi.on("session_shutdown", () => {
-		unpatch();
+		if (installed) unpatch();
+		installed = false;
 		onShutdown?.();
 	});
 }

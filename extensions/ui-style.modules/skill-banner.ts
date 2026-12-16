@@ -27,7 +27,7 @@ import {
 } from "@earendil-works/pi-tui";
 // 消息块（原型补丁）没有 ToolRenderContext 的 keyHint：提示句式走 pi-shapes 的
 // hiddenLinesHint（内部退回包里的实现，vendored 部署下与 pi 同实例）。
-import { estimateTokens, SkillInvocationMessageComponent } from "@earendil-works/pi-coding-agent";
+import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import {
 	ICON_SKILL,
 	PALETTE_MUTED,
@@ -53,6 +53,11 @@ import {
 	prototypeOriginal,
 	unpatchPrototypeSlots,
 } from "./prototype-patch.ts";
+import {
+	skillBannerPrototype,
+	skillBlockSnapshot,
+	type PiSkillBannerRuntime,
+} from "./pi-host.ts";
 
 /** 技能横幅折叠正文里描述的折行上限（超出在末行加 `…`）。 */
 export const SKILL_DESCRIPTION_LINES = 3;
@@ -62,12 +67,6 @@ export function skillTitleLabel(name: string, tokens?: number): string {
 	const trimmed = name.trim();
 	const label = trimmed === "" ? "技能" : trimmed;
 	return tokens === undefined ? label : `${label} · ${formatTokens(tokens)} tok`;
-}
-
-interface SkillBlockLike {
-	name?: string;
-	location?: string;
-	content?: string;
 }
 
 /** frontmatter 块（`---` 之间的那段）；没有就返回 undefined。 */
@@ -183,7 +182,7 @@ export function wrapSkillDescription(
 	return kept;
 }
 
-/** 去掉 pi 固定加在技能内容开头的样板话，避免预览里 2 行是废话。 */
+/** 去掉 pi 固定加在技能内容开头的样板话，避免预览里占掉 visual rows。 */
 function stripSkillBoilerplate(body: string): string {
 	const lines = body.split("\n");
 	if (lines[0]?.startsWith("References are relative to ") && (lines[1] ?? "").trim() === "") {
@@ -297,21 +296,10 @@ export class SkillBannerView extends BlockHeaderView {
 	}
 }
 
-interface SkillBannerPrototype {
-	expanded: boolean;
-	skillBlock: SkillBlockLike;
-	markdownTheme?: MarkdownTheme;
-	clear(): void;
-	addChild(component: Component): void;
-	setBgFn(bgFn?: (text: string) => string): void;
-	setPaddingX(padding: number): void;
-	setExpanded(expanded: boolean): void;
-	updateDisplay(): void;
-	[key: `ui-style:${string}`]: unknown;
-}
+type SkillBannerPrototype = PiSkillBannerRuntime;
 
 export function patchSkillBanner(): void {
-	const proto = SkillInvocationMessageComponent.prototype as unknown as SkillBannerPrototype;
+	const proto = skillBannerPrototype();
 	// 从 original 槽位取 pi 的实现（避免 /reload 时把旧补丁当成 original）。
 	const originalUpdateDisplay = prototypeOriginal(proto, "ui-style:skill", "updateDisplay");
 	const originalSetPaddingX = prototypeOriginal(proto, "ui-style:skill", "setPaddingX");
@@ -328,12 +316,10 @@ export function patchSkillBanner(): void {
 			// 去掉整条背景（折叠/展开都一样）。
 			this.setBgFn(undefined);
 
-			const block = this.skillBlock ?? {};
-			const name = typeof block.name === "string" ? block.name : "";
-			const location = typeof block.location === "string" ? block.location : "";
-			const body = stripSkillBoilerplate(
-				typeof block.content === "string" ? block.content : "",
-			);
+			const block = skillBlockSnapshot(this);
+			const name = block.name ?? "";
+			const location = block.location ?? "";
+			const body = stripSkillBoilerplate(block.content ?? "");
 			const expanded = this.expanded === true;
 			// 描述只在折叠态用；按 location 缓存，渲染帧里不读文件。
 			const description = expanded ? "" : readSkillDescription(location);
@@ -376,6 +362,6 @@ export function patchSkillBanner(): void {
 
 /** 恢复 pi 原来的渲染方法；删除扩展或重启时使用。 */
 export function unpatchSkillBanner(): void {
-	const proto = SkillInvocationMessageComponent.prototype as unknown as SkillBannerPrototype;
+	const proto = skillBannerPrototype();
 	unpatchPrototypeSlots(proto, "ui-style:skill", ["updateDisplay", "setPaddingX"]);
 }

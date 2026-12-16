@@ -178,7 +178,7 @@ export interface ModelReconcile {
  * 把它包成一个小状态对象只会多一层没有任何行为的转发（Middle Man），而规则已经在
  * 本函数里；`refresh()` 现在只剩「跑一遍纯函数、把结果写回去」两行。
  * 这个判断记在工单 05 的 Comments 里，**没有**写成 ADR：它不满足「难以回退 /
- * 不写下来会让人困惑」的门槛，以后有人想包成对象时改回去也很便宜。
+ * 不写下来会让人把渲染状态误当成域状态。
  */
 export function reconcileModel(
 	view: SessionInfoView,

@@ -69,7 +69,7 @@ export const SIGNATURE_TICK_FAST_MS = ANIMATION_TICK_MS / 2;
  */
 export const SHIMMER_PERIOD_MS = 2800;
 
-/** 思考块窗口内容的刷新节拍：高速流式时 12 行尾窗每帧重排会一直「往上顶」，按 ~7Hz 取快照让滚动变成稳定步进。 */
+/** 思考块窗口内容的刷新节拍：高速流式时统一 4 行尾窗每帧重排会一直「往上顶」，按 ~7Hz 取快照让滚动变成稳定步进。 */
 export const THINKING_REFRESH_MS = 150;
 /** 月相（工作中转圈）每帧间隔：月亮转一圈 = 8 × 这个数。 */
 export const WORKING_INTERVAL_MS = 180;
@@ -82,7 +82,7 @@ export const HOURGLASS_FRAME_MS = 1200;
 //
 // 相位是「时间戳 + 字符位置」的纯函数，在每次 render 时现算，靠 pi 本来就有的帧
 // （working spinner 80ms / 信息条 tick / `!` 的 loader 与输出推送）带动。这和耗时
-// 数字的跳动方式完全一致（块时钟见 text.ts 的 `BlockClock`）。
+// 数字的跳动方式完全一致（块时钟见 `block-clock.ts` 的 `BlockClock`）。
 
 /** 高亮带宽度（字符数）：越大越柔和。 */
 const SHIMMER_BAND = 2.5;

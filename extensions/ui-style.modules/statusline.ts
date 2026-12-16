@@ -57,8 +57,8 @@ import {
 // 注意：缓存命中率是"越高越好"，用 hitRateText（levelOf 是"越高越糟"，别混）
 import { contextPercentRgb, hitRateText, renderContextBar } from "./context-bar.ts";
 
-/** 色条最少要放下的格子数，少于这个数就只显示文字。 */
-const MIN_BAR_CELLS = 3;
+/** 色条最少显示 25 格；极窄终端仍允许按现有文案降级。 */
+const MIN_BAR_CELLS = 25;
 
 /**
  * 状态栏右侧留白：内容整体再向右缩进一列，让右边缘落在输入框右边框内侧（
@@ -479,8 +479,7 @@ class StatusLineFooter implements Component {
 		// 左侧元信息：模型名(供应商) • 思考强度 • 缓存命中率。
 		const metaGroup = [text(modelName), text(thinking), cache].join(separator);
 
-		// 第一行：以左侧元信息宽度 W 为标准，让右侧「Ctx 文案 + ▣ 色条」也占 W 列；
-		// 左块贴左、右块贴右、中间留空白 → 两边等宽、对称。
+		// 第一行：左侧贴左，右侧贴右；右侧有最低色条长度，左侧过长时再动态扩展。
 		const target = innerWidth;
 
 		// 上下文数据（refresh 时算好，这里只读缓存）。
@@ -494,12 +493,26 @@ class StatusLineFooter implements Component {
 		const known = typeof percent === "number" && Number.isFinite(percent);
 		const percentText = known ? `${percent.toFixed(1)}%` : "?";
 
-		// W = 左侧元信息宽度（终端太窄时收到 (innerWidth-1)/2，保证中间至少留 1 列）。
-		const maxHalf = Math.max(1, Math.floor((innerWidth - 1) / 2));
+		// 最短百分比文案保证 25 格色条；宽终端优先保留完整 Ctx 文案并再放 25 格。
+		const minBarZone = visibleWidth(percentText) + 1 + MIN_BAR_CELLS;
+		const fullContextLabel = `Ctx ${usedText}/${windowText} (${percentText})`;
+		const preferredContextZone = visibleWidth(fullContextLabel) + 1 + MIN_BAR_CELLS;
+		// 左侧最大宽度要先给右侧最低色条留位置；极窄终端再由 ctxSegment 降级文案。
+		const maxHalf = Math.max(
+			1,
+			Math.min(
+				Math.floor((innerWidth - 1) / 2),
+				innerWidth - minBarZone - 1,
+			),
+		);
 		const metaSafe = visibleWidth(metaGroup) > maxHalf ? truncateBold(metaGroup, maxHalf) : metaGroup;
 		const halfWidth = visibleWidth(metaSafe);
-		// 右侧「Ctx 文案 + 色条」精确占 halfWidth 列（与左侧等宽）。
-		const ctxRight = ctxSegment(theme, percent, percentText, usedText, windowText, halfWidth);
+		const availableRight = Math.max(0, innerWidth - halfWidth - 1);
+		const contextZone = Math.min(
+			Math.max(halfWidth, preferredContextZone),
+			availableRight,
+		);
+		const ctxRight = ctxSegment(theme, percent, percentText, usedText, windowText, contextZone);
 		const rightWidth = ctxRight !== undefined ? visibleWidth(ctxRight) : 0;
 		// 中间空白 = 总宽 − 左宽 − 右宽；右块因此贴右边缘。
 		const gap = Math.max(1, innerWidth - halfWidth - rightWidth);

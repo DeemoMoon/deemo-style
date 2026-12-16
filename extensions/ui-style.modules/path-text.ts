@@ -1,7 +1,7 @@
 /**
  * 路径显示工具（共享层）
  *
- * 只依赖字符串与可见宽度，抽出来后 core.ts 不再"什么都往里塞"。
+ * 只依赖字符串与可见宽度，路径显示不依赖其它业务模块。
  */
 
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";

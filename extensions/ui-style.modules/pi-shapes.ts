@@ -82,9 +82,9 @@ export function resolveKeyHint(hint: KeyHintFn | undefined): KeyHintFn {
 /**
  * 展开键的显示文本（工具输出 / 子代理块的「还有 N 行（… 展开）」提示用）。
  *
- * `keyText()` 在键位未初始化时（例如单测里直接渲染组件）返回空串，这里退回默认
- * 值，免得渲染出「（ 展开）」。生产环境里它会跟着用户的 keybindings.json 走 ——
- * 硬编码 "Ctrl+O" 在用户改键后就是错的（pi 1.10 自己也修了同类问题）。
+ * `keyText()` 在键位未初始化时（例如单测里直接渲染组件）返回空串，这里仅为
+ * 无宿主键位上下文提供 pi 默认键位的测试/兼容回退，免得渲染出「（ 展开）」；
+ * 正常扩展运行时始终优先使用用户的 keybindings.json，不会走这个回退。
  */
 export function expandKey(): string {
 	return keyText("app.tools.expand") || "ctrl+o";

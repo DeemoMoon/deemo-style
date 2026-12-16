@@ -36,7 +36,7 @@ export interface OverlaySpec {
 	rebuild?(innerWidth: number): readonly string[];
 	/**
 	 * 固定内宽（不含边框）。省略时按内容自适应；传了就夹在 [30,110]。
-	 * 上下文面板用它锁 74，避免网格与两列明细随内容抖动。
+	 * 上下文面板用它锁默认 90（窄终端最低 60），避免网格与三列明细随内容抖动。
 	 */
 	innerWidth?: number;
 	/**
@@ -291,15 +291,14 @@ export async function openOverlay(ctx: ExtensionContext, spec: OverlaySpec): Pro
 	const width = overlayWidthFor(spec);
 	// pi 在 factory 返回之后才解析 `overlayOptions`，所以先拿到 tui、量好区域，
 	// 再把定位结果留给下面的闭包读。
-	let positioned:
-		| {
-				width: number;
-				maxHeight: number;
-				row: `${number}%`;
-				offsetY: number;
-				margin: { top: number; bottom: number; left: number; right: number };
-		  }
-		| undefined;
+	type OverlayPlacement = {
+		width: number;
+		maxHeight: number;
+		row: `${number}%`;
+		offsetY: number;
+		margin: { top: number; bottom: number; left: number; right: number };
+	};
+	let positioned: OverlayPlacement | undefined;
 
 	await ctx.ui.custom(
 		(tui, theme, _keybindings, done) => {
@@ -321,7 +320,13 @@ export async function openOverlay(ctx: ExtensionContext, spec: OverlaySpec): Pro
 		},
 		{
 			overlay: true,
-			overlayOptions: () => positioned,
+			overlayOptions: (): OverlayPlacement => positioned ?? {
+				width,
+				maxHeight: 3,
+				row: "50%",
+				offsetY: -REGION_BIAS,
+				margin: { top: 0, bottom: 0, left: 1, right: 1 },
+			},
 		},
 	);
 }

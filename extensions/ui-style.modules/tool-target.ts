@@ -1,12 +1,12 @@
 /**
- * 工具标题里的「目标」（纯逻辑）：这次调用作用在什么对象上。
+ * 工具正文里的「目标」（纯逻辑）：这次调用作用在什么对象上。
  *
  * 取数与格式化都在这里，视图只负责排版：
  *   - 读 / 写 / 编辑 / 列目录 → 路径（home 缩写 + 长路径左省略保末尾）；
  *   - 执行类（bash / powershell / codemode）→ 命令首行；
  *   - 搜索类（grep / find）→ pattern；
  *   - 未知工具（MCP / 其它扩展）→ 首个非空字符串参数；
- *   - web_search / web_fetch → 不给目标（query/URL 留在第二行的 `⎿` 行）。
+ *   - web_search / web_fetch → 由 panels.ts 的工具配置取 query/URL，进同一个正文窗口。
  *
  * 依赖只有字符串与 `path-text.ts`（`shortenHome` / `shortenPathLine`）与主题色板
  * （工具类别色），不 import 任何视图模块。

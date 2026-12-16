@@ -10,7 +10,8 @@
  * 不构造实例、不改任何东西。拿不到的东西标 ✗ 并写出原因，方便对照 pi 的 CHANGELOG。
  */
 
-import {
+import * as Pi from "@earendil-works/pi-coding-agent";
+const {
 	AssistantMessageComponent,
 	BashExecutionComponent,
 	BranchSummaryMessageComponent,
@@ -24,10 +25,24 @@ import {
 	initTheme,
 	keyHint,
 	keyText,
-} from "@earendil-works/pi-coding-agent";
-import { Loader } from "@earendil-works/pi-tui";
+} = Pi;
+import * as Tui from "@earendil-works/pi-tui";
+const Loader = Tui.Loader;
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { openOverlay } from "./overlay.ts";
+import { FEATURES } from "./theme.ts";
+import {
+	assistantPrototype,
+	bashExecutionPrototype,
+	branchSummaryPrototype,
+	compactionSummaryPrototype,
+	loaderPrototype,
+	skillBannerPrototype,
+	userMessagePrototype,
+	buildHostCapabilityPlan,
+	inspectHostCapabilities,
+	editorPrototype,
+} from "./pi-host.ts";
 
 /** 一条探测结果。 */
 export interface CompatRow {
@@ -37,6 +52,8 @@ export interface CompatRow {
 	ok: boolean;
 	/** 失败时的原因（"不是函数" / "字段不存在"），成功时为空。 */
 	detail?: string;
+	/** 能力层状态；旧的静态探测行不填写，保持原有 ✓/✗ 语义。 */
+	status?: "ready" | "degraded" | "blocked" | "disabled" | "unknown";
 }
 
 type AnyRecord = Record<string, unknown>;
@@ -151,18 +168,24 @@ export function collectCompatReport(pi: ExtensionAPI, ctx: ExtensionContext): Co
 	}));
 	// `selectList` 属于 CustomEditor 收到的 EditorTheme，不属于 ctx.ui.theme；
 	// 这里检查同一来源的公开工厂结果，避免把两个 Theme 形状混成一条假失败。
-	rows.push(row("pi 包导出", "getSelectListTheme().selectedText", probeFunction(getSelectListTheme(), "selectedText")));
+	let selectListTheme: unknown;
+	try {
+		selectListTheme = typeof getSelectListTheme === "function" ? getSelectListTheme() : undefined;
+	} catch {
+		selectListTheme = undefined;
+	}
+	rows.push(row("pi 包导出", "getSelectListTheme().selectedText", probeFunction(selectListTheme, "selectedText")));
 
-	// ---- 原型补丁目标（7 个原型 / 12 个槽位）----
+	// ---- 原型补丁目标（8 个原型 / 15 个槽位）----
 	const protos: ReadonlyArray<[string, unknown, readonly string[]]> = [
-		["AssistantMessageComponent", AssistantMessageComponent.prototype, ["render", "handleMouse", "updateContent", "setHideThinkingBlock"]],
-		["UserMessageComponent", UserMessageComponent.prototype, ["render", "invalidate"]],
-		["SkillInvocationMessageComponent", SkillInvocationMessageComponent.prototype, ["updateDisplay", "setPaddingX"]],
-		["BashExecutionComponent", BashExecutionComponent.prototype, ["updateDisplay"]],
-		["CompactionSummaryMessageComponent", CompactionSummaryMessageComponent.prototype, ["updateDisplay"]],
-		["BranchSummaryMessageComponent", BranchSummaryMessageComponent.prototype, ["updateDisplay"]],
-		["Loader", Loader.prototype, ["updateDisplay", "restartAnimation"]],
-		["CustomEditor", CustomEditor.prototype, ["render", "handleInput"]],
+		["AssistantMessageComponent", assistantPrototype(), ["render", "handleMouse", "updateContent", "setHideThinkingBlock"]],
+		["UserMessageComponent", userMessagePrototype(), ["render", "invalidate"]],
+		["SkillInvocationMessageComponent", skillBannerPrototype(), ["updateDisplay", "setPaddingX"]],
+		["BashExecutionComponent", bashExecutionPrototype(), ["updateDisplay"]],
+		["CompactionSummaryMessageComponent", compactionSummaryPrototype(), ["updateDisplay"]],
+		["BranchSummaryMessageComponent", branchSummaryPrototype(), ["updateDisplay"]],
+		["Loader", loaderPrototype(), ["updateDisplay", "restartAnimation"]],
+		["CustomEditor", editorPrototype(), ["render", "handleInput"]],
 	];
 	for (const [label, proto, methods] of protos) {
 		for (const method of methods) {
@@ -171,9 +194,33 @@ export function collectCompatReport(pi: ExtensionAPI, ctx: ExtensionContext): Co
 		}
 	}
 
-	// 实例字段（`contentContainer` / `childLines.parts` / `hideThinkingBlock` / `outputPad`）
-	// **探不到**：它们在构造函数里赋值，原型上没有。要做只能构造一个真实实例，
-	// 那会把"看一眼"变成"跑一遍渲染"，对这个面板不划算——所以这里只覆盖静态能判的部分。
+	// 私有能力与安装入口共用 pi-host 的同一份计划。实例字段仍然是 unknown，
+	// 不在静态面板里伪造“通过”或“失败”。
+	for (const check of inspectHostCapabilities()) {
+		const mark = check.state === "present" ? "可用" : check.state === "unknown" ? "未验证" : "缺失";
+		rows.push({
+			group: "能力接缝",
+			label: `${check.feature} · ${check.id}`,
+			// optional/enhanced 缺失是降级，不计入“失败”；required 缺失才阻塞 feature。
+			ok: check.state !== "missing" || check.tier !== "required",
+			detail: check.state === "present" ? undefined : `${mark}（${check.detail ?? "运行时能力"}）`,
+			status: check.state === "present"
+				? "ready"
+				: check.state === "unknown"
+					? "unknown"
+					: check.tier === "required" ? "blocked" : "degraded",
+		});
+	}
+	const plan = buildHostCapabilityPlan(FEATURES, pi);
+	for (const decision of Object.values(plan.features)) {
+		rows.push({
+			group: "能力计划",
+			label: decision.feature,
+			ok: decision.outcome !== "blocked",
+			detail: decision.outcome === "ready" ? undefined : `${decision.outcome}，fallback=${decision.fallback}`,
+			status: decision.outcome,
+		});
+	}
 
 	return rows;
 }
@@ -193,7 +240,13 @@ export function formatCompatRows(rows: readonly CompatRow[]): string[] {
 			group = entry.group;
 			lines.push(`  ${group}`);
 		}
-		const mark = entry.ok ? "✓" : "✗";
+		const mark = entry.status === "degraded"
+			? "~"
+			: entry.status === "disabled"
+				? "—"
+				: entry.status === "unknown"
+					? "?"
+					: entry.ok ? "✓" : "✗";
 		const detail = entry.detail === undefined ? "" : `  — ${entry.detail}`;
 		lines.push(`  ${mark} ${entry.label}${detail}`);
 	}

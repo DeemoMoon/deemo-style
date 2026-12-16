@@ -45,19 +45,12 @@ import {
 import { textVersion } from "./content-version.ts";
 import { resetRenderedLines } from "./render-stats.ts";
 import { hiddenLinesHint } from "./pi-shapes.ts";
-
-/**
- * 本模块只碰 pi 组件上的这几个字段；完整的运行时形状（`RuntimePrototype`）留在
- * `assistant.ts`，反向 import 会成环。
- */
-export interface ThinkingHost {
-	contentContainer?: { children?: readonly ThinkingChild[] };
-	thinkingVisibilityOverrides?: Map<number, boolean>;
-	hideThinkingBlock?: boolean;
-}
-export interface ThinkingChild {
-	child?: unknown;
-}
+import {
+	assistantContentContainer,
+	assistantHideThinkingBlock,
+	assistantThinkingVisibilityOverrides,
+	type PiRuntimeChild,
+} from "./pi-host.ts";
 export interface ThinkingMessageLike {
 	content?: readonly { type?: string; thinking?: string }[];
 	timestamp?: unknown;
@@ -185,12 +178,14 @@ class ThinkingBodyView extends CachedView {
 	 * 上一拍拼好的整段文本。
 	 *
 	 * 思考链要"取最后两段 + 各截尾部 + 用空行拼起来"，原来**每帧**都做一遍
-	 * （`slice/map/join`，随后 `tailWindow` 又拆回行）。按刷新槽缓存后每 150ms
+	 * （`slice/map/join`，随后内容窗口又拆回行）。按刷新槽缓存后每 150ms
 	 * 才拼一次，与快照节拍一致。
 	 */
 	private joinedSlot = -1;
 	private joinedText = "";
 	private joinedKey = "";
+	/** updateContent 每次换文本时递增；避免运行中只改前一段却撞上同长度缓存。 */
+	private contentRevision = 0;
 	/** 末段文本 → 版本号：`cacheKey()` 每帧都会问，按字符串引用复用避免重复哈希。 */
 	private versionText: string | undefined;
 	private versionValue = 0;
@@ -206,7 +201,7 @@ class ThinkingBodyView extends CachedView {
 
 	/** 这一拍要显示的整段文本（按节拍缓存拼接结果）。 */
 	private joinedFor(parts: readonly string[], finished: boolean): string {
-		const key = `${parts.length}:${parts[0]?.length ?? 0}:${parts[1]?.length ?? 0}`;
+		const key = `${this.contentRevision}:${parts.length}:${finished ? 1 : 0}`;
 		const slot = Math.floor(Date.now() / THINKING_REFRESH_MS);
 		// 结束时**立即**用最新内容拼：同 slot 内的等长改写不会再等下一拍。
 		// snapshot() 有同样的逃生口；这里以前没有，finished 时可能永远停在旧拼接
@@ -230,7 +225,7 @@ class ThinkingBodyView extends CachedView {
 
 	constructor(texts: readonly string[], record: ThinkingTiming) {
 		super();
-		this.texts = texts;
+		this.texts = [...texts];
 		this.record = record;
 	}
 
@@ -240,8 +235,9 @@ class ThinkingBodyView extends CachedView {
 	 */
 	update(texts: readonly string[], record: ThinkingTiming): void {
 		if (this.record === record && sameStrings(this.texts, texts)) return;
-		this.texts = texts;
+		this.texts = [...texts];
 		this.record = record;
+		this.contentRevision += 1;
 		this.invalidate();
 	}
 
@@ -317,7 +313,7 @@ class ThinkingBodyView extends CachedView {
 		//
 		// 光标占 1 列：满宽的最后一行要先截掉 1 列再拼，否则整行变成 width+1，
 		// `CachedView.render()` 的统一截断会把它连同正文末字一起换成 "…"
-		// （`LiveTailView` 用 reserveCursor 预留列宽，这里按行截更省事、不改排版）。
+		// （普通工具窗口预留光标宽度；这里按行截，不改思考正文的折行）。
 		if (!finished) {
 			const last = lines.length - 1;
 			const body = truncateToWidth(lines[last] ?? "", Math.max(0, width - 1), "");
@@ -399,7 +395,6 @@ function isRenderable(value: unknown): value is Component {
 
 /** 字符串数组逐项相等（思考链预览的复用判定，不拼字符串、不 join）。 */
 function sameStrings(a: readonly string[], b: readonly string[]): boolean {
-	if (a === b) return true;
 	if (a.length !== b.length) return false;
 	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
 	return true;
@@ -413,11 +408,11 @@ function sameStrings(a: readonly string[], b: readonly string[]): boolean {
  * - 展开：正文保留 pi 自己的 Markdown，只在它上面加同一行标题。
  */
 export function applyThinkingHeaders(
-	instance: ThinkingHost,
+	instance: object,
 	message: ThinkingMessageLike | undefined,
 	isStreaming: boolean | undefined,
 ): void {
-	const children = instance.contentContainer?.children;
+	const children = assistantContentContainer(instance)?.children;
 	if (!children) return;
 
 	const runs = collectThinkingRuns(message);
@@ -431,7 +426,7 @@ export function applyThinkingHeaders(
 
 	const contentLength = message?.content?.length ?? 0;
 	const timestamp = typeof message?.timestamp === "number" ? message.timestamp : 0;
-	const overrides = instance.thinkingVisibilityOverrides;
+	const overrides = assistantThinkingVisibilityOverrides(instance);
 
 	let runIndex = 0;
 	for (const child of children) {
@@ -445,7 +440,7 @@ export function applyThinkingHeaders(
 		record.lines = run.texts.reduce((total, text) => total + text.split("\n").length, 0);
 		// 与 pi 的判定完全一致：点击过的片段用覆盖值，其余跟随全局 hideThinkingBlock。
 		// （本扩展只在用户未显式切换过时默认折叠，见 updateContent 补丁。）
-		const hidden = overrides?.get(runIndex) ?? Boolean(instance.hideThinkingBlock);
+		const hidden = overrides?.get(runIndex) ?? assistantHideThinkingBlock(instance);
 		runIndex++;
 
 		// 标题实例存在计时记录上：折叠/展开共用同一份，标题与耗时自然一致。
@@ -456,10 +451,10 @@ export function applyThinkingHeaders(
 			// 快照/渲染缓存（见 ThinkingTiming.view 的注释）。
 			if (record.view === undefined) record.view = new ThinkingBodyView(run.texts, record);
 			else record.view.update(run.texts, record);
-			child.child = new ThinkingBlockView(header, record.view) as unknown as ThinkingChild["child"];
+			child.child = new ThinkingBlockView(header, record.view) as unknown as PiRuntimeChild;
 		} else if (isRenderable(child.child)) {
 			// 展开态：pi 的 Markdown 原样当正文，只在它上面加同一行标题。
-			child.child = new ThinkingBlockView(header, child.child) as unknown as ThinkingChild["child"];
+			child.child = new ThinkingBlockView(header, child.child) as unknown as PiRuntimeChild;
 		}
 	}
 }

@@ -8,9 +8,10 @@
  * 依赖方向：`subagent-data.ts`（纯函数）→ 本文件（块渲染）→ `subagent-panel.ts`（外壳）。
  */
 
-import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import {
 	PALETTE_MUTED,
+	PREVIEW_CONNECTOR_FIRST,
 	PREVIEW_CONNECTOR_REST,
 	PREVIEW_CONNECTOR_WIDTH,
 	RESET_FG,
@@ -22,13 +23,11 @@ import type { ThemeLike } from "./theme.ts";
 import {
 	connectorLines,
 } from "./connector-text.ts";
+import { contentWindowRows } from "./content-window.ts";
 import {
 	touchClock,
 } from "./block-clock.ts";
-import {
-	normalizeNewlines,
-	conclusionHead,
-} from "./text-preview.ts";
+import { normalizeNewlines } from "./text-preview.ts";
 import type {
 	BlockClock,
 } from "./block-clock.ts";
@@ -36,7 +35,6 @@ import { textVersion } from "./content-version.ts";
 import { hiddenLinesHint } from "./pi-shapes.ts";
 import {
 	CachedView,
-	LiveTailView,
 } from "./tail.ts";
 import {
 	childActivityText,
@@ -49,7 +47,6 @@ import {
 	failureText,
 	isChildActive,
 	processSummary,
-	RESULT_CONCLUSION_LINES,
 	RESULT_SINGLE_ITEMS,
 	SUBAGENT_TAIL_LINES,
 	TASK_TEXT_RGB,
@@ -132,52 +129,75 @@ export function taskLines(task: string | undefined, width: number, nest = ""): s
 	});
 }
 
+/**
+ * 子代理正文的统一内容窗口。
+ *
+ * 任务是子代理自己的“目标”，作为完整的黄色固定前缀保留；运行输出 / 完成结论 /
+ * 失败证据的正文窗口、折行、隐藏行数和展开提示全部交给 `contentWindowRows`。
+ * 调用方不再维护独立的尾窗或结论折叠算法。
+ */
+export function subagentWindowLines(options: {
+	task?: string;
+	body?: string;
+	width: number;
+	theme: ThemeLike;
+	running: boolean;
+	expanded: boolean;
+	maxRows?: number;
+	/** 完成态正文预算；子代理保留原来的头 4 行预览口径。 */
+	previewRows?: number;
+	direction?: "tail" | "head";
+	nest?: string;
+	bodyStyle?: (line: string) => string;
+	fallback?: string;
+}): string[] {
+	const nest = options.nest ?? "";
+	const task = options.task?.trim() ?? "";
+	const body = options.body?.trim() ?? "";
+	const fallback = options.fallback ?? (options.running ? "(执行中…)" : "(无输出)");
+	const bodyText = body || fallback;
+	const contentWidth = Math.max(
+		1,
+		contentWidthOf(options.width, {
+			nest,
+			extra: options.running ? 1 : 0,
+		}),
+	);
+	const window = contentWindowRows(bodyText, contentWidth, {
+		running: options.running,
+		expanded: options.expanded,
+		maxRows: options.maxRows,
+		previewRows: options.previewRows,
+		direction: options.direction,
+		hint: (hidden) => hiddenLinesHint(hidden),
+		style: (line) => body === ""
+			? options.theme.fg("muted", line)
+			: (options.bodyStyle ?? ((text: string) => options.theme.fg("text", text)))(line),
+	});
+
+	// 任务是固定语义前缀：必须完整保留；活动/结论/错误证据才进入统一正文窗口。
+	// 这样既复用 contentWindowRows 的折行、尾窗和展开生命周期，又不让长任务在
+	// 运行尾窗里消失，保留子代理面板原有的可读性。
+	const taskRows = task ? taskLines(task, options.width, nest) : [];
+	const bodyRows = window.hint === undefined
+		? window.rows
+		: [options.theme.fg("muted", window.hint), ...window.rows];
+	const out = [...taskRows, ...bodyRows.map((line, index) => {
+		const prefix = index === 0 && taskRows.length === 0
+			? PREVIEW_CONNECTOR_FIRST
+			: PREVIEW_CONNECTOR_REST;
+		return `${UI_INDENT}${nest}${prefix}${line}`;
+	})];
+	if (options.running && out.length > 0) {
+		const last = out.length - 1;
+		out[last] = `${truncateToWidth(out[last] ?? "", Math.max(0, options.width - 1), "")}${options.theme.fg("dim", "▍")}`;
+	}
+	return out;
+}
+
 /** 底行：输入/输出 token · 模型 · 思考强度 · 命中率（一块的最后一行）。 */
 export function footerLine(child: SubagentChildLike, nest = ""): string {
 	return `${UI_INDENT}${nest}${PREVIEW_CONNECTOR_REST}${sgr(PALETTE_MUTED)}${childFooterText(child)}${RESET_FG}`;
-}
-
-/**
- * 结论 + 折叠提示（看头部 N 行；展开态给全文）。
- *
- * **每一行都要按 contentWidth 折行**：展开态以前直接 `split("\n")`，长行会被
- * `CachedView` 的 `truncateToWidth(..., "…")` 切掉，子代理的长结论/失败证据
- * 一旦超过终端宽度就永久丢内容。
- */
-export function conclusionLines(
-	conclusion: string,
-	expanded: boolean,
-	theme: ThemeLike,
-	width: number,
-	nest = "",
-): string[] {
-	const body = `${UI_INDENT}${nest}${PREVIEW_CONNECTOR_REST}`;
-	const contentWidth = Math.max(
-		1,
-		contentWidthOf(width, { nest }),
-	);
-	const wrapStyled = (line: string, token: string): string[] =>
-		connectorLines(line, {
-			width,
-			indent: UI_INDENT,
-			nest,
-			useFirst: false,
-			contentWidth,
-			style: (source) => theme.fg(token, source),
-		});
-	if (!conclusion) {
-		return [`${body}${theme.fg("muted", "(无输出)")}`];
-	}
-	if (expanded) {
-		return conclusion.split("\n").flatMap((line) => wrapStyled(line, "text"));
-	}
-	const head = conclusionHead(conclusion, RESULT_CONCLUSION_LINES);
-	const lines = head.lines.flatMap((line) => wrapStyled(line, "text"));
-	if (head.remaining > 0) {
-		// 与其它块同一条句式（键位跟用户 keybindings 走，不再只写死快捷键）。
-		lines.push(`${body}${theme.fg("muted", hiddenLinesHint(head.remaining))}`);
-	}
-	return lines;
 }
 
 /** 过程摘要一行（`N 次工具调用`），没有调用时不产生行。 */
@@ -205,7 +225,7 @@ export class AgentBlockView extends CachedView {
 	private readonly running: boolean;
 	private readonly expanded: boolean;
 	private readonly showTitle: boolean;
-	/** 单个模式的任务行在 renderCall 里（args.task），块内不再画一遍。 */
+	/** 单个模式任务由调用区显示；并行/链式每个块自己显示任务。 */
 	private readonly showTask: boolean;
 	/** 正文（任务/结论/过程/底行）的额外缩进。 */
 	private readonly nest: string;
@@ -215,9 +235,8 @@ export class AgentBlockView extends CachedView {
 	private readonly resultText: string | undefined;
 	/** resultText 的版本号：构造时算一次（P1）。 */
 	private readonly resultVersion: number;
-	/** 尾窗行数：进缓存 key（否则调用方改 tailLines 时缓存不会失效）。 */
-	private readonly tailLines: number;
-	private readonly tail: LiveTailView;
+	/** 统一内容窗口的正文预算；并行/链式折叠态通过调用方压到 3 行。 */
+	private readonly tailLines: number | undefined;
 
 	constructor(options: {
 		child: SubagentChildLike;
@@ -226,7 +245,7 @@ export class AgentBlockView extends CachedView {
 		running: boolean;
 		expanded: boolean;
 		showTitle: boolean;
-		/** 是否画任务行（单个模式由 renderCall 画，这里传 false 避免重复）。 */
+		/** 单个模式任务由调用区显示时传 false；并行/链式每块自己显示任务。 */
 		showTask?: boolean;
 		/** 整块再缩进的前缀（并行/链式的块嵌在外层标题下面）。 */
 		nest?: string;
@@ -234,7 +253,7 @@ export class AgentBlockView extends CachedView {
 		index: number;
 		/** 只有单个模式需要外部结论（多块各自从 messages 取），不传就不显示结论。 */
 		resultText?: string;
-		/** 尾窗行数（并行块压到 2 行）；进缓存 key，变了要失效。 */
+		/** 尾窗行数（并行块压到 3 行）；进缓存 key，变了要失效。 */
 		tailLines?: number;
 	}) {
 		super();
@@ -251,24 +270,10 @@ export class AgentBlockView extends CachedView {
 		this.resultText = options.resultText;
 		this.resultVersion = options.resultText === undefined ? 0 : textVersion(options.resultText);
 		this.tailLines = options.tailLines ?? SUBAGENT_TAIL_LINES;
-		this.tail = new LiveTailView(
-			{
-				text: () => childActivityText(this.child.messages),
-				finished: () => !this.running,
-			},
-			options.theme,
-			// 任务行已经占了 ⎿，窗口内容全部走等宽续行前缀（一层里不要两个 ⎿）。
-			{
-				maxLines: this.tailLines,
-				cursor: this.running,
-				firstConnector: false,
-				indent: options.nest ?? "",
-			},
-		);
 	}
 
 	protected override cacheKey(now: number): string {
-		// 与 renderCachedBlocks 共用同一份签名，避免以后只改一处造成缓存冻屏。
+		// 与 renderCachedBlocks 共用同一份签名，避免两处口径分叉造成缓存冻屏。
 		return childCacheSignature(this.child, {
 			now,
 			running: this.running,
@@ -282,7 +287,6 @@ export class AgentBlockView extends CachedView {
 	}
 
 	invalidate(): void {
-		this.tail.invalidate();
 		super.invalidate();
 	}
 
@@ -298,36 +302,58 @@ export class AgentBlockView extends CachedView {
 			);
 		}
 
-		// 2) 任务行（黄色、「」包裹）；单个模式由 renderCall 负责，避免两行重复
-		if (this.showTask) lines.push(...taskLines(this.child.task, width, this.nest));
-
-		// 3) 失败：给错误证据，不再显示结论
+		// 2) 任务作为固定语义前缀交给统一适配器；活动输出、结论/错误证据
+		// 进入 contentWindowRows，避免调用区与结果区各自维护窗口算法。
+		// 3) 失败：错误证据进入统一内容窗口，不再另起一套折行规则。
 		const failure = failureText(this.child);
 		if (failure) {
-			const contentWidth = Math.max(
-				1,
-				contentWidthOf(width, { nest: this.nest }),
+			lines.push(
+				...subagentWindowLines({
+					task: this.showTask ? this.child.task : undefined,
+					body: failure,
+					width,
+					theme,
+					running: false,
+					expanded: this.expanded,
+					maxRows: this.tailLines,
+					bodyStyle: (line) => theme.fg("error", line),
+				}),
 			);
-			for (const segment of wrapTextWithAnsi(theme.fg("error", failure), contentWidth)) {
-				lines.push(`${UI_INDENT}${this.nest}${PREVIEW_CONNECTOR_REST}${segment}`);
-			}
 			lines.push(footerLine(this.child, this.nest));
 			return lines;
 		}
 
 		if (this.running) {
-			// 4a) 运行中：4 行滚动输出（末行 ▍）
-			const tailLines = this.tail.render(width);
-			if (tailLines.length > 0) {
-				lines.push(...tailLines);
-			} else {
-				const label = this.child.status === "pending" ? "(等待中…)" : "(执行中…)";
-				lines.push(`${UI_INDENT}${this.nest}${PREVIEW_CONNECTOR_REST}${theme.fg("muted", label)}`);
-			}
+			// 4a) 运行中：最新活动进入统一尾窗（末行 ▍）。
+			const label = this.child.status === "pending" ? "(等待中…)" : "(执行中…)";
+			lines.push(
+				...subagentWindowLines({
+					task: this.showTask ? this.child.task : undefined,
+					body: childActivityText(this.child.messages),
+					fallback: label,
+					width,
+					theme,
+					running: true,
+					expanded: this.expanded,
+					maxRows: this.tailLines,
+				}),
+			);
 		} else {
-			// 4b) 完成：结论（默认取该子代理自己的最后一条 assistant 文本）
+			// 4b) 完成：结论进入统一窗口（默认仍取该子代理自己的最后一条 assistant 文本）。
 			const conclusion = (this.resultText ?? childFirstTextOutput(this.child.messages)).trim();
-			lines.push(...conclusionLines(conclusion, this.expanded, theme, width, this.nest));
+			lines.push(
+				...subagentWindowLines({
+					task: this.showTask ? this.child.task : undefined,
+					body: conclusion,
+					width,
+					theme,
+					running: false,
+					expanded: this.expanded,
+					maxRows: this.tailLines,
+					previewRows: 4,
+					direction: "head",
+				}),
+			);
 			// 5) 过程：折叠态只留一行摘要；展开态铺完整工具调用列表
 			//    （text 片段已经作结论显示过，这里只取 toolCall，避免同一段文字出现两遍）。
 			if (this.expanded) {

@@ -14,8 +14,9 @@ import {
 	type Component,
 } from "@earendil-works/pi-tui";
 import {
-	BashExecutionComponent,
-} from "@earendil-works/pi-coding-agent";
+	bashExecutionPrototype,
+	type PiBashExecutionRuntime,
+} from "./pi-host.ts";
 import {
 	BOLD_OFF,
 	BOLD_ON,
@@ -108,28 +109,14 @@ function cutAtCodePoint(text: string, end: number): string {
 	return text.slice(0, code >= 0xdc00 && code <= 0xdfff ? end - 1 : end);
 }
 
-interface BashExecLike {
-	command: string;
-	outputLines: string[];
-	status: string;
-	exitCode?: number | null;
-	expanded: boolean;
-	loader: { render(width: number): string[] };
-	truncationResult?: { truncated?: boolean } | undefined;
-	fullOutputPath?: string;
-	colorKey: string;
+interface BashExecLike extends PiBashExecutionRuntime {
 	/** 计时（与思考块/工具面板共用 BlockClock）：存在组件实例上跨 updateDisplay 复用。 */
 	__piExecClock?: BlockClock;
 	/** 复用的框视图：appendOutput 可能每块数据都调一次 updateDisplay。 */
 	__piExecView?: ExecBoxView;
-	clear(): void;
-	addChild(component: Component): void;
 }
 
-interface BashExecPrototype extends BashExecLike {
-	updateDisplay(): void;
-	[key: `ui-style:${string}`]: unknown;
-}
+type BashExecPrototype = BashExecLike;
 
 /**
  * 把计时后缀追加到一行末尾；宽度不够时先截断正文，保证计时完整可见。
@@ -280,9 +267,10 @@ class ExecBoxView {
 	private contentLines(inner: number, includeStatus: boolean): string[] {
 		// displayLines 有行/字节扫描，同一帧只算一次给 output/status 共用。
 		const display = this.displayLines();
+		const output = this.outputSegments(inner, display);
 		return [
 			...this.commandSegments(inner, includeStatus),
-			...this.outputSegments(inner, display),
+			...output,
 			...(includeStatus && this.inst.status !== "running"
 				? this.statusSegments(inner, display)
 				: []),
@@ -323,10 +311,11 @@ class ExecBoxView {
 		return segments;
 	}
 
-	/** 真正参与显示的行（先按总量封顶，再按折叠/展开取窗口）。 */
-	private displayLines(): string[] {
+	/** 真正参与显示的行及截断元数据（先按总量封顶，再按字节封顶）。 */
+	private displayLines(): { lines: string[]; truncated: boolean } {
 		const all = this.inst.outputLines;
-		let capped = all.length > MAX_EXEC_DISPLAY_LINES ? all.slice(-MAX_EXEC_DISPLAY_LINES) : all;
+		let truncated = all.length > MAX_EXEC_DISPLAY_LINES;
+		let capped = truncated ? all.slice(-MAX_EXEC_DISPLAY_LINES) : all;
 
 		// 再按字节从尾部往前收（至少留一行）。
 		// 注意：不能因为“当前是最后一行”就跳过检查——单行 500KB 的输出
@@ -337,6 +326,7 @@ class ExecBoxView {
 			const line = capped[start - 1] ?? "";
 			const next = bytes + utf8Bytes(line) + 1;
 			if (next > MAX_EXEC_DISPLAY_BYTES) {
+				truncated = true;
 				if (start === capped.length) {
 					// 全文只有这一行（或它是唯一保留的行）：只保留尾部字节。
 					capped = [tailByBytes(line, MAX_EXEC_DISPLAY_BYTES)];
@@ -349,7 +339,10 @@ class ExecBoxView {
 		}
 		if (start > 0) capped = capped.slice(start);
 
-		return this.inst.expanded ? capped : capped.slice(-EXEC_PREVIEW_LINES);
+		return {
+			lines: this.inst.expanded ? capped : capped.slice(-EXEC_PREVIEW_LINES),
+			truncated,
+		};
 	}
 
 	/**
@@ -358,12 +351,15 @@ class ExecBoxView {
 	 * 除了源行数/字节数，还要限制**换行后的可视行数**：一条没有换行的
 	 * 长行在 80 列下能变成几十上百行，仅靠源行数封顶挡不住。
 	 */
-	private outputSegments(inner: number, display = this.displayLines()): string[] {
+	private outputSegments(
+		inner: number,
+		display = this.displayLines(),
+	): string[] {
 		// 展开态已经按 50KB 封顶，不再把单行硬切到 256 字符（minified JSON / base64
 		// 会只剩开头一小段且没有任何提示）。折叠态仍用短上限控制每帧成本。
 		const lineLimit = this.inst.expanded ? MAX_EXEC_DISPLAY_BYTES : Math.max(256, inner * 4);
 		const segments: string[] = [];
-		for (const line of display) {
+		for (const line of display.lines) {
 			const safeLine =
 				line.length > lineLimit ? `${cutAtCodePoint(line, lineLimit)}…` : line;
 			for (const wrapped of wrapTextWithAnsi(safeLine ? `${sgr(PALETTE_MUTED)}${safeLine}${RESET_FG}` : "", inner)) {
@@ -378,13 +374,14 @@ class ExecBoxView {
 	private statusSegments(inner: number, display = this.displayLines()): string[] {
 		const all = this.inst.outputLines;
 		const statusParts: string[] = [];
-		const hiddenCount = all.length - display.length;
-		if (hiddenCount > 0) {
+		const hiddenCount = all.length - display.lines.length;
+		if (hiddenCount > 0 || (this.inst.expanded && display.truncated)) {
 			// 展开态已经按 1000 行 / 50KB 封顶，再按展开键只会收起，不会出现更多；
 			// 这里明确说是输出上限，而不是继续骗用户“展开”。
 			// 折叠态用与其它块同一条提示句式（提示行不占折叠的 20 行正文）。
 			if (this.inst.expanded) {
-				statusParts.push(`${sgr(PALETTE_MUTED)}… ${hiddenCount} 行未显示（输出上限）${RESET_FG}`);
+				const hidden = hiddenCount > 0 ? `${hiddenCount} 行未显示` : "输出内容已截断";
+				statusParts.push(`${sgr(PALETTE_MUTED)}… ${hidden}（输出上限）${RESET_FG}`);
 			} else {
 				statusParts.push(`${sgr(PALETTE_MUTED)}${hiddenLinesHint(hiddenCount)}${RESET_FG}`);
 			}
@@ -424,7 +421,7 @@ function rebuildExecDisplay(instance: BashExecLike): void {
 }
 
 export function patchBashExec(): void {
-	const proto = BashExecutionComponent.prototype as unknown as BashExecPrototype;
+	const proto = bashExecutionPrototype() as BashExecPrototype;
 
 	const patchedUpdateDisplay = function (this: BashExecPrototype): void {
 		// `!` 命令也是有生命周期的块：running 开始计时，结束就地定格
@@ -449,7 +446,7 @@ export function patchBashExec(): void {
 
 /** 恢复 pi 原来的渲染方法；删除扩展或重启时使用。 */
 export function unpatchBashExec(): void {
-	const proto = BashExecutionComponent.prototype as unknown as BashExecPrototype;
+	const proto = bashExecutionPrototype() as BashExecPrototype;
 	unpatchPrototypeSlots(proto, "ui-style:bash-exec", ["updateDisplay"]);
 }
 
