@@ -5,6 +5,9 @@ import { colorizeDiffLine, computeEditPreview, getPreviewInput } from "./edit-pr
 import { cleanedTailText, createToolPanel, type ToolPanelOptions, type ToolPanelSpec } from "./panel-kit.ts";
 import { ICON_BASH, ICON_EDIT, ICON_READ, ICON_SEARCH, ICON_WEB, ICON_WRITE } from "./theme.ts";
 import { normalizeNewlines } from "./text-preview.ts";
+import { toolDisplayName } from "./tool-target.ts";
+import { createCodemodePresentation } from "./codemode-display.ts";
+import { createWebFetchPresentation } from "./web-fetch-display.ts";
 import { createWebSearchPresentation } from "./web-search-display.ts";
 
 const writeOptions: ToolPanelOptions = {
@@ -90,18 +93,18 @@ function webOptions(field: "query" | "url", emptyLabel: string): ToolPanelOption
 }
 
 /** 表键就是工具名；内置/注册工具的颜色仍由 tool-target.ts 决定。 */
-const PANEL_SPECS: Record<string, Omit<ToolPanelSpec, "toolName"> & { options?: ToolPanelOptions }> = {
-	bash: { icon: ICON_BASH, label: "Bash" },
-	codemode: { icon: ICON_BASH, label: "Codemode" },
-	read: { icon: ICON_READ, label: "Read" },
-	write: { icon: ICON_WRITE, label: "Write", options: writeOptions },
-	edit: { icon: ICON_EDIT, label: "Edit", options: editOptions },
-	grep: { icon: ICON_SEARCH, label: "Grep" },
-	find: { icon: ICON_SEARCH, label: "Find" },
-	powershell: { icon: ICON_SEARCH, label: "PowerShell" },
-	ls: { icon: ICON_SEARCH, label: "Ls", options: { expandedBox: true } },
-	web_search: { icon: ICON_WEB, label: "Search", options: { ...webOptions("query", "(无结果)"), createPresentation: createWebSearchPresentation } },
-	web_fetch: { icon: ICON_WEB, label: "Fetch", options: webOptions("url", "(无内容)") },
+const PANEL_SPECS: Record<string, Omit<ToolPanelSpec, "toolName" | "label"> & { options?: ToolPanelOptions }> = {
+	bash: { icon: ICON_BASH },
+	codemode: { icon: ICON_BASH, options: { createPresentation: createCodemodePresentation } },
+	read: { icon: ICON_READ },
+	write: { icon: ICON_WRITE, options: writeOptions },
+	edit: { icon: ICON_EDIT, options: editOptions },
+	grep: { icon: ICON_SEARCH },
+	find: { icon: ICON_SEARCH },
+	powershell: { icon: ICON_SEARCH },
+	ls: { icon: ICON_SEARCH, options: { expandedBox: true } },
+	web_search: { icon: ICON_WEB, options: { ...webOptions("query", "(无结果)"), createPresentation: createWebSearchPresentation } },
+	web_fetch: { icon: ICON_WEB, options: { ...webOptions("url", "(无内容)"), createPresentation: createWebFetchPresentation } },
 };
 
 export function hasPanelSpec(toolName: string): boolean {
@@ -112,8 +115,8 @@ export function registerToolRenderers(pi: ExtensionAPI): void {
 	if (typeof pi.registerToolRenderer !== "function") return;
 	pi.registerToolRenderer((toolName, next) => {
 		if (hasPanelSpec(toolName)) {
-			const { icon, label, options } = PANEL_SPECS[toolName]!;
-			return createToolPanel({ toolName, icon, label }, options);
+			const { icon, options } = PANEL_SPECS[toolName]!;
+			return createToolPanel({ toolName, icon, label: toolDisplayName(toolName) }, options);
 		}
 		// 其它扩展（如 subagent）先接自己的工具；没人接才使用统一工具块。
 		return next() ?? createToolPanel({ toolName, icon: ICON_SEARCH, label: toolName });

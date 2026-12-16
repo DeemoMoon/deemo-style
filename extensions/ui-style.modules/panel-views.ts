@@ -1,5 +1,6 @@
 /** 工具块的正文外观；生命周期决策在 panel-kit.ts。 */
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
+import { connectorLines } from "./connector-text.ts";
 import { contentWindowRows } from "./content-window.ts";
 import { CachedView } from "./tail.ts";
 import {
@@ -37,6 +38,8 @@ interface ToolBody {
 	isError?: boolean;
 	muted?: boolean;
 	colorize?: (line: string) => string;
+	/** 按源行逐行着色（首行可能为目标行）；设置后正文行不再套用 colorize。 */
+	lineStyle?: (line: string, index: number, isTarget: boolean) => string;
 }
 
 interface ToolBodyOptions {
@@ -48,27 +51,33 @@ interface ToolBodyOptions {
 	hint?: (hidden: number) => string;
 	/** 只有同一视图继续接收 partial 时会变化；已完成正文的视图固定。 */
 	version?: () => number;
+	/** 文本已是完整行（对齐/着色）：只拼连接符，不折行、不套目标/光标/尾窗。 */
+	preformatted?: true;
+	/** 运行中按统一动画节拍刷新缓存（结构化状态行的旋转标记）。 */
+	animated?: boolean;
 }
 
 export class ToolBodyView extends CachedView {
-	private readonly source: () => ToolBody;
+	private readonly source: (now: number, width: number) => ToolBody;
 	private readonly theme: ThemeLike;
 	private readonly options: ToolBodyOptions;
 
-	constructor(source: () => ToolBody, theme: ThemeLike, options: ToolBodyOptions) {
+	constructor(source: (now: number, width: number) => ToolBody, theme: ThemeLike, options: ToolBodyOptions) {
 		super();
 		this.source = source;
 		this.theme = theme;
 		this.options = options;
 	}
 
-	protected override cacheKey(): string {
-		return String(this.options.version?.() ?? 0);
+	protected override cacheKey(now: number): string {
+		const version = this.options.version?.() ?? 0;
+		return this.options.animated ? `${this.tick(now)}\u0000${version}` : String(version);
 	}
 
 	protected renderLines(width: number): string[] {
-		const { running, expanded, expandedBox, skipEmptyLines, hint, target } = this.options;
-		const { text, isError, muted, colorize } = this.source();
+		const { running, expanded, expandedBox, skipEmptyLines, hint, target, preformatted } = this.options;
+		const { text, isError, muted, colorize, lineStyle } = this.source(this.renderNow, width);
+		if (preformatted) return connectorLines(text.split("\n"), { width, wrap: false });
 		const style = (line: string): string => {
 			if (isError) return this.theme.fg("error", line);
 			if (muted) return this.theme.fg("muted", line);
@@ -80,11 +89,15 @@ export class ToolBodyView extends CachedView {
 		const contentWidth = contentWidthOf(width, { extra: cursor ? 1 : 0 });
 		const label = target === undefined ? undefined : targetText(target, contentWidth);
 		const source = label === undefined ? text : text === "" ? label : `${label}\n${text}`;
+		const styledSource = lineStyle === undefined
+			? source
+			: source.split("\n").map((line, index) => lineStyle(line, index, index === 0 && label !== undefined)).join("\n");
+		const contentStyle = lineStyle === undefined ? style : (line: string) => (isError || muted ? style(line) : line);
 		// 收起时只给实际可见的几行着色；展开态先着色再折行，保留 diff 续行的颜色。
-		const window = contentWindowRows(source, contentWidth, {
-			running, expanded, skipEmptyLines: !expanded && skipEmptyLines, hint, style: expanded ? style : undefined,
+		const window = contentWindowRows(styledSource, contentWidth, {
+			running, expanded, skipEmptyLines: !expanded && skipEmptyLines, hint, style: expanded ? contentStyle : undefined,
 		});
-		const body = expanded ? window.rows : window.rows.map(style);
+		const body = expanded ? window.rows : window.rows.map(contentStyle);
 		const rows = window.hint === undefined ? body : [this.theme.fg("muted", window.hint), ...body];
 		const lines = rows.map((row, index) => `${UI_INDENT}${index === 0 ? PREVIEW_CONNECTOR_FIRST : PREVIEW_CONNECTOR_REST}${row}`);
 		if (cursor && lines.length > 0) {

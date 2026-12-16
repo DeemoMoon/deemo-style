@@ -37,7 +37,7 @@ pi -e /path/to/deemo-style
 下次同步就覆盖。开发和发布走仓库：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 298 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 305 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
 # 然后在 pi 里 /reload
@@ -109,7 +109,8 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | 助手消息 | 悬挂缩进 + 去背景 + 思考块折叠预览（带耗时、统一 4 行内容窗口 + 统一提示） |
 | 用户消息 | 黄色加粗 + 图标 + 整体左移一列；`###` 以上的标题改写成 `▸` |
 | 搜索结果 | `web_search` 的 `⎿` 正文显示查询词和逐引擎状态；结束状态、交付条数和结果入口放在标题。点「查看结果」打开与子代理共用的只读弹窗；旧数据或弹窗不可用仍可展开文本 |
-| 工具面板 | bash / read / write / edit / grep / find / ls / powershell / codemode / web 统一视觉：图标 + 工具名 + `⏱ 耗时` + `· N 行`；target 或 query/URL 与结果同属一个内容窗口，不进标题、不另画参数行；内置工具一色、注册工具另一色；运行中取尾 4 个 visual rows，完成态有隐藏时为顶部提示 + 3 个尾部 visual rows；展开显示全文（`write` 运行中显示完整的已知内容，web 保留段间空行）；`ls` 展开保留圆角框，路径与结果都在框内（大输出仍有上限）；标准工具显示时钟 |
+| 抓取结果 | `web_fetch` 的 `⎿` 正文按请求顺序显示逐 URL 状态（等待、当前引擎抓取中、缓存、完成、失败、取消）；标题分开统计交付、失败和预算省略页，点「查看结果」打开只读弹窗查看实际交付正文；展开补充最终地址、原因、截断和尝试记录；旧数据或弹窗不可用仍可展开文本 |
+| 工具面板 | bash / read / write / edit / grep / find / ls / powershell / codemode / web 统一视觉：图标 + 工具名 + `⏱ 耗时` + `· N 行`；target 或 query/URL 与结果同属一个内容窗口，不进标题、不另画参数行；内置工具一色、注册工具另一色；运行中取尾 4 个 visual rows，完成态有隐藏时为顶部提示 + 3 个尾部 visual rows；展开显示全文（`write` 运行中显示完整的已知内容，web 保留段间空行）；`ls` 展开保留圆角框，路径与结果都在框内（大输出仍有上限）；标准工具显示时钟；`Codemode` 运行中显示 Pi 推送的子调用状态（原位更新，折叠取尾 4 行，展开看全部），完成后由最终结果接管 |
 | `!` 命令 | `Bash` 图标 + 内置工具族色圆角框整块包裹（`!!` 用唯一灰）；同样有耗时；折叠 20 行，隐藏内容另加 1 行统一提示 |
 | 技能横幅 | 标题 `图标 技能名 · N tok`（摘要色）；折叠优先显示技能 frontmatter 描述，正文最多 3 个 visual rows，有隐藏时为提示 + 3 行，缺失时回退正文前 3 行；展开保留同一个标题、显示技能全文（没有 `[skill]` 与重复的技能名） |
 | 摘要 / 子代理 / diff | 压缩块标题用压缩色 `#6E4D7E`，分支摘要块 / 技能横幅标题用摘要色 `#AD6598`；子代理标题与状态点用注册工具色、任务行用警告色、完成 / 运行 / 失败标记用状态三色；子代理实时输出、结论和错误证据复用统一内容窗口（运行态紧凑 3 行、完成态提示 + 预览、展开全文），单个模式调用区与结果区不重复绘制正文；diff 的 `+` / `-` 行用成功 / 错误色 |
@@ -264,7 +265,10 @@ extensions/ui-style.modules/
   subagent-panel.ts 子代理面板外壳 / 渲染器注册
   result-overlay.ts         共享只读结果弹窗
   subagent-result-overlay.ts 子代理结论适配
+  codemode-display.ts       Codemode 子调用进度适配
+  status-display.ts         结构化工具块的共享状态行、标题摘要与结果入口
   web-search-display.ts     搜索状态与最终交付结果适配
+  web-fetch-display.ts      抓取逐 URL 状态与最终交付结果适配
   editor.ts         输入框 + 工作中动画
   tps-estimator.ts  速度估算（tokens/char 校准、首字延迟、tok/s）+ 内容字符量级
   infobar.ts        输入框上方信息条
@@ -292,7 +296,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         298 个用例（pure 141 + behavior 157）+ static-check.mjs + run.sh
+tests/                         305 个用例（pure 141 + behavior 164）+ static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载

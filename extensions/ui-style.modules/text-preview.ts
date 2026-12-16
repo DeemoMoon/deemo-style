@@ -6,6 +6,7 @@
  */
 
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { cleanText } from "./ansi.ts";
 
 /**
  * 结论的折叠视图：**看头部** N 行（结论通常先说结论，后文是细节）。
@@ -27,6 +28,16 @@ export function conclusionHead(
 /** 换行归一（`\r\n` / `\r` → `\n`）。面板、diff 预览、子代理结论都走这一份。 */
 export function normalizeNewlines(text: string): string {
 	return text.replace(/\r\n?/g, "\n");
+}
+
+/** 控制字符清洗后压成单行（展示用名称、参数、错误文本共用）。 */
+export function oneLine(value: string): string {
+	return cleanText(value).replace(/\s+/gu, " ").trim();
+}
+
+/** 压成单行并转义 Markdown 控制符，供只读结果弹窗拼装标题/URL/摘要。 */
+export function markdownText(value: string): string {
+	return oneLine(value).replace(/[\\`*_{}\[\]<>#|]/gu, "\\$&");
 }
 
 

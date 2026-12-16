@@ -5663,6 +5663,17 @@ function structuredSearch(patch = {}) {
 	};
 }
 
+function structuredFetch(patch = {}) {
+	return {
+		version: 1, maxChars: 20000, status: "completed", elapsedMs: 2400, omitted: 0, degraded: [],
+		pages: [{
+			url: "https://example.com/docs", status: "completed", finalUrl: "https://example.com/docs", title: "Example Docs",
+			content: "# Example\n\nBODY-ALPHA", engine: "keenable", attempts: [{ engine: "keenable", result: "ok" }],
+		}],
+		...patch,
+	};
+}
+
 test("Search：真实工具块从标题入口打开最终结果，点其它位置仍展开", async () => {
 	const { registerToolRenderers } = await import("../extensions/ui-style.modules/panels.ts");
 	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
@@ -5780,6 +5791,123 @@ test("结果弹窗：宿主在 factory 之后拒绝挂载，立即恢复普通�
 	}
 });
 
+test("Codemode：运行中显示子调用状态，脚本完成后结果接管", async (t) => {
+	const abort = new AbortController();
+	let execution;
+	let releaseNested;
+	t.after(async () => {
+		abort.abort();
+		releaseNested?.({ toolCall: { id: "nested" }, isError: false, result: { content: [] } });
+		await execution?.catch(() => {});
+	});
+	let definition;
+	piMain.createCodemodeExtension({ models: false })({
+		registerTool(tool) { definition = tool; },
+		getSettings() { return {}; },
+		getPendingNamespaces() { return []; },
+		getAllTools() { return []; },
+		getActiveTools() { return []; },
+		on() {},
+		appendEntry() {},
+	});
+	const tool = new piMain.ToolExecutionComponent("codemode", "cm-progress",
+		{ code: 'await tools.bash({ command: "pnpm test" }); return "SCRIPT-DONE";' }, {},
+		resolvePanel("codemode", () => definition), { requestRender() {} }, "/tmp");
+	tool.setArgsComplete();
+	tool.markExecutionStarted();
+	assert.match(strip(tool.render(100).join("\n")), /执行中…/);
+
+	let nestedStarted;
+	const started = new Promise((resolve) => { nestedStarted = resolve; });
+	const ctx = {
+		tools: [{ name: "bash", description: "Bash", parameters: {} }],
+		sessionManager: { getBranch() { return []; } },
+		executeTool(name, args) {
+			nestedStarted({ name, args });
+			return new Promise((resolve) => { releaseNested = resolve; });
+		},
+	};
+	execution = definition.execute("cm-progress",
+		{ code: 'await tools.bash({ command: "pnpm test" }); return "SCRIPT-DONE";' }, abort.signal,
+		(update) => tool.updateResult({ ...update, isError: false }, true), ctx);
+	const nested = await started;
+	assert.equal(nested.name, "bash");
+	const running = tool.render(100).map(strip).join("\n");
+	assert.match(running, /Codemode/);
+	assert.match(running, /… Bash · \{"command":"pnpm test"\}/);
+	assert.doesNotMatch(running, /执行中…/);
+
+	releaseNested({
+		toolCall: { id: "nested" }, isError: false,
+		result: { content: [{ type: "text", text: "nested output" }], details: undefined },
+	});
+	const final = await execution;
+	tool.updateResult({ ...final, isError: false });
+	const completed = tool.render(100).map(strip).join("\n");
+	assert.match(completed, /SCRIPT-DONE/);
+	assert.doesNotMatch(completed, /执行中…|… Bash|✓ Bash/);
+});
+
+test("Codemode：折叠取尾窗、展开保留全部子调用，未知进度退回文本", () => {
+	const tool = new piMain.ToolExecutionComponent("codemode", "cm-window",
+		{ code: "SCRIPT-TARGET" }, {}, resolvePanel("codemode", () => undefined), { requestRender() {} }, "/tmp");
+	const calls = [
+		{ name: "read", args: '{"path":"a.ts"}', status: "ok", durationMs: 12 },
+		{ name: "bash", args: '{"command":"echo hi"}', status: "cancelled" },
+		{ name: "grep", args: '{"pattern":"x"}', status: "running" },
+		{ name: "edit", args: '{"path":"b.ts"}', status: "error", error: "failed" },
+		{ name: "write", args: '{"path":"c.ts"}', status: "ok" },
+		{ name: "ls", args: '{"path":"a-long-directory-name-for-narrow-terminal-check"}', status: "running" },
+	];
+	const update = (list, content = []) => tool.updateResult({
+		content, details: { calls: list }, isError: false,
+	}, true);
+	tool.markExecutionStarted();
+	update(calls);
+	const folded = tool.render(100).map(strip).join("\n");
+	assert.match(folded, /Codemode/);
+	assert.doesNotMatch(folded, /SCRIPT-TARGET|read|bash/);
+	assert.match(folded, /… Grep[\s\S]*✗ Edit[\s\S]*✓ Write[\s\S]*… Ls/);
+	const foldedColored = tool.render(100).join("\n");
+	assert.ok(foldedColored.includes(sgr(PALETTE_WARN) + "…"), "运行状态用警告色");
+	assert.ok(foldedColored.includes(sgr(PALETTE_BAD) + "✗"), "失败状态用错误色");
+	assert.ok(foldedColored.includes(sgr(PALETTE_OK) + "✓"), "成功状态用成功色");
+	assert.ok(foldedColored.includes("▍"), "运行中折叠态保留光标");
+
+	const updated = calls.map((call) => call.name === "grep" ? { ...call, status: "ok" } : call);
+	update(updated);
+	const after = strip(tool.render(100).join("\n"));
+	assert.match(after, /✓ Grep[\s\S]*✗ Edit[\s\S]*✓ Write[\s\S]*… Ls/);
+	assert.equal(after.match(/Grep/gu)?.length, 1, "状态更新原位替换，不重复旧行");
+
+	tool.setExpanded(true);
+	const expanded = tool.render(100).map(strip).join("\n");
+	assert.match(expanded, /SCRIPT-TARGET/);
+	const order = ["Read", "Bash", "Grep", "Edit", "Write", "Ls"].map((name) => expanded.indexOf(name));
+	assert.ok(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1])), `展开保留原顺序：${order}`);
+	assert.ok(tool.render(100).join("\n").includes(sgr(PALETTE_MUTED) + "⊘"), "取消状态保留独立颜色");
+	assert.doesNotMatch(expanded, /▍/);
+	for (const isExpanded of [false, true]) {
+		tool.setExpanded(isExpanded);
+		for (const width of [12, 18, 24, 40, 100]) {
+			const rows = tool.render(width);
+			assert.ok(rows.every((row) => visibleWidth(row) <= width), `width=${width} expanded=${isExpanded} 超宽`);
+		}
+	}
+
+	tool.setExpanded(false);
+	update([{ name: "bash", args: "{}", status: "unknown" }], [{ type: "text", text: "LEGACY-PROGRESS" }]);
+	const fallback = strip(tool.render(100).join("\n"));
+	assert.match(fallback, /LEGACY-PROGRESS/);
+	assert.doesNotMatch(fallback, /… Bash|✓ Bash|✗ Bash|执行中…/);
+	update([], []);
+	assert.match(strip(tool.render(100).join("\n")), /执行中…/);
+	tool.updateResult({ content: [{ type: "text", text: "LEGACY-OLD" }], details: undefined, isError: false }, true);
+	const legacy = strip(tool.render(100).join("\n"));
+	assert.match(legacy, /LEGACY-OLD/);
+	assert.doesNotMatch(legacy, /执行中…/);
+});
+
 test("Search：逐引擎状态原位更新，运行符号和已知耗时跟随节拍", () => {
 	const tool = new piMain.ToolExecutionComponent("web_search", "progress", { query: "Pi 工具渲染" }, {},
 		resolvePanel("web_search", () => undefined), { requestRender() {} }, "/tmp");
@@ -5852,6 +5980,214 @@ test("Search：未知契约和无弹窗时保留可展开的原结果", () => {
 		assert.doesNotMatch(rows.join("\n"), /查看结果|最终交付/);
 		assert.deepEqual(rows.slice(rows.findIndex((row) => row.includes("FIRST-RESULT"))).map((row) => row.trim()),
 			["FIRST-RESULT", "", "SECOND-RESULT"]);
+	}
+});
+
+test("Fetch：逐 URL 状态原位更新，保持请求顺序并显示当前引擎与缓存", () => {
+	const tool = new piMain.ToolExecutionComponent("web_fetch", "fetch-progress", { urls: ["https://a.example/1", "https://b.example/2", "https://c.example/3"] }, {},
+		resolvePanel("web_fetch", () => undefined), { requestRender() {} }, "/tmp");
+	const page = (url, status, patch = {}) => ({ url, status, attempts: [], ...patch });
+	const update = (pages) => tool.updateResult({
+		content: [{ type: "text", text: "Fetching web pages..." }], isError: false,
+		details: structuredFetch({ status: "running", pages }),
+	}, true);
+	update([
+		page("https://a.example/1", "completed", { cached: true }),
+		page("https://b.example/2", "running", { activeEngine: "keenable" }),
+		page("https://c.example/3", "pending"),
+	]);
+	const first = tool.render(100).map(strip).join("\n");
+	assert.match(first, /Fetch/);
+	assert.match(first, /✓ https:\/\/a\.example\/1 +缓存/);
+	assert.match(first, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] https:\/\/b\.example\/2 +keenable 抓取中/);
+	assert.match(first, /○ https:\/\/c\.example\/3 +等待/);
+	assert.doesNotMatch(first, /Fetching web pages|查看结果/);
+	assert.ok(tool.render(100).some((row) => row.includes(sgr(PALETTE_OK) + "✓")));
+	assert.ok(tool.render(100).some((row) => row.includes(sgr(PALETTE_TOOL_REGISTERED) + "○")));
+
+	// 引擎切换与状态完成都原位更新；即使快照顺序变化也不重排。
+	update([
+		page("https://c.example/3", "running", { activeEngine: "tavily" }),
+		page("https://a.example/1", "completed", { cached: true }),
+		page("https://b.example/2", "completed", { engine: "keenable" }),
+	]);
+	const moved = tool.render(100).map(strip).join("\n");
+	assert.ok(moved.indexOf("a.example/1") < moved.indexOf("b.example/2"));
+	assert.ok(moved.indexOf("b.example/2") < moved.indexOf("c.example/3"));
+	assert.match(moved, /✓ https:\/\/b\.example\/2 +完成 · keenable/);
+	assert.match(moved, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] https:\/\/c\.example\/3 +tavily 抓取中/);
+	assert.equal(moved.match(/a\.example\/1/gu)?.length, 1, "状态更新不重复旧行");
+});
+
+test("Fetch：交付、失败和预算省略分开统计，展开保留逐页诊断", async () => {
+	const { registerToolRenderers } = await import("../extensions/ui-style.modules/panels.ts");
+	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
+	let resolve;
+	registerToolRenderers({ registerToolRenderer(fn) { resolve = fn; } });
+	overlayMod.setOverlayUiForTest({ custom: async () => {} });
+	const tool = new piMain.ToolExecutionComponent("web_fetch", "fetch-final", { urls: ["https://a.example/1", "https://b.example/2", "https://c.example/3", "https://d.example/4"] }, {},
+		resolve("web_fetch", () => undefined), { requestRender() {} }, "/tmp");
+	try {
+	const pages = [
+		{ url: "https://a.example/1", status: "completed", title: "A TITLE", content: "A BODY", cached: true, attempts: [{ engine: "cache", result: "ok" }] },
+		{ url: "https://b.example/2", status: "failed", reason: "HTTP-403", attempts: [{ engine: "keenable", result: "failed", reason: "HTTP-403" }] },
+		{ url: "https://c.example/3", status: "completed", omitted: true, reason: "omitted (total output budget)", engine: "keenable", attempts: [{ engine: "keenable", result: "ok" }] },
+		{ url: "https://d.example/4", status: "completed", title: "D TITLE", finalUrl: "https://d.example/final", content: "D BODY", engine: "tavily", truncated: true, totalChars: 50000, attempts: [{ engine: "keenable", result: "failed", reason: "soft-fail" }, { engine: "tavily", result: "ok" }] },
+	];
+	tool.updateResult({
+		content: [{ type: "text", text: "RAW-FETCH-TEXT" }], isError: false,
+		details: structuredFetch({ pages, omitted: 1, degraded: ["keenable: skipped (rate limit)"] }),
+	});
+	const folded = tool.render(100);
+	const plain = folded.map(strip);
+	const title = plain.find((row) => row.includes("Fetch")) ?? "";
+	assert.match(title, /Fetch.*2\.4s.*交付 2 页.*1 页失败.*1 页省略.*查看结果/);
+	assert.match(plain.join("\n"), /✓ https:\/\/a\.example\/1 +缓存 · 6 字符/);
+	assert.match(plain.join("\n"), /✗ https:\/\/b\.example\/2 +抓取失败/);
+	assert.match(plain.join("\n"), /✓ https:\/\/c\.example\/3 +完成 · 已省略（总预算）/);
+	assert.match(plain.join("\n"), /✓ https:\/\/d\.example\/4 +完成 · tavily · 6 字符/);
+	assert.doesNotMatch(plain.join("\n"), /HTTP-403|A TITLE|d\.example\/final|soft-fail|rate limit|RAW-FETCH-TEXT/);
+	assert.ok(folded.some((row) => row.includes(sgr(PALETTE_BAD) + "✗")));
+
+	tool.setExpanded(true);
+	const expanded = tool.render(100).map(strip).join("\n");
+	assert.match(expanded, /A TITLE/);
+	assert.match(expanded, /HTTP-403/);
+	assert.match(expanded, /d\.example\/final/);
+	assert.match(expanded, /已截断.*50000/);
+	assert.match(expanded, /soft-fail[\s\S]*tavily ok/);
+	assert.match(expanded, /降级：keenable: skipped/);
+	assert.doesNotMatch(expanded, /RAW-FETCH-TEXT/);
+	} finally {
+		overlayMod.setOverlayUiForTest(undefined);
+	}
+});
+
+test("Fetch：失败、取消和零交付不提供结果入口，窄屏与未知契约安全回退", async () => {
+	const { registerToolRenderers } = await import("../extensions/ui-style.modules/panels.ts");
+	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
+	let resolve;
+	registerToolRenderers({ registerToolRenderer(fn) { resolve = fn; } });
+	overlayMod.setOverlayUiForTest({ custom: async () => assert.fail("不应打开弹窗") });
+	try {
+		const tool = new piMain.ToolExecutionComponent("web_fetch", "fetch-states", { url: "https://a.example/1" }, {},
+			resolve("web_fetch", () => undefined), { requestRender() {} }, "/tmp");
+		const failed = structuredFetch({ status: "failed", pages: [{ url: "https://a.example/1", status: "failed", reason: "HTTP-500", attempts: [] }] });
+		for (const [details, isError, label] of [
+			[failed, true, "抓取失败"],
+			[structuredFetch({ status: "cancelled", pages: [{ url: "https://a.example/1", status: "cancelled", attempts: [] }] }), false, "已取消"],
+		]) {
+			tool.setExpanded(false);
+			tool.updateResult({ content: [{ type: "text", text: "FALLBACK-FETCH" }], details, isError });
+			const rows = tool.render(80).map(strip);
+			assert.ok(rows.find((row) => row.includes("Fetch"))?.includes(label));
+			assert.doesNotMatch(rows.join("\n"), /查看结果|FALLBACK-FETCH/);
+			if (label === "已取消") {
+				assert.ok(tool.render(80).some((row) => row.includes(sgr(PALETTE_SEARCH_INACTIVE) + "⊘")));
+			} else {
+				assert.ok(tool.render(80).some((row) => row.includes(sgr(PALETTE_BAD) + "✗")));
+			}
+		}
+		tool.setExpanded(false);
+		for (const details of [structuredFetch({ version: 999 }), structuredFetch({ pages: null })]) {
+			tool.updateResult({ content: [{ type: "text", text: "FIRST-FETCH\n\nSECOND-FETCH" }], details, isError: false });
+			tool.setExpanded(true);
+			const rows = tool.render(80).map(strip);
+			assert.doesNotMatch(rows.join("\n"), /查看结果|交付 1 页/);
+			assert.match(rows.join("\n"), /FIRST-FETCH[\s\S]*SECOND-FETCH/);
+		}
+	} finally {
+		overlayMod.setOverlayUiForTest(undefined);
+	}
+});
+
+test("Fetch：真实工具块从标题入口打开最终交付结果，点其它位置仍展开", async () => {
+	const { registerToolRenderers } = await import("../extensions/ui-style.modules/panels.ts");
+	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
+	let resolve;
+	registerToolRenderers({ registerToolRenderer(fn) { resolve = fn; } });
+	const opened = [];
+	overlayMod.setOverlayUiForTest({
+		custom: async (factory) => {
+			opened.push(factory({ terminal: { columns: 100, rows: 24 } }, theme, {}, () => {}));
+		},
+	});
+	try {
+		const tool = new piMain.ToolExecutionComponent("web_fetch", "fetch-overlay", { urls: ["https://a.example/1", "https://b.example/2"] }, {},
+			resolve("web_fetch", () => undefined), { requestRender() {} }, "/tmp");
+		const details = structuredFetch({ pages: [
+			{ url: "https://a.example/1", status: "completed", title: "PAGE-A", finalUrl: "https://a.example/final", content: "BODY-A", attempts: [] },
+			{ url: "https://b.example/2", status: "failed", reason: "FAIL-DETAIL", attempts: [] },
+		] });
+		tool.updateResult({ content: [{ type: "text", text: "RAW-FETCH-RESULT" }], details, isError: false });
+		const width = 100;
+		const rows = tool.render(width).map(strip);
+		const y = rows.findIndex((row) => row.includes("Fetch"));
+		assert.match(rows[y], /Fetch.*交付 1 页.*1 页失败.*查看结果/);
+		const click = (x) => tool.handleMouse({ type: "click", button: "left", x, y, width, height: rows.length, screenX: x, screenY: y });
+		assert.equal(click(4)?.handled, true, "标题其它位置仍由宿主展开");
+		assert.equal(opened.length, 0);
+		const currentTitle = strip(tool.render(width)[y]);
+		const x = visibleWidth(currentTitle.slice(0, currentTitle.indexOf("查看结果")));
+		assert.equal(click(x)?.handled, true);
+		assert.equal(opened.length, 1);
+		const popup = opened[0].render(width).map(strip).join("\n");
+		assert.match(popup, /PAGE-A/);
+		assert.match(popup, /BODY-A/);
+		assert.match(popup, /a\.example\/final/);
+		assert.doesNotMatch(popup, /FAIL-DETAIL|RAW-FETCH-RESULT|抓取中/);
+		opened[0].handleInput("q");
+
+		const narrow = 18;
+		const compact = tool.render(narrow).map(strip);
+		assert.ok(compact.every((row) => visibleWidth(row) <= narrow));
+		assert.match(compact[y], /Fetch.*↗/);
+		const arrowX = visibleWidth(compact[y].slice(0, compact[y].indexOf("↗")));
+		assert.equal(tool.handleMouse({ type: "click", button: "left", x: arrowX, y, width: narrow,
+			height: compact.length, screenX: arrowX, screenY: y })?.handled, true);
+		assert.equal(opened.length, 2);
+		opened[1].handleInput("q");
+
+		overlayMod.setOverlayUiForTest({ custom: async () => { throw new Error("overlay not supported"); } });
+		tool.setExpanded(false);
+		const beforeFallback = strip(tool.render(width)[y]);
+		click(visibleWidth(beforeFallback.slice(0, beforeFallback.indexOf("查看结果"))));
+		await new Promise((resolve) => setImmediate(resolve));
+		const afterFallback = tool.render(width).map(strip).join("\n");
+		assert.doesNotMatch(afterFallback, /查看结果/);
+		assert.match(afterFallback, /RAW-FETCH-RESULT/);
+	} finally {
+		overlayMod.setOverlayUiForTest(undefined);
+	}
+});
+
+test("Fetch：regular 或窄到没有入口时，原展开操作仍能读取结果", async () => {
+	const { registerToolRenderers } = await import("../extensions/ui-style.modules/panels.ts");
+	const { setOverlayUiForTest } = await import("../extensions/ui-style.modules/result-overlay.ts");
+	let resolve;
+	registerToolRenderers({ registerToolRenderer(fn) { resolve = fn; } });
+	try {
+		for (const [mode, width] of [["fullscreen", 11], ["regular", 100]]) {
+			setOverlayUiForTest({ custom: async () => assert.fail("不应试图打开弹窗") }, { mode });
+			const tool = new piMain.ToolExecutionComponent("web_fetch", "keyboard-fetch", { url: "https://example.com" },
+				{}, resolve("web_fetch", () => undefined), { requestRender() {} }, "/tmp");
+			tool.updateResult({
+				content: [{ type: "text", text: "raw\n\nbody\n\n1\n\n2\n\n3\n\n4" }],
+				details: structuredFetch(), isError: false,
+			});
+			assert.doesNotMatch(tool.render(width).map(strip).join("\n"), /查看结果|↗/);
+			tool.setExpanded(true);
+			const rows = tool.render(width).map(strip);
+			assert.match(rows.join("\n"), /raw[\s\S]*body/, `[${mode}, ${width}] 展开退回文本`);
+			assert.ok(rows.every((row) => visibleWidth(row) <= width));
+			if (mode === "fullscreen") {
+				const resized = tool.render(100).map(strip).join("\n");
+				assert.match(resized, /查看结果/);
+				assert.doesNotMatch(resized, /raw/);
+			}
+		}
+	} finally {
+		setOverlayUiForTest(undefined);
 	}
 });
 

@@ -34,6 +34,25 @@ export interface ToolTarget {
  */
 const CORE_TOOL_NAMES = new Set(["bash", "powershell", "read", "write", "edit", "grep", "find", "ls"]);
 
+const TOOL_DISPLAY_NAMES: Record<string, string> = {
+	bash: "Bash",
+	powershell: "PowerShell",
+	read: "Read",
+	write: "Write",
+	edit: "Edit",
+	grep: "Grep",
+	find: "Find",
+	ls: "Ls",
+	codemode: "Codemode",
+	web_search: "Search",
+	web_fetch: "Fetch",
+};
+
+/** 已知工具的统一显示名；MCP / 未知工具保留 Pi 推送的原名。 */
+export function toolDisplayName(toolName: string): string {
+	return TOOL_DISPLAY_NAMES[toolName.toLowerCase()] ?? toolName;
+}
+
 export function isCoreTool(toolName: string): boolean {
 	return CORE_TOOL_NAMES.has(toolName.toLowerCase());
 }

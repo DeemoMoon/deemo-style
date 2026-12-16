@@ -14,6 +14,11 @@
 import { keyHint, keyText } from "@earendil-works/pi-coding-agent";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
+/** 外部展示数据校验用的普通对象判断。 */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 /** pi 的上下文占用快照。 */
 export type ContextUsageLike = ReturnType<ExtensionContext["getContextUsage"]>;
 
