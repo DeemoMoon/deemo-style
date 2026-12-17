@@ -3180,6 +3180,7 @@ test("上下文面板：真实 Pi 离线请求以后置改写后的工具回显�
 	};
 	const { setupContextPanel } = await jiti.import("../extensions/ui-style.modules/context-panel.ts");
 	let command, commandContext, early, sent, component;
+	const payloads = [];
 	const loader = new piMain.DefaultResourceLoader({
 		cwd, agentDir: cwd, settingsManager: settings, noExtensions: true,
 		extensionFactories: [
@@ -3205,8 +3206,9 @@ test("上下文面板：真实 Pi 离线请求以后置改写后的工具回显�
 			...options, cacheRetention: "none", maxRetries: 0,
 			fetch: async (_url, init) => {
 				const request = JSON.parse(init.body);
+				payloads.push(request);
 				sent = request.tools.map((tool) => tool.name);
-				const response = { id: "resp-offline", status: "completed", tools: request.tools,
+				const response = { id: `resp-offline-${payloads.length}`, status: "completed", tools: request.tools,
 					output: [], usage: { input_tokens: 70, output_tokens: 2, total_tokens: 72 } };
 				const body = ["response.created", "response.completed"].map((type) => `data: ${JSON.stringify({ type, response })}\n\n`).join("");
 				return new Response(body, { headers: { "content-type": "text/event-stream" } });
@@ -3215,13 +3217,17 @@ test("上下文面板：真实 Pi 离线请求以后置改写后的工具回显�
 		await session.bindExtensions({ mode: "tui", uiContext: {
 			theme, custom: async (factory) => { component = factory({ requestRender() {}, terminal: { rows: 100 } }, theme, {}, () => {}); },
 		} });
-		await session.prompt("offline context request");
+		await session.prompt("first offline context request");
+		await session.prompt("second offline context request");
 		assert.deepEqual(early, ["read", "write"]);
 		assert.deepEqual(sent, ["read"]);
+		const retainedInput = JSON.stringify(payloads[1].input);
+		assert.match(retainedInput, /first offline context request/);
+		assert.match(retainedInput, /second offline context request/);
 		assert.ok(command && commandContext);
 		await command.handler("", commandContext);
 		const text = strip(component.render(92).join("\n"));
-		assert.match(text, /\bread\b/);
+		assert.equal((text.match(/\bread\b/g) ?? []).length, 1, "相同工具不跨请求累加");
 		assert.doesNotMatch(text, /\bwrite\b|powershell/);
 		const firstUser = session.sessionManager.getBranch().find((entry) => entry.type === "message" && entry.message.role === "user");
 		assert.ok(firstUser);
