@@ -1,11 +1,15 @@
 /**
- * 上下文构成拆分（会话信息面板用）
+ * 上下文来源色与旧投影估算。
+ *
+ * `/context` 现在由 `context-snapshot.ts` 从发送前快照计算分类，只复用这里的
+ * `CONTEXT_PART_COLORS`；`contextBreakdown()` 保留为旧的投影字符估算（测试与兼容用途），
+ * 不再驱动 `/context` 明细。
  *
  * pi 只暴露两样原始数据：
  *   - `ctx.getContextUsage()`：上下文总 token / 窗口 / 百分比；
  *   - `ctx.sessionManager.buildSessionProjection()`：实际进模型的投影消息
  *     （system 消息带 `sections` / `toolsAdded`）。
- * 这里把投影按「谁占的」拆开：
+ * 旧投影估算把投影按「谁占的」拆开：
  *
  *   system 消息 → 系统提示词（preamble / rules / docs / cwd / addendum / 强制整段）
  *                 项目上下文（`project_context` 段，即 AGENTS.md 等）

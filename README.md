@@ -239,11 +239,11 @@ extensions/ui-style.modules/
   （无 barrel：共享层 18 个模块由消费者直接 import）
   levels.ts         思考档位（顺序 / 模型能力过滤）
   context-bar.ts    上下文色条 + 档位阈值
-  context-breakdown.ts 上下文构成拆分（面板用：按来源估算 token）
+  context-breakdown.ts 旧投影估算与上下文来源色（/context 只复用来源色）
   session-stats.ts  会话统计口径（token / 费用 / 缓存 / 用时）
   skill-status.ts  技能三态 + 状态栏计数（纯逻辑 + 着色）
   context-panel.ts   上下文占用面板（`/context` 命令）+ 注册
-  context-panel-view.ts 上下文面板纯逻辑（7 类归并 / 格子分配 / 明细）
+  context-panel-view.ts 上下文面板纯逻辑（七类/可选 upstream、格子分配、明细）
   context-snapshot.ts 发送前请求快照解析、字符估算与实报校准
   resources-panel.ts 技能/扩展/MCP 面板（`alt+r`）+ 注册
   resources-panel-view.ts 资源面板纯逻辑（三态分组 / 大小 / 换行）

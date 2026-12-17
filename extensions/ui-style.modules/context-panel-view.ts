@@ -86,7 +86,7 @@ const CATEGORY_COLORS: Record<ContextCategoryKey, readonly [number, number, numb
 	upstream: CONTEXT_PART_COLORS.other,
 };
 
-// 网格 16 列 × 9 行：行数与右侧汇总（7 类 + 预留 + 剩余）齐平。
+// 网格 16 列 × 9 行：行数与右侧汇总（七类 + 可选 upstream + 预留 + 剩余）齐平。
 const GRID_COLS = 16;
 const GRID_ROWS = 9;
 const GRID_CELLS = GRID_COLS * GRID_ROWS;
@@ -112,7 +112,7 @@ export function largestRemainder(weights: readonly number[], total: number): num
 
 export function buildContextPanelModel(input: ContextPanelInput): ContextPanelModel {
 	const windowTokens = Math.max(0, input.windowTokens);
-	// 7 类固定输出（即使某类为 0，汇总也保持 7 行）。
+	// 七类固定输出（即使某类为 0 也保留）；upstream 由快照层按需追加。
 	const categories = input.categories;
 	const baseTokens = input.usedTokens;
 	const models: ContextCategoryModel[] = categories.map((category) => {
