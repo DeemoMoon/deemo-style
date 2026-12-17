@@ -2,7 +2,6 @@
 
 **What to build:** 启动页模块同时是三件东西：一块整屏渲染、两个其它模块（状态栏、信息面板）的数据服务、以及两套互不相同的缓存策略（按 cwd 缓存 vs MCP 每次现读，因为 `/mcp` 会直接写文件）。拆开之后，改启动页样式不必读扫描逻辑，扫描失败也不必碰渲染代码。执行顺序按 缓存 → 扫描 → 视图（从叶子往里），每步都跑绿再走下一步。
 
-**Blocked by:** None (can start immediately)
 
 Status: done
 Category: enhancement

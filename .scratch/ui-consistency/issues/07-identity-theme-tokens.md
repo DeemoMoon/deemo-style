@@ -2,7 +2,6 @@
 
 **What to build:** 用户消息使用用户金色，助手图标使用主色；次要灰收敛为唯一灰（`muted` 与 `dim` 同值）；`error` / `warning` / `accent` / `borderMuted` 使用新色；全局 Markdown 链接与行内代码用主色，列表/引用/分隔/代码边框用唯一灰。调色板注入从“用户消息样式”开关拆出，关闭用户消息样式不再改变全站配色。
 
-**Blocked by:** 01
 
 **Status:** done
 **Done:** 2026-12-14 · cdd5f75

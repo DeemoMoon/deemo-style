@@ -2,7 +2,6 @@
 
 **What to build:** 子代理块的缓存签名号称是"纯函数、可单测"，实际内部读墙钟、写全局 LRU，而且节拍是随手写死的除数值；按宽度缓存的基类（块渲染、面板、技能横幅、启动页、摘要块都用它）自己不提供"带节拍的缓存键"，于是每个子类各自发明一套。让签名接受 `now`、让基类提供统一的 tick-aware 键：同一帧同一签名、跨节拍必换号，且不再有隐藏的时钟读取。
 
-**Blocked by:** None (can start immediately)
 
 Status: done
 Category: enhancement
@@ -19,4 +18,4 @@ Category: enhancement
 - [x] `modules/README.md` 里该模块的描述同步（"纯函数"要么是真的，要么写清哪部分是注入的）
 - [x] CHANGELOG 记一条
 
-**收工时已知残留**：助手消息的思考块快照（`snapshot` / `joinedFor`）仍在 `Date.now()`——那段代码在 pi 组件的补丁里，拿不到 `CachedView.renderNow`（它不是 CachedView 子类）。签名与 `CachedView` 子类已全部收 `now`；这两处属「补丁路径只能自己取钟」，已在代码注释里说明。
+助手消息的思考块快照（`snapshot` / `joinedFor`）在 pi 组件补丁路径中使用 `Date.now()`；该路径不是 `CachedView` 子类，无法复用 `CachedView.renderNow`。其它签名与 `CachedView` 子类统一使用显式 `now`。

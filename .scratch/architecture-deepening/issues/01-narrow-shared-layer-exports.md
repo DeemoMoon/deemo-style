@@ -2,7 +2,6 @@
 
 **What to build:** 共享层（主题原料、文本工具、内容版本、尾窗、路径、补丁槽位）只暴露真正被其它模块 import 的东西。现在有一批名字没有任何 import 方：有的是历史遗留（可以删），有的是为了单测开洞（需要改成显式参数化，而不是靠导出内部函数）。
 
-**Blocked by:** None (can start immediately)
 
 Status: done
 Category: enhancement

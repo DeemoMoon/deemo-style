@@ -1,6 +1,6 @@
 # deemo-style
 
-给 [pi](https://pi.dev) 用的一套界面样式扩展：重做助手/用户消息、工具面板、输入框、状态栏、启动页，另加四个面板（`alt+i` 会话信息 / `/context` 上下文占用 / `alt+r` 技能·扩展·MCP / `alt+h` 历史问答）。
+给 [pi](https://pi.dev) 用的一套界面样式扩展：重做助手/用户消息、工具面板、输入框、状态栏、启动页，另加五个面板（`alt+i` 会话信息 / `/context` 上下文占用 / `alt+r` 技能·扩展·MCP / `alt+h` 历史问答 / `alt+c` 兼容性自检）。
 
 仓库：<https://github.com/DeemoMoon/deemo-style>
 
@@ -66,10 +66,6 @@ Error: spawn npm ENOENT
 npm，只需要 `git` 就能安装。代价是没有 `version` 字段（升级时不弹 changelog，看本文件即可）、
 也不在 pi.dev 画廊里。
 
-> 如果你以后加回了 `package.json`，请想清楚：Windows 用户会需要先安装 Node.js 才能用 `pi install git:`。
-> 想同时提供元数据与免 npm 安装，只能走 npm 发布（`pi install npm:…` 仍然需要 npm），或者让大家用
-> 「下载 ZIP → `pi install <目录>`」这条路。
-
 ### Windows / 没有 npm 的方法
 
 上面第 1 条只需要 **git**。如果连 git 都不想装：
@@ -113,7 +109,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | 工具面板 | bash / read / write / edit / grep / find / ls / powershell / codemode / web 统一视觉：图标 + 工具名 + `⏱ 耗时` + `· N 行`；target 或 query/URL 与结果同属一个内容窗口，不进标题、不另画参数行；内置工具一色、注册工具另一色；运行中取尾 4 个 visual rows，完成态有隐藏时为顶部提示 + 3 个尾部 visual rows；展开显示全文（`write` 运行中显示完整的已知内容，web 保留段间空行）；`ls` 展开保留圆角框，路径与结果都在框内（大输出仍有上限）；标准工具显示时钟；`Codemode` 运行中显示 Pi 推送的子调用状态（原位更新，折叠取尾 4 行，展开看全部），完成后由最终结果接管 |
 | `!` 命令 | `Bash` 图标 + 内置工具族色圆角框整块包裹（`!!` 用唯一灰）；同样有耗时；折叠 20 行，隐藏内容另加 1 行统一提示 |
 | 技能横幅 | 标题 `图标 技能名 · N tok`（摘要色）；折叠优先显示技能 frontmatter 描述，正文最多 3 个 visual rows，有隐藏时为提示 + 3 行，缺失时回退正文前 3 行；展开保留同一个标题、显示技能全文（没有 `[skill]` 与重复的技能名） |
-| 摘要 / 子代理 / diff | 压缩块标题用压缩色 `#6E4D7E`，分支摘要块 / 技能横幅标题用摘要色 `#AD6598`；单子代理标题与状态标记用注册工具色 / 状态三色、任务行用警告色；运行中显示排队 / 阶段 / 当前与最近文件操作，底行显示 token、模型、思考档与缓存命中率；完成后显示结论或失败原因、候选提交与 worktree（展开），旧版并行 / 链式布局已删除；diff 的 `+` / `-` 行用成功 / 错误色 |
+| 摘要 / 子代理 / diff | 压缩块标题用压缩色 `#6E4D7E`，分支摘要块 / 技能横幅标题用摘要色 `#AD6598`；单子代理标题与状态标记用注册工具色 / 状态三色、任务行用警告色；运行中显示排队 / 阶段 / 当前与最近文件操作，底行显示 token、模型、思考档与缓存命中率；完成后显示结论或失败原因、候选提交（折叠短 SHA，展开完整）与 worktree（展开），只支持单代理；diff 的 `+` / `-` 行用成功 / 错误色 |
 | 输入框 | 圆角边框（**边框色随思考等级**：off 终端默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红（思考档位专用 `THINKING_BORDER_*`，不与状态三色共用）；bash 模式用 `bashMode`）+ `❯`/`⌘`/`»` 输入符号；输入框上方的工作中、摘要生成中、三种压缩状态与自动重试均为月相转圈 + 亮黄 ↔ 暗紫呼吸文案，重试保留次数/倒计时 |
 | 信息条（输入框上方） | 输入/输出 token、速度档图标（三档配色，不闪不动）、首字延迟、耗时 |
 | 状态栏（输入框下方） | 第一行左侧为模型(供应商) / 思考强度 / 缓存命中率，右侧为上下文百分比 + ▣ 色条；两侧分别贴左右边缘，中间留空，右侧色条最低保留 25 格（终端极窄时安全降级），左侧变长后右侧区域动态扩展；整条状态栏右侧再留 1 列，右缘落在**输入框右边框内侧**。第二行：会话名 / git / 目录 + 技能计数（原第三行并入）。**费用与总 token 已移到会话信息面板（`alt+i`）**。**颜色只表达“离危险多远”**：上下文 <70 绿 / <90 橙 / ≥90 红（色条整条一色，不渐变）；缓存命中率只在 ≥90% 用成功绿高亮，其余中性；思考档位文字不上色。**第二行用 `Skill(已载/启用/总)` 报告技能**：`已载`=完全加载（正文已注入，数字取绿）/ `启用`=名称+描述在系统提示里（原始三态计数**不含已载**）/ `总`=扫描到的全部（含未启用）；状态栏显示值会将“启用”下限夹到“已载”，因此显示值恒有 已载 ≤ 启用 ≤ 总；清单未扫到时未知位写 `-`，真为零则整段隐藏。技能多时不再逐名铺开（28 个名 = 356 列，一行放不下），逐名清单见资源面板（`alt+r`） |
@@ -260,11 +256,11 @@ extensions/ui-style.modules/
   skill-banner.ts   技能横幅（原型补丁）
   bash-exec.ts      `!` 命令框（原型补丁）
   summary-blocks.ts 压缩 / 分支摘要块（原型补丁 + 压缩中指示）
-  subagent-data.ts  子代理数据层（纯函数，可单测）
-  subagent-block.ts 子代理块渲染
-  subagent-panel.ts 子代理面板外壳 / 渲染器注册
+  subagent-data.ts  单子代理数据层（纯函数，可单测）
+  subagent-block.ts 单子代理行拼装（任务 / 正文窗口 / 底行）
+  subagent-panel.ts 单子代理面板外壳 / 渲染器注册
   result-overlay.ts         共享只读结果弹窗
-  subagent-result-overlay.ts 子代理结论适配
+  subagent-result-overlay.ts 单子代理结论 / 原因弹窗适配
   codemode-display.ts       Codemode 子调用进度适配
   status-display.ts         结构化工具块的共享状态行、标题摘要与结果入口
   web-search-display.ts     搜索状态与最终交付结果适配
@@ -306,7 +302,6 @@ scripts/
 docs/
   adr/                         架构决策记录（补丁槽位接缝 / 无 barrel / 模型切换状态 / 浮窗布局）
   agents/                      给 agent 的仓库约定（issue tracker / triage 标签 / 域文档）
-  DESIGN-new-session-wizard.md 新会话向导设计稿（实施前需对着当前 pi 重核）
 .scratch/                       工单与 spec（本地 markdown tracker，见 docs/agents/issue-tracker.md）
 GLOSSARY.md                    这套代码里自造概念的固定叫法
 CHANGELOG.md                   更新说明（版本靠 git tag 表达）
@@ -318,7 +313,7 @@ CHANGELOG.md                   更新说明（版本靠 git tag 表达）
 bash tests/run.sh
 ```
 
-测试用 pi 自带的 jiti 加载器真实加载扩展，并断言具体行为（面板行宽、补丁所有权、下拉交互、鼠标命中、超长行封顶等）。`static-check.mjs` 同时检查缺失/未使用的 import。
+测试用 pi 自带的 jiti 加载器真实加载扩展，并断言具体行为（面板行宽、补丁所有权、下拉交互、鼠标命中、超长行封顶等）。`static-check.mjs` 同时检查缺失/未使用的 import、循环依赖、文档一致性与颜色字面量唯一出处。
 
 ## 许可证
 

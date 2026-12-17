@@ -2,7 +2,6 @@
 
 **What to build:** 契约、词汇表、README、模块 README 与 CHANGELOG 与最终行为完全一致：颜色语义、块标题格式与目标规则、预览行数表、统一提示、错误态、“折叠/展开只改正文”不变式、术语“已载”与“目标”。最后跑全量用例与冒烟。
 
-**Blocked by:** 11
 
 **Status:** done
 **Done:** 2026-12-14 · fbad9ce

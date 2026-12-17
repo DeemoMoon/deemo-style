@@ -137,8 +137,8 @@ function isAssistantCacheValid(
 ): cache is AssistantRenderCache {
 	if (cache === undefined) return false;
 	if (cache.schema !== ASSISTANT_CACHE_SCHEMA) return false;
-	// 形状自检：即使将来忘了 bump schema（比如换字段却没改版本号），也不会
-	// 因为读到不存在的字段而抛异常——直接当作未命中重算。
+	// 形状自检：即使 schema 版本号没有随字段变化同步增加，也不会因为读到
+	// 不存在的字段而抛异常——直接当作未命中重算。
 	if (!Array.isArray(cache.lines)) return false;
 	if (!Array.isArray(cache.rawLineOf)) return false;
 	if (!Array.isArray(cache.lineShift)) return false;

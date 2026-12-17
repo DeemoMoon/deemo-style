@@ -316,7 +316,7 @@ class RoundedEditor extends EditorBase {
 	}
 
 	/** 防御性覆盖：pi-tui 当前直接读写 paddingX 字段、不经过这个方法；
-	 * 若将来 pi 改为调用 setPaddingX(settings.editorPaddingX)，这里保证内边距不被改掉。 */
+	 * 调用 setPaddingX 时仍保持 PROMPT_WIDTH，不让内边距被改掉。 */
 	override setPaddingX(_padding: number): void {
 		super.setPaddingX(PROMPT_WIDTH);
 	}

@@ -147,7 +147,7 @@ const entryTimeCache = new WeakMap<StatEntryLike, { ts: string | undefined; valu
 function entryTime(entry: StatEntryLike): number {
 	const ts = typeof entry.timestamp === "string" ? entry.timestamp : undefined;
 	const cached = entryTimeCache.get(entry);
-	// 同一对象的时间戳可能被原地改写（compaction / 测试 / 将来的会话编辑），
+	// 同一对象的时间戳可能被原地改写（compaction / 测试 / 会话编辑），
 	// 所以缓存要连原始时间戳一起校验，不能只按对象身份命中。
 	if (cached !== undefined && cached.ts === ts) return cached.value;
 	let value = 0;

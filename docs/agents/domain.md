@@ -11,7 +11,7 @@ This repo has one bounded context (`extensions/ui-style.ts` plus its `extensions
 ├── GLOSSARY.md
 ├── docs/adr/
 │   ├── 0001-....md
-│   └── 0002-....md
+│   └── ...
 ├── extensions/
 └── scripts/
 ```

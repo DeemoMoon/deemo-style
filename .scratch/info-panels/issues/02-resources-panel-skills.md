@@ -2,7 +2,6 @@
 
 **What to build:** 用户按 `alt+r` 打开「技能 / 扩展 / MCP」只读面板。标题给出计数（技能总数、已载、启用、未启用）；技能按技能三态分组全列：已载（绿色，显示正文大小）、启用（正常色，显示描述大小）、未启用（灰色，不显示大小），组内按字母序。面板只读、可滚动，宽度按内容自适应且不超过上限。同步更新「对外只注册 alt+i」的既有断言、功能开关与文档。
 
-**Blocked by:** None (can start immediately).
 
 Status: done
 Category: enhancement

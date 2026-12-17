@@ -2,7 +2,6 @@
 
 **What to build:** 文本模块里混着"ANSI / 控制字符"这一整层：清洗、可见性判断、BOM、以及一串源码正则常量。这些是纯字符串处理、零 pi 依赖，和同一文件里的格式化、折叠预览、节拍器没有关系。拆出去后，谁要"把控制序列剥干净"就只有一处可去。
 
-**Blocked by:** None (can start immediately)
 
 Status: done
 Category: enhancement
@@ -18,4 +17,4 @@ Category: enhancement
 - [x] `tests/run.sh` 全绿（含 static-check 与 `tsc`）
 - [x] CHANGELOG 记一条
 
-**收工时已知残留**：`takeTail` 的「按 SGR 边界回退切点」仍留在文本模块——它需要知道 ANSI 序列的形状，但把它搬走等于搬 `takeTail` 本身（那是文本工具）。这一条留给工单 10 一并定性。
+`takeTail` 的「按 SGR 边界回退切点」保留在文本模块：它需要知道 ANSI 序列的形状，但把它搬走等于搬 `takeTail` 本身；工单 10 复核确认这是函数自身职责，不是实现泄漏。

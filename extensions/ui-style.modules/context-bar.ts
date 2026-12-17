@@ -73,7 +73,7 @@ export function contextPercentRgb(percent: number | null | undefined): Rgb {
  * 命中率文案（`41.5%`）：≥90% 用成功绿高亮，其余保持默认文字色（不上色）。
  * 没有缓存读写时返回 `--`。
  *
- * 子代理的块底行与并行状态行都用它，**别各写一套**：
+ * 状态栏与子代理底行都用它，**别各写一套**：
  * 以前两处各写一份，改配色时漏掉一处就会同一屏出现两种绿。
  */
 export function hitRateText(rate: number | undefined): string {

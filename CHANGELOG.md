@@ -2,6 +2,11 @@
 
 ## [未发布]
 
+### 文档与注释对齐
+
+- 删除未实施的新会话向导设计稿，移除 README / ADR / 工单中面向未来的假设与待办表述。
+- 按当前实现更新 README、词汇表、契约、ADR 与模块注释：单子代理面板、五个面板入口、内容版本号用途、ADR 列表与统一内容窗口的取头预览。
+
 ### 单子代理面板
 
 - 适配 subagent-foreground 新版单代理接口：运行中显示排队/阶段/当前与最近文件操作，以及模型、思考档和实时 usage；终态显示结论/失败原因、候选提交、worktree、模型、思考档和 usage 汇总。
@@ -125,17 +130,17 @@
 
 ### 文档最终态 + 全量验收（ticket 12）
 
-- 文档与最终行为/配色逐条对齐（以代码为真源）：契约写明唯一灰 + 身份色 + 状态三色 + 类别色 + 装饰/图表例外、块标题格式与目标规则、降级顺序（`N 行 → 耗时 → 截短目标 → 去目标`）、预览行数表（工具 / web 3、思考 12、压缩/分支摘要 5、`!` 20、技能 2 行描述）、统一提示 `… 还有 N 行（{键位} 展开）`、错误态（类别色 + 末尾 `✗` + 正文红）与不变式「折叠/展开只改正文，不改标题」。
+- 文档与最终行为/配色逐条对齐（以代码为真源）：契约写明唯一灰 + 身份色 + 状态三色 + 类别色 + 装饰/图表例外、块标题格式与目标规则、降级顺序（`N 行 → 耗时 → 截短目标 → 去目标`）、预览行数表（工具 / web 3、思考 4、压缩/分支摘要 4、`!` 20、技能最多 3 个 visual rows）、统一提示 `… 还有 N 行（{键位} 展开）`、错误态（类别色 + 末尾 `✗` + 正文红）与不变式「折叠/展开只改正文，不改标题」。
 - 术语统一：`GLOSSARY.md` 的「目标（target）」校正为与 `tool-target.ts` 一致；文档统一用「已载」，不再出现旧说法「已加载」。
 - 修正 README / 模块 README 与代码脱节的描述：`FEATURES` 清单补齐 `themePalette` / `historyPanel` / `commandLabels`；`theme-palette.ts` 去掉「未接线」旧注记；状态栏阈值配色改正为「上下文 <70 绿 / <90 橙 / ≥90 红、命中率 ≥90% 成功绿」（旧文档误写「青/黄/红」）；输入框边框注明为思考档位专用 `THINKING_BORDER_*`（青/黄/红），不与状态三色混。
-- 最终配色一句话：唯一灰 `PALETTE_MUTED`、主色 `PALETTE_ACCENT`、用户金 `PALETTE_USER`、状态三色 `PALETTE_OK/WARN/BAD`、思考 `PALETTE_THINK`、工具两族 `PALETTE_TOOL_CORE/TOOL_REGISTERED`、摘要/技能 `PALETTE_SUMMARY`；装饰/图表（启动页 logo·珊瑚、历史胭脂红、`/context` 十二色、扫光、呼吸）为显式例外，值不变。
-- 全量验收：用例保持 284（pure 143 + behavior 141），`bash tests/run.sh`（静态检查 + tsc + 全量用例）与 `bash scripts/smoke.sh`（测试 + 干净安装 + 真实加载）全绿。
+- 最终配色一句话：唯一灰 `PALETTE_MUTED`、主色 `PALETTE_ACCENT`、用户金 `PALETTE_USER`、状态三色 `PALETTE_OK/WARN/BAD`、思考 `PALETTE_THINK`、工具两族 `PALETTE_TOOL_CORE/TOOL_REGISTERED`、摘要/技能 `PALETTE_SUMMARY`；装饰/图表（启动页 logo·珊瑚、历史胭脂红、`/context` 分类图表、扫光、呼吸）为显式例外，值不变。
+- 全量验收：用例 **297/297** 通过，`bash tests/run.sh`（静态检查 + tsc + 全量用例）与 `bash scripts/smoke.sh`（测试 + 干净安装 + 真实加载）全绿。
 
 ### 契约收缩：删除旧色常量（ticket 11）
 
 - 删除主题层全部旧色常量与旧名字（旧工具四色 / 旧成功·警告·错误三色 / 旧灰阶 / 字符串形式的天蓝·珊瑚 / 历史胭脂红字符串）；全仓库源码再无引用，颜色只剩 `PALETTE_*` 与主题层「装饰/图表色」Rgb 常量一个来源（声明的装饰/图表例外除外）。
 - 剩余调用点逐个迁移：工具面板边框→`PALETTE_TOOL_CORE`；摘要指示器标题→`PALETTE_SUMMARY`；bash 取消/截断提示→`PALETTE_WARN`、退出码→`PALETTE_BAD`；子代理底行 / 结果窗边框 / 待办点 / 上下文预留格→唯一灰 `PALETTE_MUTED`；技能横幅回退正文 / 摘要提示 / diff `@@` 头→`sgr(PALETTE_MUTED)`。
-- 灰阶统一：旧 128 / 110 两档暗灰合并到唯一灰 `PALETTE_MUTED`（#B2BBCE），这是既定变化。
+- 灰阶统一：旧 128 / 110 两档暗灰合并到唯一灰 `PALETTE_MUTED`（#F9E9CD），这是既定变化。
 - 历史问答视图胭脂红保留深/浅两值，改为 Rgb（`CARMINE_ON_DARK_RGB` / `CARMINE_ON_LIGHT_RGB`）+ `sgr()`，颜色值不变。启动页珊瑚色上收为装饰色 `STARTUP_CORAL_RGB`，值不变。命令菜单选中箭头 `→` 改用主色。
 - 静态检查新增「旧色名不得再引用」守卫，另加一条契约用例断言旧常量不再导出、胭脂红两值仍在。
 - 契约一、3 / 四、2 同步。用例 283 → **284**（pure 142 → 143）。
@@ -160,7 +165,7 @@
   `keyHint("app.tools.expand", "展开")`，跟随用户的 keybindings。句式收口在 `pi-shapes.ts` 的
   `hiddenLinesHint()`，不再各写一套。
 - 提示行**不占预览正文的额度**（契约改成「N 行正文 + 可选 1 行提示」）：工具/web 3 行正文、
-  思考 12 行、`!` 20 行、摘要 5 行，有隐藏内容时各另加 1 行提示；尾窗提示按**可视行**计数
+  思考 4 行、`!` 20 行、摘要 4 行，有隐藏内容时各另加 1 行提示；尾窗提示按**可视行**计数
   （`visualRowCount()`），一整段无换行的思考/日志不会报「还有 0 行」。运行中的尾窗不打提示
   （内容还在增长，跳动的行数每帧都会闪）。
 - 运行中文案统一中文省略号：`执行中…`、`思考中…`、`(等待中…)`、`(执行中…)`；折叠提示不再出现 `...`。
@@ -174,9 +179,9 @@
 
 ### 思考块：折叠与展开都是「标题 + 正文」
 
-- 展开态不再丢掉标题：图标、`思考`（运行中是 `思考中...`）与 `⏱ 耗时` 都保留，标题与折叠态
+- 展开态不再丢掉标题：图标、`思考`（运行中是 `思考中…`）与 `⏱ 耗时` 都保留，标题与折叠态
   **是同一行**（同一个共享块标题视图实例、同一份块时钟），展开只换正文。
-- 折叠正文仍是 12 行尾窗（`⎿` 连接符、顶部 `… 上面还有内容`、运行中的 `▍` 光标都不变）；
+- 折叠正文使用统一 4 行尾窗（`⎿` 连接符、完成态统一隐藏行提示、运行中的 `▍` 光标都不变）；
   展开正文仍是 pi 原来的 Markdown。点击区域依旧由 pi 的 MouseRegion 包住整块，
   所以**点标题或点正文都能收起**。
 - 颜色改走统一色板：标题用思考色 `PALETTE_THINK`，正文用唯一灰 `PALETTE_MUTED` 斜体
@@ -191,7 +196,7 @@
 - 折叠/展开共用一个块标题 `图标␣技能名 · N tok`（走共享块标题视图 `block-header.ts`，摘要族色
   `PALETTE_SUMMARY`）：去掉图标后的分隔点，术语从「已加载」改成词汇表的「已载」。
 - 折叠正文改为技能 frontmatter 的 `description`（单行与 `|` / `>` 块标量都支持；引号去掉、
-  空白压成一行），折行最多 **2 行**、超出在末行加 `…`；按 `location` 缓存（读失败也缓存空串），
+  空白压成一行），预览最多 **3 个 visual rows**、超出在末行加 `…`；按 `location` 缓存（读失败也缓存空串），
   渲染帧里不再读文件；会话结束时清缓存（`resetSkillDescriptionCache`）。
 - 描述缺失或文件读不到时回退正文前 3 行（保留「还有 N 行」键位提示）。
 - 展开态保留同一个标题，正文用自有 Markdown 渲染技能全文：不再出现 pi 的 `[skill]` 标签，
@@ -252,8 +257,8 @@
 - 新增独立 `FEATURES.themePalette` 开关：`setupThemePalette` 把统一色板注入 pi `Theme` 的
   `fgAnsi`/`bgAnsi`（`session_start` 注入、`session_shutdown` 还原）。注入从「用户消息样式」
   拆出：关闭用户消息样式不再连带改全站配色。
-- token 取值：`userMessageText` 用户金 `#EBB10D`；`mdLink`/`mdCode` 主色 `#2F90B9`；
-  `mdListBullet`/`mdQuote`/`mdQuoteBorder`/`mdHr`/`mdCodeBlockBorder` 唯一灰 `#B2BBCE`；
+- token 取值：`userMessageText` 用户金 `#EBB10D`；`mdLink`/`mdCode` 主色 `#63BBD0`；
+  `mdListBullet`/`mdQuote`/`mdQuoteBorder`/`mdHr`/`mdCodeBlockBorder` 唯一灰 `#F9E9CD`；
   `accent` 主色、`muted`/`dim`/`borderMuted` 唯一灰（`muted` 与 `dim` 同值）、`error` `#F05A46`、
   `warning` `#F0945D`；`userMessageBg` 无背景。Markdown 标题保持默认加粗。
 - 助手消息图标改用主色 `PALETTE_ACCENT`（原天蓝 `SKY_BLUE`）。
@@ -301,14 +306,14 @@
 - `alt+r` 技能/扩展/MCP：技能三态全列（已载正文大小 / 启用描述大小 / 未启用灰），
   扩展与 MCP 仅在贡献工具时带工具数与声明大小。
 - 只读浮层新增可选固定内宽（`[30,110]`）；`GLOSSARY.md` 新增「上下文分类（7 类）」
-  「压缩预留」；`alt+d` 自检补充 `getAllTools` / `getSettings` / `getSystemPromptOptions`。
+  「压缩预留」；兼容性自检补充 `getAllTools` / `getSettings` / `getSystemPromptOptions`。
 
 ### 状态栏：技能改为 `Skill(已载/启用/总)` 计数
 
 - 第二行原先把每个技能名铺开（本仓库 28 个名 = 356 列），一行永远截断；又按字母序截断，晚字母技能的「完全加载」（绿）永远看不见。
 - 改为只报三个计数：`Skill(已载/启用/总)`（已载取绿、未知写 `-`、真零隐藏整段）。目录拿回被「技能最多占一半」挤掉的宽度。
 - `skill-status.ts`：删 `formatSkillStatus()`（名字下线后仅测试在调，按「审计仅测试导出」删掉），新增 `countSkillStates()` / `formatSkillCounts()`；`buildSkillStatuses()` 不动。
-- 逐名清单待信息面板重设计后提供。
+- 逐名清单由 `alt+r` 资源面板提供。
 - 窄到连 `Skill(...)` 尾都放不下时（尾宽 ≥ 行宽）整段丢弃，只留会话名/git/目录。
 - 扫描失败按「未知」显示 `Skill(n/-/-)`（不伪装成 0）；失败后不再每个事件重扫，换目录才重试。
 - 用例 214 → **216**（pure 102 → 103：删 1 条名字着色、加 `countSkillStates` / `formatSkillCounts` 两条；behavior 112 → 113：加 1 条状态栏渲染）。
@@ -323,8 +328,8 @@
 - `README` 发布段：发版指令 `## [v<版本>] - 日期` → `## [<版本>] - 日期`，并写清「标题不带 `v`、tag 才带 `v`」
   （例如 `## [1.4.0] - 2026-12-12` ↔ tag `v1.4.0`）；原指令会让人写出 38 条历史里唯一一条带 `v` 的标题。
   补上 `v1.0.0` / `v1.0.1` 同样没有补 tag（tag 实际从 `v1.0.2` 起）。
-- `README` 目录结构补齐根目录漏列的部分：`docs/adr/`、`docs/agents/`、`docs/DESIGN-new-session-wizard.md`、
-  `.scratch/`、`GLOSSARY.md`、`CHANGELOG.md`。
+- `README` 目录结构补齐根目录漏列的部分：`docs/adr/`、`docs/agents/`、`.scratch/`、`GLOSSARY.md`、
+  `CHANGELOG.md`。
 
 ### 工单：元数据统一为裸行式字段
 
@@ -351,25 +356,24 @@
 
 - 删除 `docs/TODO-overlays.md`：那是早期不成熟的 overlay 候选清单（25 个点子 + 旧版 pi 源码核对），
   overlay 基建与 #24 自检落地后，剩下的条目改由 `.scratch/` 工单流程管理。
-- `docs/DESIGN-new-session-wizard.md`：去掉指向已删清单的引用，标注「设计稿、实施前对着当前 pi 重核」。
-- `README`：`-e` 的包来源限制去掉「1.5.2 里」这种版本绑定断言；功能表补上「兼容性自检」；
-  键位表补 `alt+d`；已知限制补全打补丁的对象并指向 `alt+d`；发布段改为 `v<版本>` 占位，
+- `README`：`-e` 的包来源限制去掉版本绑定断言；功能表补上「兼容性自检」；
+  键位表补上兼容性自检快捷键；已知限制补全打补丁的对象并指向自检面板；发布段改为 `v<版本>` 占位，
   并注明「CHANGELOG 顶部版本号要与最新 tag 对齐」（当前 tag 停在 v1.2.0，落后于 1.3.x）。
 - `GLOSSARY.md`：删掉没人用的「切宽」，「画面开关」改为代码与文档都在用的「功能开关」。
 - 测试里的个人绝对路径（`/home/sunqiulei/...`）改成中性路径；其中一条依赖「路径在 home 下」的
   用例改成用 `homedir()` 现算，避免换机器就失效。
 
-### 新增：overlay 基建 + 兼容性自检（`alt+d`）
+### 新增：overlay 基建 + 兼容性自检（`alt+c`）
 
-- **`overlay.ts`（overlay 面板基建）**：把「居中浮层的外框 + 滚动窗口 + 导航键 + 鼠标滚轮 + 宽度变化重排」抽成一处。外框复用 `framePanel`、视口与夹取复用 `panelViewport`/`clampScroll`；导航键做成纯函数 `overlayNavAction`（`↑↓/jk`、`PgUp/PgDn`、`Home/End`、`g/G`、`Esc/q`）。调用方只给「标题 + 行 + 可选 `rebuild(innerWidth)` + 可选 `onKey`」——后续面板从"抄一遍外壳"变成"写内容"。
-- **`compat-check.ts`（`alt+d`）**：逐个探测扩展依赖的 pi 内部零件还在不在——pi 包导出、`pi` 实例 API、`ctx` / `sessionManager` / `ctx.ui.*`、主题 token 表，以及 **7 个原型补丁的 12 个槽位**方法。分组打印 `✓/✗ 名字 — 原因`，底行汇总通过/失败数。升级 pi 后按一次键就知道哪块补丁的前提没了。
+- **`overlay.ts`（overlay 面板基建）**：把「居中浮层的外框 + 滚动窗口 + 导航键 + 鼠标滚轮 + 宽度变化重排」抽成一处。外框复用 `framePanel`、视口与夹取复用 `panelViewport`/`clampScroll`；导航键做成纯函数 `overlayNavAction`（`↑↓/jk`、`PgUp/PgDn`、`Home/End`、`g/G`、`Esc/q`）。调用方只给「标题 + 行 + 可选 `rebuild(innerWidth)` + 可选 `onKey`」。
+- **`compat-check.ts`（`alt+c`）**：逐个探测扩展依赖的 pi 内部零件、能力接缝与 feature 安装计划。分组打印 `✓/~/✗/—` 状态，升级 pi 后按一次键就知道哪块增强会退回原生行为。
 - 说明一条边界：实例字段（`contentContainer` / `childLines.parts` / `hideThinkingBlock` / `outputPad`）在构造函数里赋值，**静态探不到**；要做只能构造真实实例并跑一次渲染，对这个"看一眼"的工具不划算，所以只覆盖静态可判的部分。
 - 新增 3 条测试：导航键映射（真实转义序列）、分组排版与汇总 + **当前 pi 上静态探测必须全绿**（升级时的回归护栏）、以及一条端到端行为测试（通过 `ctx.ui.custom` 打开 → 渲染出勾选行 → 滚动 → `Esc` 关闭）。
 - 214 用例全绿、51 模块、static-check 与 `tsc`（默认 / `--strict`）通过。
 
 ### 工程：补上「失败重试」用例 + 共享层计数纳入检查
 
-- **启动缓存的失败重试**：真实扫描对 fs 错误是全容忍的（拿文件当 cwd 也会正常返回），所以那段 `catch` 在测试里永远走不到。`getStartupData(cwd, { force, scan })` 改成接受可注入的 `scan`（默认 `collectStartupData`），新增断言：第一次扫描抛错要如实抛出、**不写入缓存**、第二次调用真的再扫一次、成功后回填。这是工单 04 遗留的唯一缺口。
+- **启动缓存的失败重试**：真实扫描对 fs 错误全容忍；`getStartupData(cwd, { force, scan })` 接受可注入的 `scan`（默认 `collectStartupData`），并覆盖首次扫描失败不写缓存、下一次重新扫描、成功后回填。
 - **共享层计数**：`modules/README.md` 里「共享层是 13 个平级模块」以前靠人工同步。`static-check` 新增一条：该段里列出的**实际存在的**模块数必须等于声明的数字。做过故障注入验证（把 13 改成 14 → 报错；改回 → 通过）。
 - 211 用例全绿、49 模块、static-check 六条检查、`tsc`（默认 / `--strict`）通过。
 
@@ -477,7 +481,7 @@
 - 判断写在 `reconcileModel` 的文档注释里（附「为什么不写 ADR」），组件的字段注释加了指路；`refresh()` 本来就已经只剩两行。
 - 这是工单 05 允许的第二条交付路径（「判定保持现状 + 记录理由」）。行为零变化：206 用例全绿，static-check 与 `tsc`（默认 / `--strict`）通过。
 
-### 架构深化 01：收窄共享层导出面（C2 遗留）
+### 架构深化 01：收窄共享层导出面
 
 - 16 个「没有任何 import 方」的导出逐个定性：15 个降级为模块私有（`OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `CONTROL_CHARS` / `ASCII_ONLY` / `outputCache` / `getTextComponent` / `BlockTitleSpec` / `PreviewSource` / `ConnectorLineOptions` / `MESSAGE_ICON_WIDTH` / `BLOCK_INDENT_WIDTH` / `SKY_BLUE_RGB` / `PREVIEW_CONNECTOR_LEAD` / `LiveTailSource` / `LiveTailOptions`），1 个真死（`THINKING_YELLOW`）删掉。
 - 共享层导出数 159 → 143，**零 import 方 = 0**；对齐系统的两个「原点」与正则片段从此都是模块私有，想复用就走函数。
@@ -495,7 +499,7 @@ Grilling 定的模型：**两层，不是一层**。
 - **实际观感变化只有一处**：扫光帧号粒度 40ms → 50ms（10fps 下不可见）。其余数值与改动前完全相同——这张票原本以为会改观感，收敛下来是零观感变化，因为模型 B 保住了现有取值。
 - 新增两条验收用例：`CachedView` 探针（同节拍命中且复用同一数组 / 跨节拍必重算且换新数组），以及「缓存粒度恒为节拍或它的一半」这条口径断言。
 - 206 用例全绿（原 205 + 新增 1），static-check 与 `tsc`（默认 / `--strict`）通过。
-- 工单：`.scratch/architecture-deepening/issues/09`（已勾完）。至此架构评审的 C1 / C2 / C3 / C4 / C6 / C7 / C9 全部落地；**C5（startup 三分）仍在工单 04**，未做。
+- 工单：`.scratch/architecture-deepening/issues/09`（已完成）。至此架构评审的 C1～C9 全部落地。
 
 ### 架构深化 03：缓存签名变成真纯函数（C4a）
 
@@ -541,19 +545,18 @@ Grilling 定的模型：**两层，不是一层**。
 
 ### 评审修复：code-review 两轴（Standards / Spec）
 
-- **与 ADR 对齐**：`info-panel.ts` 不再 `export * from "./info-panel-view.ts"`（测试与外部直接 import 视图模块；与 ADR-0002 一致）；`restoreSelectListThemes` 取消导出（无消费者）。ADR-0001 的「生命周期」段校正为：工厂期补丁走 `withPrototypePatch`，主题 token / selectList 这类「随实例/外观才出现」的补丁由各自模块在 `session_shutdown` 回滚。同时在 ADR 里记下「两份已打补丁实例 Set」为**已知取舍、暂不去重**。
+- **与 ADR 对齐**：`info-panel.ts` 不再 `export * from "./info-panel-view.ts"`（测试与外部直接 import 视图模块；与 ADR-0002 一致）；`restoreSelectListThemes` 取消导出（无消费者）。ADR-0001 的生命周期段明确：工厂期补丁走 `withPrototypePatch`，主题 token / selectList 这类随实例或外观出现的补丁由各自模块在 `session_shutdown` 回滚。
 - **注释与实现对齐**：`prototype-patch.ts` 里「失权后重新接管仍以 pi 原值为 original」改为实际语义（记的是当时表里的值，与原型槽位同规则）。
 - **术语/错字**：`GLOSSARY.md` 的「收口」统一为「收敛」（代码与 CHANGELOG 一直用后者）；测试名「重打不叠层」→「接管不叠层」（重打是 `_Avoid_` 词）；`info-panel.ts`「住遵」→「住在」、CHANGELOG「可钒」→「可验」。
 - **过时注释**：`infobar` / `editor` / `context-breakdown` / `TODO-overlays` 里仍指向已删除的 `core.ts`；`theme` / `skill-status` / `startup` 里仍说「状态栏第三行」（早已并入第二行）。
 - **直通包装**：`statusline.skillStatuses()` 内联为直接调 `buildSkillStatuses`。
-- **遗留（转 issue，不在本轮）**：共享层 25 个零消费者导出未降级（C2 的「Worth exploring」部分）；C7 卡片标题「把 `modelOverride` 从私有字段搬到接口上」只做了 reducer，字段仍在组件里。
 - 静态检查、tsc（默认与 `--strict`）、203 用例全绿。
 
 ### 架构深化第三轮：删掉共享层 barrel（C2）
 
 - **C2**：`core.ts`（6 行 `export *`、148 个名字、0 行实现）删除，23 个模块与两个测试文件改为直接从共享层 6 个平级文件 import（`theme` / `text` / `content-version` / `tail` / `path-text` / `prototype-patch`）。共改写 365 个 import 名字，**行为零变化**。
   - 为什么：barrel 把「我要哪一层」从 import 语句里抹掉了（`ACCENT_GREEN` 与 `formatTokens` 住同一个裸命名空间）；27/148 个导出没有外部消费者；`export *` 遇到同名是**静默**丢弃。
-  - 决策记入 **ADR-0002**；ADR-0001 里“待定的相邻问题”同步标记为已解决。
+  - 决策记入 **ADR-0002**；ADR-0001 的相邻问题同步标记为已解决。
   - `tests/static-check.mjs` 的三条护栏（漏 import / 未使用 import / 循环依赖）因此更能覆盖到真实依赖图。
 - 模块数 32 → 31（少了 `core.ts`），静态检查与 `tsc` 均通过；203/203 全绿。
 

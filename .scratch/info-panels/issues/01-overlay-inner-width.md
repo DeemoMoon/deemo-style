@@ -2,7 +2,6 @@
 
 **What to build:** 通用只读浮层（上下文面板与资源面板共用的那套）接受调用方指定的内宽，未指定时仍按内容自适应；越界值夹在允许区间内。现有使用该浮层的面板行为不变。
 
-**Blocked by:** None (can start immediately).
 
 Status: done
 Category: enhancement

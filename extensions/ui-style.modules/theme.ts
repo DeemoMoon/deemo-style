@@ -35,7 +35,7 @@ export const FEATURES = {
 	bashExecBox: true,
 	/** bash/codemode/read/write/edit/grep/find/ls/powershell 工具面板。 */
 	toolPanels: true,
-	/** subagent 工具面板（单个/并行/链式统一视觉）。 */
+	/** 单子代理面板（标题 / 黄色任务 / 状态与活动 / 结论与弹窗）。 */
 	subagentPanel: true,
 	/** 压缩摘要 / 分支摘要块（统一视觉 + 压缩中指示）。 */
 	summaryBlocks: true,

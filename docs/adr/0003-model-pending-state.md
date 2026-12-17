@@ -6,11 +6,11 @@
 
 ## Considered Options
 
-- **包成 `ModelSwitchPending` 状态对象**：没有行为可藏，只是给一个可选值加个壳——是 Middle Man。如果以后待收敛值长出真行为（例如需要超时放弃、需要排队多个切换），再包不迟。
+- **包成 `ModelSwitchPending` 状态对象**：没有行为可藏，只是给一个可选值加个壳——是 Middle Man。
 - **把待收敛值放进 `SessionInfoView`**：视图就变成了"带瞬时状态的快照"，而视图每帧重建、还要被 `reconcileModel` 返回，语义会打架。
 
 ## Consequences
 
 - **规则只能写在 `reconcileModel` 里**：新增一条（比如"切到同一 provider 的模型时不下标"）要改纯函数 + 加断言，不许在组件的 `refresh()` 里加 if。
 - **组件只存值、不存规则**：`modelOverride` 的赋值点只有一个（`setModel` 成功之后）。
-- 这条判断之所以写成 ADR，是因为架构评审两次建议"把 `modelOverride` 从私有字段搬到接口上"；不写下来，下一轮评审还会再建议一次。
+- 这条判断记录为 ADR，避免把渲染状态误提升为跨组件或跨会话的域状态。

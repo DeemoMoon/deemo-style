@@ -2,7 +2,6 @@
 
 **What to build:** 共享层与功能模块里有 51 个导出，除测试外没有任何 import 方（`ACCENT_SUBAGENT` / `stripBackgroundSgr` / `clockElapsedMs` / `tailByBytes` / `utf8Bytes` / `setOverlayUiForTest` …）。其中大多数是**设计上的测试接缝**（本仓库的口径是「纯函数可单测」，测试直接调纯函数是刻意的），但也有几个是内部实现泄漏。逐个定性，把泄漏的那批改成参数化/更高接缝，并把定性的判据写成一条约定。
 
-**Blocked by:** None (can start immediately)
 
 Status: done
 Category: enhancement

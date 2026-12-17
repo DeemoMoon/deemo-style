@@ -21,7 +21,6 @@
 - **主题 token 按实例记账（`theme-palette.ts` 模块级 `Set<PaletteTheme>`），unpatch 时逐个还原。** 看起来"总是同一个 theme"，但切换到浅色外观时 pi 会换实例。**不要简化回单个 `savedTheme`。**（历史上这份记账在 `user-message.ts`，已随主题注入一起迁到 `theme-palette.ts`。）
 - **unpatch 只还原"当前值仍是我们的"槽位，失权即放手。** 这是所有权语义，不是健壮性可选项：第三方（pi 升级、另一个扩展）改写后强行覆盖会把别人的补丁吃掉。
 - 运行时行为因此变了（关功能/会话结束后主题 token 与命令菜单箭头都会真正还原）。这类"只在关功能时才看得见"的回归很容易漏测，测试面是 `tests/pure.test.ts` 的槽位用例加 `tests/behavior.test.ts` 的「多 Theme 实例全部还原」。
-- **已知取舍（暂不去重）**：`theme-palette.ts`（`Theme` 的 token 表）与 `editor.ts`（`selectList`）各自维护一份「模块级 `Set` 记已打补丁的实例 + 逐个还原」的同形骨架。**不要因为形状相同就合成一个通用工具**——两者唯一的共同点就是那 6 行，合成后要引入第三层抽象（泛型 `target` + 还原回调）才能盖住差异，反而更难读；真要合并时先看 `withPrototypePatch` 能不能直接承担。
 
 ## 相邻问题
 
