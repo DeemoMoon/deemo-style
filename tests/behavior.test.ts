@@ -320,7 +320,7 @@ test("思考块：折叠与展开共用同一个标题（图标 + 思考 + 耗�
 	}
 });
 
-test("思考块：标题用思考色，正文唯一灰斜体（不再用旧灰）", () => {
+test("思考块：标题用思考色，正文唯一灰、不斜体（不再用旧灰）", () => {
 	const timestamp = 43;
 	const thinking = "第一行思考\n第二行思考";
 	const comp = new piMain.AssistantMessageComponent(undefined, true);
@@ -333,19 +333,21 @@ test("思考块：标题用思考色，正文唯一灰斜体（不再用旧灰�
 	assert.ok(titleLine.includes(sgr(PALETTE_THINK)), `标题应用思考色：${JSON.stringify(titleLine)}`);
 	const bodyLine = collapsedRaw.find((line) => strip(line).includes("第一行思考")) ?? "";
 	assert.ok(bodyLine.includes(sgr(PALETTE_MUTED)), `正文应用唯一灰：${JSON.stringify(bodyLine)}`);
-	assert.ok(bodyLine.includes("\x1b[3m"), `正文应为斜体：${JSON.stringify(bodyLine)}`);
+	assert.ok(!bodyLine.includes("\x1b[3m"), `正文不应为斜体：${JSON.stringify(bodyLine)}`);
 	assert.ok(
 		!collapsed.join("\n").includes("\x1b[38;2;128;128;128m"),
 		"不再使用旧的 128 灰阶",
 	);
 
-	// 展开态：标题仍是同一个东西，正文是 pi 的 Markdown（斜体保留）
+	// 展开态：标题仍是同一个东西，正文是 pi 的 Markdown（默认斜体取消）
 	comp.setHideThinkingBlock(false);
 	const expandedRaw = comp.render(80);
 	const expanded = expandedRaw.map(strip);
 	const expandedTitle = expandedRaw.find((line) => strip(line).includes("思考")) ?? "";
 	assert.ok(expandedTitle.includes(sgr(PALETTE_THINK)), `展开态标题仍是思考色：${JSON.stringify(expandedTitle)}`);
 	assert.ok(expanded.join("\n").includes("第一行思考"), "展开态仍是 Markdown 正文");
+	const expandedBody = expandedRaw.find((line) => strip(line).includes("第一行思考")) ?? "";
+	assert.ok(!expandedBody.includes("\x1b[3m"), `展开态正文不应为斜体：${JSON.stringify(expandedBody)}`);
 });
 
 test("思考块：展开后点击标题或正文都能收起", () => {

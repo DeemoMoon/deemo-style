@@ -137,9 +137,6 @@ export const CHROME_PAD = " ".repeat(BLOCK_INDENT_WIDTH);
 
 export const BOLD_ON = "\x1b[1m";
 export const BOLD_OFF = "\x1b[22m";
-/** 斜体开关（思考正文）：标题等非斜体行先 `ITALIC_OFF` 取消。 */
-export const ITALIC_ON = "\x1b[3m";
-export const ITALIC_OFF = "\x1b[23m";
 export const RESET_FG = "\x1b[39m";
 
 /**
@@ -191,7 +188,7 @@ export function userColorFor(appearance: "dark" | "light" | undefined): Rgb {
 export const PALETTE_OK: Rgb = [58, 176, 140];
 export const PALETTE_WARN: Rgb = [240, 148, 93];
 export const PALETTE_BAD: Rgb = [240, 90, 70];
-/** 思考块标题色（正文用唯一灰斜体）。 */
+/** 思考块标题色（正文用唯一灰，不斜体）。 */
 export const PALETTE_THINK: Rgb = [244, 206, 105];
 /** 内置工具族（read/write/edit/grep/find/ls/bash/powershell、`!`）。 */
 export const PALETTE_TOOL_CORE: Rgb = [123, 192, 146];
@@ -203,9 +200,6 @@ export const PALETTE_SEARCH_INACTIVE: Rgb = [241, 194, 81];
 export const PALETTE_SUMMARY: Rgb = [173, 101, 152];
 /** 压缩族（压缩块标题 + 输入框压缩指示）；与摘要族分开，便于单独调色。 */
 export const PALETTE_COMPACTION: Rgb = [110, 77, 126];
-
-/** 思考正文的统一视觉：唯一灰 + 斜体（上色原语只在主题层）。 */
-export const MUTED_ITALIC = `${sgr(PALETTE_MUTED)}${ITALIC_ON}`;
 
 // ---- 装饰 / 图表色（上收到主题层；值保持原样，不算语义色） -------------------
 //

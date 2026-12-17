@@ -75,7 +75,7 @@ export function themePaletteFgTokens(
 		error: fg(PALETTE_BAD),
 		warning: fg(PALETTE_WARN),
 		borderMuted: fg(PALETTE_MUTED),
-		// 思考正文：唯一灰（斜体由调用方加；标题才用思考色 PALETTE_THINK）。
+		// 思考正文：唯一灰（标题才用思考色 PALETTE_THINK）。
 		thinkingText: fg(PALETTE_MUTED),
 	};
 }

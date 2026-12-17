@@ -33,8 +33,6 @@ import type {
 import {
 	contentWidthOf,
 	ICON_THINKING,
-	ITALIC_OFF,
-	MUTED_ITALIC,
 	PALETTE_MUTED,
 	PALETTE_THINK,
 	PREVIEW_CONNECTOR_FIRST,
@@ -269,7 +267,7 @@ class ThinkingBodyView extends CachedView {
 
 	/**
 	 * 尾窗（4 个 visual rows）：运行中取最新内容；完成态有隐藏时顶部提示 + 3 个尾部 visual rows。
-	 * 正文一律唯一灰斜体（标题才用思考色）；顶部不再做“上暗下亮”的渐变，
+	 * 正文一律唯一灰（不斜体；标题才用思考色）；顶部不再做“上暗下亮”的渐变，
 	 * 因为色板只允许一个灰。
 	 */
 	protected renderLines(width: number): string[] {
@@ -305,12 +303,12 @@ class ThinkingBodyView extends CachedView {
 			firstLine = false;
 		};
 
-		// 提示行不算正文（不斜体），也不占 3 个尾部 visual rows；正文每行都是同一个唯一灰 + 斜体。
+		// 提示行与正文都只用唯一灰，不叠加斜体；提示行不占 3 个尾部 visual rows。
 		// **运行中不打提示**：内容还在增长，一个跳动的行数每帧都会闪（与工具/web 尾窗同一门槛）。
 		if (window.hint !== undefined) {
 			emit(wrapTextWithAnsi(`${sgr(PALETTE_MUTED)}${window.hint}${RESET_FG}`, contentWidth));
 		}
-		for (const row of window.rows) emit([`${MUTED_ITALIC}${row}${ITALIC_OFF}${RESET_FG}`]);
+		for (const row of window.rows) emit([`${sgr(PALETTE_MUTED)}${row}${RESET_FG}`]);
 		// 静态光标（不闪）表示还在输出；完成后定格，不再有光标。
 		//
 		// 光标占 1 列：满宽的最后一行要先截掉 1 列再拼，否则整行变成 width+1，
@@ -349,12 +347,6 @@ class ThinkingHeaderView extends BlockHeaderView {
 		);
 	}
 
-	/** 思考正文是斜体，标题不是：行首先取消斜体（与 pi 的 thinking 文本设置一致）。 */
-	protected override renderLines(width: number): string[] {
-		const lines = super.renderLines(width);
-		if (lines.length === 0) return lines;
-		return [`${ITALIC_OFF}${lines[0]}`, ...lines.slice(1)];
-	}
 }
 
 /** 取（按需重建）这一片思考的标题视图；只有“已结束”状态变化时才换实例。 */
@@ -393,6 +385,17 @@ class ThinkingBlockView implements Component {
 /** 子组件能不能画（展开态的正文本体是 pi 的 Markdown；结构变了就跳过不包）。 */
 function isRenderable(value: unknown): value is Component {
 	return typeof (value as { render?: unknown } | null | undefined)?.render === "function";
+}
+
+/** 思考正文取消 pi Markdown 的默认斜体（保留 Markdown 里显式的强调语法）。 */
+function disableDefaultItalic(component: Component): void {
+	const markdown = component as Component & {
+		defaultTextStyle?: { italic?: boolean };
+		invalidate?: () => void;
+	};
+	if (markdown.defaultTextStyle?.italic !== true) return;
+	markdown.defaultTextStyle.italic = false;
+	markdown.invalidate?.();
 }
 
 /** 字符串数组逐项相等（思考链预览的复用判定，不拼字符串、不 join）。 */
@@ -455,7 +458,8 @@ export function applyThinkingHeaders(
 			else record.view.update(run.texts, record);
 			child.child = new ThinkingBlockView(header, record.view) as unknown as PiRuntimeChild;
 		} else if (isRenderable(child.child)) {
-			// 展开态：pi 的 Markdown 原样当正文，只在它上面加同一行标题。
+			// 展开态：pi 的 Markdown 原样当正文，只在它上面加同一行标题；取消默认斜体。
+			disableDefaultItalic(child.child);
 			child.child = new ThinkingBlockView(header, child.child) as unknown as PiRuntimeChild;
 		}
 	}

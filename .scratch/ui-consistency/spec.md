@@ -99,7 +99,7 @@ Category: enhancement
 - 主色 `ACCENT #63BBD0`：助手图标、面板焦点/标题、Markdown 链接与行内代码、`/` 输入符号。
 - 用户 `USER`：用户消息与 `❯`；**唯一深/浅双值色**——深色 `#EBB10D` / 浅色 `#9A6B00`，按 `theme.appearance` 选（`userColorFor()`）。其余颜色仍单值。
 - 状态：`OK #3AB08C`、`WARN #F0945D`、`BAD #F05A46`，用于 diff、错误、成功提示、上下文阈值、速度、缓存、技能已载。
-- 思考 `THINK #F4CE69`：思考块标题；正文用 `MUTED` 斜体。
+- 思考 `THINK #F4CE69`：思考块标题；正文用 `MUTED`、不斜体。
 - 内置工具族 `TOOL_CORE #7BC092`：read/write/edit/grep/find/ls/powershell/bash、`!`。
 - 注册工具族 `TOOL_REGISTERED #22A2C3`：web_search/web_fetch、codemode、MCP/未知工具、子代理。
 - 摘要族 `SUMMARY #AD6598`：压缩摘要、分支摘要、技能横幅。
@@ -113,7 +113,7 @@ Category: enhancement
 - 折叠与展开都采用「标题 + 正文」两段式：折叠正文是统一 4 行尾窗，展开正文是 pi 原来的 Markdown。
 - 展开态的 `MouseRegion` 点击收起行为不变；标题作为被点击区域的一部分。
 - 计时沿用现有块时钟；展开态标题显示同一份耗时。
-- 思考正文颜色由主题 `thinkingText` 改为唯一灰斜体（标题才用思考色）。
+- 思考正文颜色由主题 `thinkingText` 改为唯一灰、不斜体（标题才用思考色）。
 
 ### 技能横幅
 
