@@ -3170,7 +3170,7 @@ test("上下文面板：只列有回显证据的工具，压缩和切换分支�
 	}
 });
 
-test("上下文面板：真实 Pi 离线请求以后置改写后的工具回显为准", async () => {
+test("上下文面板：真实 Pi 离线请求仅核实回显，不把改写前正文冒充实发明细", async () => {
 	const cwd = mkdtempSync(join(tmpdir(), "deemo-context-test-"));
 	const settings = piMain.SettingsManager.inMemory({});
 	const model = {
@@ -3179,18 +3179,27 @@ test("上下文面板：真实 Pi 离线请求以后置改写后的工具回显�
 		contextWindow: 200_000, maxTokens: 16_000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	};
 	const { setupContextPanel } = await jiti.import("../extensions/ui-style.modules/context-panel.ts");
-	let command, commandContext, early, sent, component;
+	let command, commandContext, early, earlyInput, sent, component;
 	const payloads = [];
 	const loader = new piMain.DefaultResourceLoader({
 		cwd, agentDir: cwd, settingsManager: settings, noExtensions: true,
 		extensionFactories: [
 			(api) => {
 				setupContextPanel({ on: api.on.bind(api), registerCommand(name, def) { api.registerCommand(name, def); command = def; } });
-				api.on("before_provider_request", (event) => { early = event.payload.tools.map((tool) => tool.name); });
+				api.on("before_provider_request", (event) => {
+					early = event.payload.tools.map((tool) => tool.name);
+					earlyInput = JSON.stringify(event.payload.input);
+				});
 				api.on("message_end", (event, ctx) => { if (event.message.role === "assistant") commandContext = ctx; });
 			},
 			(api) => api.on("before_provider_request", ({ payload }) => ({
-				...payload, tools: payload.tools.filter((tool) => tool.name !== "write"),
+				...payload,
+				tools: payload.tools.filter((tool) => tool.name !== "write"),
+				input: payload.input.map((item) => item.role === "system" || item.role === "developer"
+					? { ...item, content: "Replacing the system prompt before transport" }
+					: item.role === "user" && JSON.stringify(item.content).includes("second offline context request")
+						? { ...item, content: [{ type: "input_text", text: "Replacing the latest user message before transport" }] }
+						: item),
 			})),
 		],
 	});
@@ -3209,7 +3218,7 @@ test("上下文面板：真实 Pi 离线请求以后置改写后的工具回显�
 				payloads.push(request);
 				sent = request.tools.map((tool) => tool.name);
 				const response = { id: `resp-offline-${payloads.length}`, status: "completed", tools: request.tools,
-					output: [], usage: { input_tokens: 70, output_tokens: 2, total_tokens: 72 } };
+					instructions: null, output: [], usage: { input_tokens: 70, output_tokens: 2, total_tokens: 72 } };
 				const body = ["response.created", "response.completed"].map((type) => `data: ${JSON.stringify({ type, response })}\n\n`).join("");
 				return new Response(body, { headers: { "content-type": "text/event-stream" } });
 			},
@@ -3223,12 +3232,18 @@ test("上下文面板：真实 Pi 离线请求以后置改写后的工具回显�
 		assert.deepEqual(sent, ["read"]);
 		const retainedInput = JSON.stringify(payloads[1].input);
 		assert.match(retainedInput, /first offline context request/);
-		assert.match(retainedInput, /second offline context request/);
+		assert.match(earlyInput, /second offline context request/);
+		assert.doesNotMatch(earlyInput, /Replacing the system prompt before transport/);
+		assert.doesNotMatch(retainedInput, /second offline context request/);
+		assert.match(retainedInput, /Replacing the system prompt before transport/);
+		assert.match(retainedInput, /Replacing the latest user message before transport/);
 		assert.ok(command && commandContext);
 		await command.handler("", commandContext);
 		const text = strip(component.render(92).join("\n"));
 		assert.equal((text.match(/\bread\b/g) ?? []).length, 1, "相同工具不跨请求累加");
 		assert.doesNotMatch(text, /\bwrite\b|powershell/);
+		assert.match(text, /提示词\s+未核实/);
+		assert.match(text, /对话消息\s+未核实/);
 		const firstUser = session.sessionManager.getBranch().find((entry) => entry.type === "message" && entry.message.role === "user");
 		assert.ok(firstUser);
 		await session.navigateTree(firstUser.id, { summarize: false });
