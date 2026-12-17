@@ -214,6 +214,7 @@ function addText(builder: SnapshotBuilder, role: string, text: string): void {
 	}
 	if (role === "user") builder.add("messages", "用户消息", tokensOf(text));
 	else if (role === "assistant") builder.add("messages", "助手回复", tokensOf(text));
+	else builder.add("other", "其他消息", tokensOf(text));
 }
 
 function addImages(builder: SnapshotBuilder, count: number): void {
@@ -279,6 +280,25 @@ function classifyToolResult(builder: SnapshotBuilder, name: string, argsText: st
 		return;
 	}
 	if (text) builder.add("toolResults", `${tool} 结果`, tokensOf(text));
+}
+
+type ToolCalls = Map<string, { name: string; argsText: string }>;
+
+function addToolCall(builder: SnapshotBuilder, calls: ToolCalls, id: string, name: string, argsText: string): void {
+	if (!name) return;
+	builder.add("toolResults", `${name} 调用`, tokensOf(name) + tokensOf(argsText));
+	if (id) calls.set(id, { name, argsText });
+}
+
+function addToolResult(builder: SnapshotBuilder, calls: ToolCalls, id: string, fallbackName: string, content: ReturnType<typeof contentText>): void {
+	const call = calls.get(id);
+	classifyToolResult(builder, call?.name ?? fallbackName, call?.argsText ?? "", content.text, content.images);
+}
+
+function addMessageContent(builder: SnapshotBuilder, role: string, content: ReturnType<typeof contentText>): void {
+	addText(builder, role, content.text);
+	if (content.thinking) builder.add("messages", "思考内容", tokensOf(content.thinking));
+	addImages(builder, content.images);
 }
 
 function addToolDefinition(builder: SnapshotBuilder, name: string, description: string, parameters: unknown): void {
@@ -376,57 +396,50 @@ function parseSystem(builder: SnapshotBuilder, texts: readonly string[], options
 	builder.add("system", "Pi 内置系统提示词", tokensOf(system));
 }
 
-function parseChatPayload(builder: SnapshotBuilder, payload: JsonRecord, options: SnapshotOptions): void {
+function parseChatPayload(builder: SnapshotBuilder, payload: JsonRecord, options: SnapshotOptions): boolean {
+	if (!Array.isArray(payload.messages)) return false;
 	const systemTexts: string[] = [];
-	const messages = Array.isArray(payload.messages) ? payload.messages : [];
-	const calls = new Map<string, { name: string; argsText: string }>();
-	for (const raw of messages) {
+	const calls: ToolCalls = new Map();
+	for (const raw of payload.messages) {
 		if (!isRecord(raw)) continue;
 		const role = asString(raw.role);
 		if (role === "system" || role === "developer") {
 			systemTexts.push(contentText(raw.content).text);
 			continue;
 		}
-		if (role === "user") {
-			const content = contentText(raw.content);
-			addText(builder, "user", content.text);
-			addImages(builder, content.images);
-			continue;
-		}
 		if (role === "assistant") {
 			const content = contentText(raw.content);
-			addText(builder, "assistant", content.text);
-			if (content.thinking) builder.add("messages", "思考内容", tokensOf(content.thinking));
+			addMessageContent(builder, "assistant", content);
 			const reasoning = asString(raw.reasoning_content) || asString(raw.reasoning) || asString(raw.thinking);
 			if (reasoning) builder.add("messages", "思考内容", tokensOf(reasoning));
 			if (Array.isArray(raw.tool_calls)) {
 				for (const call of raw.tool_calls) {
 					if (!isRecord(call)) continue;
 					const fn = isRecord(call.function) ? call.function : call;
-					const name = asString(fn.name);
 					const argsText = typeof fn.arguments === "string" ? fn.arguments : JSON.stringify(fn.arguments ?? {});
-					if (!name) continue;
-					builder.add("toolResults", `${name} 调用`, tokensOf(name) + tokensOf(argsText));
-					if (typeof call.id === "string") calls.set(call.id, { name, argsText });
+					addToolCall(builder, calls, asString(call.id), asString(fn.name), argsText);
 				}
 			}
 			continue;
 		}
 		if (role === "tool") {
-			const id = asString(raw.tool_call_id);
-			const call = calls.get(id);
-			const content = contentText(raw.content);
-			classifyToolResult(builder, call?.name ?? (asString(raw.name) || "tool"), call?.argsText ?? "", content.text, content.images);
+			addToolResult(builder, calls, asString(raw.tool_call_id), asString(raw.name) || "tool", contentText(raw.content));
+			continue;
 		}
+		const content = contentText(raw.content);
+		if (role === "user") addMessageContent(builder, "user", content);
+		else addMessageContent(builder, role || "other", content);
 	}
 	const toolNames = parseTools(builder, payload.tools);
 	parseSystem(builder, systemTexts, options, toolNames);
+	return true;
 }
 
 function parseResponsesPayload(builder: SnapshotBuilder, payload: JsonRecord, options: SnapshotOptions): boolean {
+	if (payload.input === undefined) return false;
 	const systemTexts: string[] = [];
 	if (typeof payload.instructions === "string") systemTexts.push(payload.instructions);
-	const calls = new Map<string, { name: string; argsText: string }>();
+	const calls: ToolCalls = new Map();
 	const input = payload.input;
 	const items = typeof input === "string" ? [{ role: "user", content: input }] : Array.isArray(input) ? input : [];
 	for (const raw of items) {
@@ -434,19 +447,12 @@ function parseResponsesPayload(builder: SnapshotBuilder, payload: JsonRecord, op
 		const type = asString(raw.type);
 		const role = asString(raw.role);
 		if (type === "function_call" || type === "custom_tool_call") {
-			const name = asString(raw.name);
 			const argsText = typeof raw.arguments === "string" ? raw.arguments : asString(raw.input) || JSON.stringify(raw.arguments ?? {});
-			if (name) {
-				builder.add("toolResults", `${name} 调用`, tokensOf(name) + tokensOf(argsText));
-				const id = asString(raw.call_id) || asString(raw.id);
-				if (id) calls.set(id, { name, argsText });
-			}
+			addToolCall(builder, calls, asString(raw.call_id) || asString(raw.id), asString(raw.name), argsText);
 			continue;
 		}
 		if (type === "function_call_output" || type === "custom_tool_call_output") {
-			const call = calls.get(asString(raw.call_id));
-			const output = contentText(raw.output);
-			classifyToolResult(builder, call?.name ?? "tool", call?.argsText ?? "", output.text, output.images);
+			addToolResult(builder, calls, asString(raw.call_id), "tool", contentText(raw.output));
 			continue;
 		}
 		if (type === "reasoning") {
@@ -461,58 +467,39 @@ function parseResponsesPayload(builder: SnapshotBuilder, payload: JsonRecord, op
 			systemTexts.push(contentText(raw.content).text);
 			continue;
 		}
-		if (role === "user" || role === "assistant") {
-			const content = contentText(raw.content);
-			addText(builder, role, content.text);
-			addImages(builder, content.images);
-			if (content.thinking) builder.add("messages", "思考内容", tokensOf(content.thinking));
-			continue;
-		}
-		const content = contentText(raw.content);
-		if (content.text) addText(builder, "user", content.text);
-		addImages(builder, content.images);
+		addMessageContent(builder, role || "other", contentText(raw.content));
 	}
 	const toolNames = parseTools(builder, payload.tools);
 	parseSystem(builder, systemTexts, options, toolNames);
-	return typeof payload.previous_response_id === "string" && payload.previous_response_id.length > 0;
+	return true;
 }
 
-function parseAnthropicPayload(builder: SnapshotBuilder, payload: JsonRecord, options: SnapshotOptions): void {
+function parseAnthropicPayload(builder: SnapshotBuilder, payload: JsonRecord, options: SnapshotOptions): boolean {
+	if (!Array.isArray(payload.messages)) return false;
 	const systemTexts: string[] = [];
 	if (typeof payload.system === "string") systemTexts.push(payload.system);
 	else if (Array.isArray(payload.system)) {
 		for (const block of payload.system) if (isRecord(block)) systemTexts.push(asString(block.text));
 	}
-	const messages = Array.isArray(payload.messages) ? payload.messages : [];
-	const calls = new Map<string, { name: string; argsText: string }>();
-	for (const raw of messages) {
+	const calls: ToolCalls = new Map();
+	for (const raw of payload.messages) {
 		if (!isRecord(raw)) continue;
 		const role = asString(raw.role);
 		const blocks = typeof raw.content === "string" ? [{ type: "text", text: raw.content }] : Array.isArray(raw.content) ? raw.content : [];
 		for (const block of blocks) {
 			if (!isRecord(block)) continue;
 			const type = asString(block.type);
-			if (type === "text") addText(builder, role === "assistant" ? "assistant" : "user", asString(block.text));
+			if (type === "text") addText(builder, role === "assistant" ? "assistant" : role === "user" ? "user" : role || "other", asString(block.text));
 			else if (type === "thinking") builder.add("messages", "思考内容", tokensOf(asString(block.thinking)));
 			else if (type === "redacted_thinking") builder.add("messages", "推理回放（加密）", 0, true);
 			else if (type === "image") builder.addImages(1);
-			else if (type === "tool_use") {
-				const name = asString(block.name);
-				const argsText = JSON.stringify(block.input ?? {});
-				if (name) {
-					builder.add("toolResults", `${name} 调用`, tokensOf(name) + tokensOf(argsText));
-					const id = asString(block.id);
-					if (id) calls.set(id, { name, argsText });
-				}
-			} else if (type === "tool_result") {
-				const call = calls.get(asString(block.tool_use_id));
-				const content = contentText(block.content);
-				classifyToolResult(builder, call?.name ?? "tool", call?.argsText ?? "", content.text, content.images);
-			}
+			else if (type === "tool_use") addToolCall(builder, calls, asString(block.id), asString(block.name), JSON.stringify(block.input ?? {}));
+			else if (type === "tool_result") addToolResult(builder, calls, asString(block.tool_use_id), "tool", contentText(block.content));
 		}
 	}
 	const toolNames = parseTools(builder, payload.tools);
 	parseSystem(builder, systemTexts, options, toolNames);
+	return true;
 }
 
 /** 解析发送前可见的 provider 载荷；不支持或无法识别的协议返回 undefined。 */
@@ -520,20 +507,23 @@ export function parseRequestSnapshot(payload: unknown, options: SnapshotOptions 
 	if (!isRecord(payload)) return undefined;
 	const builder = new SnapshotBuilder(options.model);
 	const api = (options.api ?? "").toLowerCase();
-	let partial = false;
-	if (api.includes("anthropic")) {
-		parseAnthropicPayload(builder, payload, options);
-	} else if (api.includes("responses") || payload.input !== undefined) {
-		partial = parseResponsesPayload(builder, payload, options);
-	} else if (Array.isArray(payload.messages)) {
-		parseChatPayload(builder, payload, options);
-	} else if (payload.system !== undefined) {
-		parseAnthropicPayload(builder, payload, options);
+	let ok = false;
+	if (!api) {
+		if (Array.isArray(payload.messages)) ok = payload.system !== undefined ? parseAnthropicPayload(builder, payload, options) : parseChatPayload(builder, payload, options);
+		else if (payload.input !== undefined) ok = parseResponsesPayload(builder, payload, options);
+	} else if (api.includes("anthropic")) {
+		ok = parseAnthropicPayload(builder, payload, options);
+	} else if (api.includes("responses")) {
+		ok = parseResponsesPayload(builder, payload, options);
+	} else if (api.includes("completions") || api.includes("chat") || api.includes("openai")) {
+		if (payload.input !== undefined) ok = parseResponsesPayload(builder, payload, options);
+		else if (Array.isArray(payload.messages)) ok = parseChatPayload(builder, payload, options);
 	} else {
 		return undefined;
 	}
+	if (!ok) return undefined;
 	const snapshot = builder.finish();
-	if (partial) snapshot.partial = true;
+	if (typeof payload.previous_response_id === "string" && payload.previous_response_id.length > 0) snapshot.partial = true;
 	return snapshot;
 }
 

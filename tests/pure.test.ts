@@ -2532,6 +2532,7 @@ test("context snapshot：Magpie 字符口径、快照分类、实报校准与 up
 			] },
 			{ role: "tool", tool_call_id: "call-1", content: "FILE-BODY" },
 			{ role: "user", content: [{ type: "text", text: "The following is a summary of a branch that this conversation came back from:\n\n<summary>\nBRANCH-SUMMARY\n</summary>" }, { type: "image_url", image_url: { url: "data:image/png;base64,AAA" } }] },
+			{ role: "custom", content: "CUSTOM-ROLE-TEXT" },
 		],
 		tools: [
 			{ type: "function", function: { name: "read", description: "Read file contents", parameters: { type: "object" } } },
@@ -2559,7 +2560,10 @@ test("context snapshot：Magpie 字符口径、快照分类、实报校准与 up
 	assert.match(JSON.stringify(byKey.get("messages")), /助手回复/);
 	assert.match(JSON.stringify(byKey.get("toolResults")), /read 调用/);
 	assert.match(JSON.stringify(byKey.get("other")), /分支摘要/);
+	assert.match(JSON.stringify(byKey.get("other")), /其他消息/);
 	assert.doesNotMatch(JSON.stringify(snapshot), /powershell/);
+	assert.equal(parseRequestSnapshot(payload, { api: "google-generative-ai" }), undefined);
+	assert.equal(parseRequestSnapshot({ input: [] }, { api: "google-generative-ai" }), undefined);
 	const scaled = calibrateSnapshot(snapshot, 1_000);
 	assert.equal(scaled.calibrated, true);
 	assert.equal(scaled.countedInput, 1_000);
@@ -2572,7 +2576,7 @@ test("context snapshot：Magpie 字符口径、快照分类、实报校准与 up
 	const upstreamCategory = upstream.categories.find((category) => category.key === "upstream");
 	assert.equal(upstreamCategory?.tokens, estimated + 1_024);
 	assert.equal(upstream.categories.find((category) => category.key === "system")?.tokens, byKey.get("system")?.tokens);
-	const partial = parseRequestSnapshot({ ...payload, previous_response_id: "resp-old" }, { api: "openai-responses" });
+	const partial = parseRequestSnapshot({ input: [], previous_response_id: "resp-old" }, { api: "openai-responses" });
 	assert.equal(partial?.partial, true);
 	assert.equal(calibrateSnapshot(partial!, 5_000).calibrated, false);
 	const anthropic = parseRequestSnapshot({
