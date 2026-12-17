@@ -242,6 +242,30 @@ test("B11 thinking：统一窗口运行尾 4，完成态提示+3尾行", () => {
 	assert.ok(expandedLines[0].includes("思考"), `展开态标题仍应有「思考」：${expandedLines[0]}`);
 });
 
+test("思考块：折叠预览的 ⎿ 与工具块同列，正文缩进与宽度口径一致", () => {
+	const comp = new piMain.AssistantMessageComponent({
+		content: [{ type: "thinking", thinking: "第一行思考\n第二行思考" }],
+		timestamp: 616,
+	});
+	const thinking = comp.render(80).map(strip).filter((line) => line.trim() !== "");
+	const thinkingConnector = thinking.find((line) => line.includes("⎿")) ?? "";
+	const thinkingBody = thinking.find((line) => line.includes("第一行思考")) ?? "";
+	assert.equal(thinkingConnector.indexOf("⎿"), 3, `思考块 ⎿ 应在第 3 列：${JSON.stringify(thinkingConnector)}`);
+	assert.equal(thinkingBody.indexOf("第一行思考"), 6, `思考正文应在第 6 列：${JSON.stringify(thinkingBody)}`);
+
+	const panel = resolvePanel("bash", () => undefined);
+	const ctx = panelContext({ args: { command: "echo hi" }, state: {} });
+	const tool = panel
+		.renderResult({ content: [{ type: "text", text: "第一行输出\n第二行输出" }] }, { expanded: false, isPartial: false }, theme, ctx)
+		.render(80)
+		.map(strip)
+		.filter((line) => line.trim() !== "");
+	const toolConnector = tool.find((line) => line.includes("⎿")) ?? "";
+	const toolBody = tool.find((line) => line.includes("第一行输出")) ?? "";
+	assert.equal(thinkingConnector.indexOf("⎿"), toolConnector.indexOf("⎿"), "思考块与工具块连接符必须同列");
+	assert.equal(thinkingBody.indexOf("第一行思考"), toolBody.indexOf("第一行输出"), "思考块与工具块正文必须同列");
+});
+
 test("折叠提示：思考块也带「… 还有 N 行（键位 展开）」，且不占 12 行正文", () => {
 	const thinking = Array.from({ length: 20 }, (_, i) => `第 ${i + 1} 步：继续推理`).join("\n");
 	const comp = new piMain.AssistantMessageComponent({

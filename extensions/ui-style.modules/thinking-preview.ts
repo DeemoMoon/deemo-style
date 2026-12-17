@@ -31,6 +31,7 @@ import type {
 	BlockClock,
 } from "./block-clock.ts";
 import {
+	contentWidthOf,
 	ICON_THINKING,
 	ITALIC_OFF,
 	MUTED_ITALIC,
@@ -38,9 +39,9 @@ import {
 	PALETTE_THINK,
 	PREVIEW_CONNECTOR_FIRST,
 	PREVIEW_CONNECTOR_REST,
-	PREVIEW_CONNECTOR_WIDTH,
 	RESET_FG,
 	sgr,
+	UI_INDENT,
 } from "./theme.ts";
 import { textVersion } from "./content-version.ts";
 import { resetRenderedLines } from "./render-stats.ts";
@@ -277,7 +278,8 @@ class ThinkingBodyView extends CachedView {
 		const lines: string[] = [];
 		const finished = this.finished;
 
-		const contentWidth = Math.max(1, width - PREVIEW_CONNECTOR_WIDTH);
+		// 与工具块同一口径：扣掉块缩进、连接符；运行中额外预留光标 1 列。
+		const contentWidth = contentWidthOf(width, { extra: finished ? 0 : 1 });
 		// 只取最后两段、每段再截尾部，避免每帧 join/wrap 整条思考链。
 		const parts = this.texts
 			.slice(-THINKING_TAIL_TEXTS)
@@ -298,7 +300,7 @@ class ThinkingBodyView extends CachedView {
 			if (segments.length === 0) return;
 			segments.forEach((segment, index) => {
 				const prefix = firstLine && index === 0 ? PREVIEW_CONNECTOR_FIRST : PREVIEW_CONNECTOR_REST;
-				lines.push(`${prefix}${segment}`);
+				lines.push(`${UI_INDENT}${prefix}${segment}`);
 			});
 			firstLine = false;
 		};

@@ -2,6 +2,11 @@
 
 ## [未发布]
 
+### 思考块连接符对齐
+
+- 思考块折叠预览补齐 `UI_INDENT`，并改用与工具块相同的 `contentWidthOf()` 宽度口径；`⎿` 与正文左边缘现在和工具块同列。
+- 新增回归断言：思考块与工具块的 `⎿` 列和正文列一致。
+
 ### 部署布局改为单目录
 
 - `scripts/sync-to-live.sh` 把仓库 `extensions/ui-style.ts` 映射为 `<agent>/extensions/deemo-style/index.ts`，把 `extensions/ui-style.modules/*.ts` 映射到 `deemo-style/ui-style.modules/`；同步时清理旧的平铺部署，标记写入 `deemo-style/.deployed-from-ui-style`。
