@@ -61,8 +61,9 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `infobar.ts` | 输入框上方信息条；速度图标 3 档字形**各配一色**（≤60 慢 = 警告橙 / 61~150 正常 = 成功绿 / ≥151 过快 = 错误红，与上下文阈值同一语言：绿正常、橙偏低、红过快/错误）；沙漏不上色 |
 | `statusline.ts` | 输入框下方状态栏；**第一行左右两块等宽对称**（以左侧元信息宽度为标准）：左 = 模型/思考/缓存（贴左），右 = 上下文百分比 + 色条（贴右），中间留空；第二行会话名/git/目录 + `Skill(已载/启用/总)`（原第三行并入，技能只报计数不铺名字）。档位文字不上色，命中率只在 ≥90% 高亮，上下文百分比与色条同色 |
 | `skill-status.ts` | **技能三态 + 状态栏计数**（纯逻辑 + 着色）：`disabled` 未启用 / `enabled` 启用（仅名+述）/ `loaded` 完全加载；`buildSkillStatuses()`（扫描清单 + 已载集合 → 三态，含「清单未到」与「清单外仍加载」两条兑底）/ `countSkillStates()`（三态 → `{loaded, enabled, total}`，`enabled` **不含已载**）/ `formatSkillCounts()`（`Skill(1/2/3)`，只给 loaded 上绿，未知写 `-`、真零回空串）/ `extractLoadedSkillNames()`（从 `<skill>` 块认出已载技能） |
-| `context-panel.ts` | **上下文占用面板**（`/context` 命令，只读浮层，内宽默认 90、窄终端按列宽收缩）：Pi 已用估算与最近实报输入 + 16×9 网格 + 七类汇总 + 压缩预留/剩余 + 三列明细；实报输入和顶层函数工具来自与当前分支助手回复匹配的 OpenAI Responses 完成回显，缺字段时独立降级 |
-| `context-panel-view.ts` | 上下文面板**纯逻辑**：格子分配（最大余数）、占窗口百分比、Top 8 + 其余、明细三列 |
+| `context-panel.ts` | **上下文占用面板**（`/context` 命令，只读浮层，内宽默认 90、窄终端按列宽收缩）：Pi 已用估算与最近实报输入 + 16×9 网格 + 七类汇总 + 压缩预留/剩余 + 三列明细；从 `before_provider_request` 捕获发送前快照，收到助手回复后用实报输入校准，压缩/切分支/切换会话清除旧快照 |
+| `context-panel-view.ts` | 上下文面板**纯逻辑**：格子分配（最大余数）、占窗口百分比、Top 8 + 其余、明细三列；支持估算/未知/未核实和可选 `upstream` |
+| `context-snapshot.ts` | 发送前请求快照解析（OpenAI Responses / Chat Completions / Anthropic）、Magpie 口径估算、实报输入校准与 `upstream` 单列 |
 | `resources-panel.ts` | **技能 / 扩展 / MCP 面板**（`alt+r`，只读浮层）：技能按已载/启用/未启用三组全列（已载显示正文大小、启用显示描述大小、未启用灰色无大小）、扩展与 MCP 仅在贡献工具时带工具数与声明大小；打开时取一次快照 |
 | `resources-panel-view.ts` | 资源面板**纯逻辑**：三态分组与字母序、`<skill>` 块正文体量、扩展/MCP 工具归因与声明大小、按宽度换行 |
 | `levels.ts` | 思考档位（顺序 / 模型能力过滤），状态栏与信息面板共用；`thinkingBorderRgb()` 给出**输入框边框**的四档颜色（off 默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红，用思考档位专用常量 `THINKING_BORDER_*`，不与状态三色共用），档位文字本身不上色 |

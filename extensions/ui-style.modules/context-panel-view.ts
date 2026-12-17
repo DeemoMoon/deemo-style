@@ -1,8 +1,8 @@
 /**
  * 上下文占用面板（`/context` 命令）的纯逻辑与渲染。
  *
- * 输入：可核实条目的字符量、窗口、Pi 已用估算和压缩预留。各类独立粗估；
- * 没有证据的格子留白，不按已用估算补齐明细。
+ * 输入：发送前快照估算/校准后的分类 token、窗口、Pi 已用估算和压缩预留。
+ * 未核实、未知和部分已知分别显示，不按已用估算补齐明细。
  * 这里只做纯函数，不碰 pi 运行时，方便单测。
  */
 
@@ -12,19 +12,23 @@ import { CONTEXT_PART_COLORS } from "./context-breakdown.ts";
 import { PALETTE_MUTED, fg24 } from "./theme.ts";
 import { formatTokens, tokText } from "./text.ts";
 
-export type ContextCategoryKey = "system" | "files" | "tools" | "toolResults" | "skills" | "messages" | "other";
+export type ContextCategoryKey = "system" | "files" | "tools" | "toolResults" | "skills" | "messages" | "other" | "upstream";
 
 export interface ContextItemInput {
 	label: string;
-	chars: number;
+	chars?: number;
+	tokens?: number;
+	unknown?: boolean;
 }
 
 export interface ContextCategoryInput {
 	key: ContextCategoryKey;
 	label: string;
-	chars: number;
+	chars?: number;
+	tokens?: number;
 	items: readonly ContextItemInput[];
 	unverified?: boolean;
+	unknown?: boolean;
 }
 
 export interface ContextPanelInput {
@@ -36,6 +40,8 @@ export interface ContextPanelInput {
 	/** 压缩预留 token；拿不到设置传 null。 */
 	reserveTokens: number | null;
 	compactionEnabled?: boolean;
+	detailNote?: string;
+	calibrated?: boolean;
 }
 
 export interface ContextCategoryModel {
@@ -44,9 +50,10 @@ export interface ContextCategoryModel {
 	chars: number;
 	tokens: number;
 	percent: number;
-	items: { label: string; tokens: number; percent: number; chars: number }[];
+	items: { label: string; tokens: number; percent: number; chars: number; unknown?: boolean }[];
 	cells: number;
 	unverified?: boolean;
+	unknown?: boolean;
 }
 
 export interface ContextPanelModel {
@@ -64,6 +71,8 @@ export interface ContextPanelModel {
 	/** 16 × 9 = 144 个格子：类别下标 / -1 预留 / -2 剩余 / -3 未着色。 */
 	grid: number[];
 	compactionEnabled?: boolean;
+	detailNote?: string;
+	calibrated?: boolean;
 }
 
 const CATEGORY_COLORS: Record<ContextCategoryKey, readonly [number, number, number]> = {
@@ -74,6 +83,7 @@ const CATEGORY_COLORS: Record<ContextCategoryKey, readonly [number, number, numb
 	skills: CONTEXT_PART_COLORS.skills,
 	messages: CONTEXT_PART_COLORS.user,
 	other: CONTEXT_PART_COLORS.other,
+	upstream: CONTEXT_PART_COLORS.other,
 };
 
 // 网格 16 列 × 9 行：行数与右侧汇总（7 类 + 预留 + 剩余）齐平。
@@ -106,16 +116,17 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 	const categories = input.categories;
 	const baseTokens = input.usedTokens;
 	const models: ContextCategoryModel[] = categories.map((category) => {
-		const tokens = category.unverified ? 0 : Math.ceil(category.chars / 4);
+		const tokens = category.unverified ? 0 : (category.tokens ?? Math.ceil((category.chars ?? 0) / 4));
 		return {
 			key: category.key,
 			label: category.label,
-			chars: category.chars,
+			chars: category.chars ?? 0,
 			tokens,
 			percent: windowTokens > 0 ? (tokens / windowTokens) * 100 : 0,
 			items: [],
 			cells: 0,
 			unverified: category.unverified,
+			unknown: category.unknown,
 		};
 	});
 	models.sort((a, b) => b.tokens - a.tokens || a.key.localeCompare(b.key));
@@ -149,23 +160,25 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 	models.forEach((model) => {
 		const category = categories.find((entry) => entry.key === model.key)!;
 		const items = model.unverified ? [] : [...category.items]
-			.filter((item) => item.chars > 0)
-			.sort((a, b) => b.chars - a.chars);
+			.map((item) => ({ ...item, tokens: item.tokens ?? Math.ceil((item.chars ?? 0) / 4), chars: item.chars ?? 0 }))
+			.filter((item) => item.tokens > 0 || item.unknown)
+			.sort((a, b) => b.tokens - a.tokens || a.label.localeCompare(b.label));
 		const limit = model.key === "skills" || model.key === "tools" ? TOP_ITEMS : Number.POSITIVE_INFINITY;
 		const head = items.slice(0, limit);
 		const rest = items.slice(limit);
 		const converted = head.map((item) => {
-			const tokens = Math.ceil(item.chars / 4);
+			const tokens = item.tokens;
 			return {
 				label: item.label,
 				chars: item.chars,
 				tokens,
 				percent: windowTokens > 0 ? (tokens / windowTokens) * 100 : 0,
+				...(item.unknown ? { unknown: true } : {}),
 			};
 		});
 		if (rest.length > 0) {
 			const restChars = rest.reduce((acc, item) => acc + item.chars, 0);
-			const tokens = Math.ceil(restChars / 4);
+			const tokens = rest.reduce((acc, item) => acc + item.tokens, 0);
 			converted.push({
 				label: `其余 ${rest.length} 个合计`,
 				chars: restChars,
@@ -190,6 +203,8 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 		freeCells,
 		grid,
 		compactionEnabled: input.compactionEnabled,
+		detailNote: input.detailNote,
+		calibrated: input.calibrated,
 	};
 }
 
@@ -222,8 +237,12 @@ function gridLines(model: ContextPanelModel, theme: Theme): string[] {
 function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
 	const lines = model.categories.map((category) => {
 		const swatch = fg24(CATEGORY_COLORS[category.key], "⛁");
-		const size = category.unverified ? "未核实" : `≈${tokText(category.tokens)}`;
-		const percent = category.unverified ? "--" : `≈${pct(category.percent)}`;
+		const size = category.unverified
+			? "未核实"
+			: category.unknown
+				? (category.tokens > 0 ? `≈${formatTokens(category.tokens)}+未知` : "未知")
+				: `≈${tokText(category.tokens)}`;
+		const percent = category.unverified || (category.unknown && category.tokens === 0) ? "--" : `≈${pct(category.percent)}`;
 		return `${swatch} ${padRight(category.label, 12)}${" ".repeat(Math.max(0, 10 - visibleWidth(size)))}${size}${percent.padStart(7)}`;
 	});
 	const reserveSwatch = fg24(PALETTE_MUTED, "⛀");
@@ -245,7 +264,7 @@ function columnWidthOf(width: number): number {
 }
 
 function detailLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
-	const lines: string[] = ["明细（仅核实已回显的顶层函数工具；≈ 为粗估）"];
+	const lines: string[] = [model.detailNote ?? "明细（≈ 为估算）"];
 	const columnWidth = columnWidthOf(width);
 	// 每个类别按位置三列排（每行三项）。**列** = 位置列；每列内部再按
 	// 名字/大小/百分比三个字段对齐：字段宽度 = 该位置列内该字段的最长值。
@@ -253,11 +272,17 @@ function detailLines(model: ContextPanelModel, width: number, theme: Theme): str
 	const split = (field: { name: string; size: string; pct: string }) => field;
 	for (const category of model.categories) {
 		if (category.unverified) continue;
-		lines.push(`${category.label} ≈${formatTokens(category.tokens)} · ≈${pct(category.percent)}`);
+		const categorySize = category.unknown
+			? (category.tokens > 0 ? `≈${formatTokens(category.tokens)}+未知` : "未知")
+			: `≈${formatTokens(category.tokens)}`;
+		const categoryPct = category.unknown && category.tokens === 0 ? "--" : `≈${pct(category.percent)}`;
+		lines.push(`${category.label} ${categorySize} · ${categoryPct}`);
 		const fields = category.items.map((item) => ({
 			name: item.label,
-			size: `≈${formatTokens(item.tokens)}`,
-			pct: `≈${pct(item.percent)}`,
+			size: item.unknown
+				? (item.tokens > 0 ? `≈${formatTokens(item.tokens)}+未知` : "未知")
+				: `≈${formatTokens(item.tokens)}`,
+			pct: item.unknown && item.tokens === 0 ? "--" : `≈${pct(item.percent)}`,
 		}));
 		const rows: Array<Array<{ name: string; size: string; pct: string }>> = [];
 		for (let i = 0; i < fields.length; i += 3) rows.push(fields.slice(i, i + 3));

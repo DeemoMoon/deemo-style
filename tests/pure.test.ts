@@ -152,6 +152,7 @@ import {
 	IMAGE_CHARS,
 } from "../extensions/ui-style.modules/context-breakdown.ts";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
+import { tokensOf, parseRequestSnapshot, calibrateSnapshot } from "../extensions/ui-style.modules/context-snapshot.ts";
 import {
 	buildSkillStatuses,
 	countSkillStates,
@@ -2509,6 +2510,101 @@ test("resources panel：渲染不超宽、已载取成功色、未启用取唯�
 	assert.ok(raw.includes(sgr(PALETTE_MUTED)), "未启用应为唯一灰 PALETTE_MUTED");
 	assert.ok(!raw.includes("\x1b[38;2;95;191;127m"), "已载不再用旧工具绿 ACCENT_GREEN");
 	assert.ok(!raw.includes("\x1b[38;2;128;128;128m"), "未启用不再用旧灰 MUTED");
+});
+
+test("context snapshot：Magpie 字符口径、快照分类、实报校准与 upstream", async () => {
+	assert.equal(tokensOf("abcdefgh"), 2);
+	assert.equal(tokensOf("你好abc"), 3);
+	const system = [
+		"<preamble>preamble</preamble>",
+		"<tools>\n- read: Read file contents\n- bash: Execute bash commands\n</tools>",
+		"<rules>\n- Use read to examine files instead of cat or sed.\n- Be concise in your responses\n</rules>",
+		"<project_context>\n<project_instructions path=\"/home/u/.pi/agent/AGENTS.md\">\nUSER-BODY\n</project_instructions>\n<project_instructions path=\"/work/proj/AGENTS.md\">\nPROJECT-BODY\n</project_instructions>\n</project_context>",
+		"<skills>\n<available_skills>\n  <skill>\n    <name>review</name>\n    <description>Review the diff</description>\n    <location>/work/proj/.agents/skills/review/SKILL.md</location>\n  </skill>\n</available_skills>\n</skills>",
+		"<extra_prompt>EXT-BODY</extra_prompt>",
+	].join("\n");
+	const payload = {
+		messages: [
+			{ role: "system", content: system },
+			{ role: "user", content: "hello" },
+			{ role: "assistant", content: "answer", reasoning_content: "thought", tool_calls: [
+				{ id: "call-1", type: "function", function: { name: "read", arguments: "{\"path\":\"/work/proj/README.md\"}" } },
+			] },
+			{ role: "tool", tool_call_id: "call-1", content: "FILE-BODY" },
+			{ role: "user", content: [{ type: "text", text: "The following is a summary of a branch that this conversation came back from:\n\n<summary>\nBRANCH-SUMMARY\n</summary>" }, { type: "image_url", image_url: { url: "data:image/png;base64,AAA" } }] },
+		],
+		tools: [
+			{ type: "function", function: { name: "read", description: "Read file contents", parameters: { type: "object" } } },
+			{ type: "function", function: { name: "bash", description: "Execute bash commands", parameters: { type: "object" } } },
+		],
+	};
+	const snapshot = parseRequestSnapshot(payload, {
+		api: "openai-completions", model: "gpt-6-luna", cwd: "/work/proj",
+		toolSnippets: { read: "Read file contents", bash: "Execute bash commands" },
+		toolGuidelines: { read: ["Use read to examine files instead of cat or sed."] },
+		extensionSections: ["extra_prompt"],
+	});
+	assert.ok(snapshot);
+	const byKey = new Map(snapshot.categories.map((category) => [category.key, category]));
+	assert.match(JSON.stringify(byKey.get("system")), /Pi 内置系统提示词/);
+	assert.match(JSON.stringify(byKey.get("system")), /用户级 AGENTS\.md/);
+	assert.match(JSON.stringify(byKey.get("system")), /项目级 AGENTS\.md/);
+	assert.match(JSON.stringify(byKey.get("system")), /扩展 · extra_prompt/);
+	assert.match(JSON.stringify(byKey.get("skills")), /review/);
+	assert.match(JSON.stringify(byKey.get("tools")), /read/);
+	assert.match(JSON.stringify(byKey.get("tools")), /bash/);
+	assert.match(JSON.stringify(byKey.get("files")), /README\.md/);
+	assert.match(JSON.stringify(byKey.get("files")), /图片 ×1/);
+	assert.match(JSON.stringify(byKey.get("messages")), /思考内容/);
+	assert.match(JSON.stringify(byKey.get("messages")), /助手回复/);
+	assert.match(JSON.stringify(byKey.get("toolResults")), /read 调用/);
+	assert.match(JSON.stringify(byKey.get("other")), /分支摘要/);
+	assert.doesNotMatch(JSON.stringify(snapshot), /powershell/);
+	const scaled = calibrateSnapshot(snapshot, 1_000);
+	assert.equal(scaled.calibrated, true);
+	assert.equal(scaled.countedInput, 1_000);
+	assert.equal(scaled.categories.reduce((sum, category) => sum + category.tokens, 0), 1_000);
+	const zero = calibrateSnapshot(snapshot, 0);
+	assert.equal(zero.calibrated, true);
+	assert.equal(zero.categories.reduce((sum, category) => sum + category.tokens, 0), 0);
+	const estimated = snapshot.estimatedTokens;
+	const upstream = calibrateSnapshot(snapshot, estimated * 2 + 1_024);
+	const upstreamCategory = upstream.categories.find((category) => category.key === "upstream");
+	assert.equal(upstreamCategory?.tokens, estimated + 1_024);
+	assert.equal(upstream.categories.find((category) => category.key === "system")?.tokens, byKey.get("system")?.tokens);
+	const partial = parseRequestSnapshot({ ...payload, previous_response_id: "resp-old" }, { api: "openai-responses" });
+	assert.equal(partial?.partial, true);
+	assert.equal(calibrateSnapshot(partial!, 5_000).calibrated, false);
+	const anthropic = parseRequestSnapshot({
+		system: [{ type: "text", text: "SYS" }],
+		messages: [
+			{ role: "user", content: [{ type: "text", text: "hi" }, { type: "image", source: { type: "base64", data: "AAA" } }] },
+			{ role: "assistant", content: [{ type: "tool_use", id: "u", name: "read", input: { path: "/p/X" } }] },
+			{ role: "user", content: [{ type: "tool_result", tool_use_id: "u", content: "FILE" }] },
+		],
+		tools: [{ name: "read", description: "d", input_schema: { type: "object" } }],
+	}, { api: "anthropic-messages", model: "claude" });
+	assert.ok(anthropic);
+	assert.match(JSON.stringify(anthropic.categories.find((category) => category.key === "files")), /\/p\/X/);
+	assert.match(JSON.stringify(anthropic.categories.find((category) => category.key === "files")), /图片 ×1/);
+	assert.match(JSON.stringify(anthropic.categories.find((category) => category.key === "tools")), /read/);
+});
+
+test("context snapshot：未知模型图片与加密推理标未知，不伪装为零", () => {
+	const snapshot = parseRequestSnapshot({
+		input: [
+			{ role: "user", content: [{ type: "input_image", image_url: "data:image/png;base64,AAA" }] },
+			{ type: "reasoning", encrypted_content: "OPAQUE" },
+		],
+		tools: [],
+	}, { api: "openai-responses", model: "unknown-model" });
+	assert.ok(snapshot);
+	const files = snapshot.categories.find((category) => category.key === "files");
+	const messages = snapshot.categories.find((category) => category.key === "messages");
+	assert.equal(files?.unknown, true);
+	assert.equal(files?.tokens, 0);
+	assert.equal(messages?.unknown, true);
+	assert.equal(messages?.items.some((item) => item.unknown && item.tokens === 0), true);
 });
 
 test("context panel：独立估算不摊总量，未核实空间既不着色也不是剩余", async () => {

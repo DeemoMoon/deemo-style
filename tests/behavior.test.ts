@@ -3108,7 +3108,7 @@ test("对外只注册 alt+i / alt+r / alt+h / alt+c 快捷键与 /context / /his
 	assert.deepEqual([...commands.keys()], ["context", "history"], "只应注册 /context 与 /history 命令");
 });
 
-test("上下文面板：只列有回显证据的工具，压缩和切换分支清除旧明细", async () => {
+test("上下文面板：按发送前快照分类，按实报输入校准并单列 upstream", async () => {
 	const on = new Map();
 	const localCommands = new Map();
 	const { setupContextPanel } = await jiti.import("../extensions/ui-style.modules/context-panel.ts");
@@ -3117,14 +3117,17 @@ test("上下文面板：只列有回显证据的工具，压缩和切换分支�
 		registerCommand(name, command) { localCommands.set(name, command); },
 		getAllTools: () => [{ name: "powershell", description: "Never sent" }],
 	});
-	const m = { role: "assistant", provider: "openai", api: "openai-responses", model: "demo", responseId: "resp-1", stopReason: "stop" };
-	const attrs = { provider: "openai", api: "openai-responses", model: "demo" };
-	const tui = { requestRender() {}, terminal: { rows: 100 } };
+	const tui = { requestRender() {}, terminal: { rows: 120 } };
 	let component, sessionId = "session";
 	const ctx = {
-		mode: "tui", model: { id: "demo", contextWindow: 200_000 },
-		sessionManager: { getSessionId: () => sessionId, getLeafId: () => "leaf", buildSessionProjection: () => ({ messages: [m] }) },
+		mode: "tui", cwd: "/work/project", model: { id: "gpt-6-luna", api: "openai-responses", contextWindow: 200_000 },
+		sessionManager: { getSessionId: () => sessionId, getLeafId: () => "leaf", buildSessionProjection: () => ({ messages: [] }) },
 		getContextUsage: () => ({ tokens: 1200, contextWindow: 200_000 }),
+		getSystemPromptOptions: () => ({
+			toolSnippets: { read: "Read file contents", codemode: "Run JavaScript" },
+			toolGuidelines: { read: ["Use read to examine files instead of cat or sed."], codemode: ["Use codemode to batch independent tool calls."] },
+			sections: { preamble: "", tools: "", rules: "", docs: "", project_context: "", skills: "", model: "", cwd: "", extra_prompt: "" },
+		}),
 		ui: { theme, custom: (factory) => { component = factory(tui, theme, {}, () => {}); return Promise.resolve(); } },
 	};
 	const emit = async (type, fields = {}) => await on.get(type)?.({ type, ...fields }, ctx);
@@ -3132,60 +3135,134 @@ test("上下文面板：只列有回显证据的工具，压缩和切换分支�
 		await localCommands.get("context").handler("", ctx);
 		return strip(component.render(92).join("\n"));
 	}
-	const tools = [
-		{ type: "function", name: "declared_reader", description: "Available without a single call", parameters: { type: "object" } },
-		{ type: "function", name: "mcp__demo__catalog", description: "Available MCP catalog" },
-	];
-	const echo = async (id, echoed = tools, attrsOverride = {}, usage) => await emit("provider_stream_event", { ...attrs, ...attrsOverride,
-		data: { type: "response.completed", response: { id, status: "completed", tools: echoed, usage } },
-	});
-	assert.doesNotMatch(await render(), /powershell|declared_reader/);
-	for (const [id, override] of [["unrelated-summary", {}], [m.responseId, { provider: "other" }], [m.responseId, { model: "other" }]]) {
-		await echo(id, tools, override);
-		await emit("message_end", { message: m });
-		assert.doesNotMatch(await render(), /declared_reader/);
-	}
-	await echo(m.responseId);
-	await emit("message_end", { message: { ...m, stopReason: "error" } });
-	assert.doesNotMatch(await render(), /declared_reader/);
-	await echo(m.responseId, []);
-	await emit("message_end", { message: m });
-	const noUsage = await render();
-	assert.match(noUsage, /⛁ 工具\s+≈0/);
-	assert.match(noUsage, /最近实报输入 未知/);
-	for (const [input_tokens, displayed] of [[0, "0 tok"], [-1, "未知"], [1.5, "未知"], ["88", "未知"], [12_345, "12,345 tok"]]) {
-		await echo(m.responseId, null, {}, { input_tokens, output_tokens: 321, total_tokens: 12_666 });
-		await emit("message_end", { message: m });
-		const report = await render();
-		assert.ok(report.includes(`最近实报输入 ${displayed}`), report);
-		assert.match(report, /⛁ 工具\s+未核实/);
-	}
-	await echo(m.responseId, null, {}, { input_tokens: Number.MAX_SAFE_INTEGER });
-	await emit("message_end", { message: m });
-	await render();
-	const veryNarrow = strip(component.render(29).join("\n"));
-	assert.match(veryNarrow, /9,007,199,254,740,991 tok/);
-	await echo(m.responseId, tools, {}, { input_tokens: 12_345 });
-	await emit("message_end", { message: m });
-	const verified = await render();
-	assert.match(verified, /declared_reader/);
-	assert.match(verified, /mcp__demo__catalog/);
-	assert.doesNotMatch(verified, /powershell/);
-	sessionId = "other-session";
-	assert.doesNotMatch(await render(), /declared_reader/);
-	sessionId = "session";
-	for (const event of ["session_tree", "session_compact"]) {
-		await emit(event);
-		const stale = await render();
-		assert.match(stale, /未核实/);
-		assert.match(stale, /最近实报输入 未知/);
-		assert.doesNotMatch(stale, /powershell|declared_reader|mcp__demo__catalog|12,345/);
-		await echo(m.responseId, tools, {}, { input_tokens: 12_345 });
-		await emit("message_end", { message: m });
-	}
+	const system = [
+		"Pi preamble",
+		"<tools>",
+		"- read: Read file contents",
+		"- codemode: Run JavaScript",
+		"</tools>",
+		"<rules>",
+		"- Use read to examine files instead of cat or sed.",
+		"- Use codemode to batch independent tool calls.",
+		"- Be concise in your responses",
+		"</rules>",
+		"<project_context>",
+		"Project-specific instructions and guidelines:",
+		"<project_instructions path=\"/home/me/.pi/agent/AGENTS.md\">",
+		"USER-AGENTS-BODY",
+		"</project_instructions>",
+		"<project_instructions path=\"/work/project/AGENTS.md\">",
+		"PROJECT-AGENTS-BODY",
+		"</project_instructions>",
+		"</project_context>",
+		"<skills>",
+		"<available_skills>",
+		"  <skill>",
+		"    <name>review</name>",
+		"    <description>Review the diff</description>",
+		"    <location>/work/project/.agents/skills/review/SKILL.md</location>",
+		"  </skill>",
+		"</available_skills>",
+		"</skills>",
+		"<extra_prompt>EXTENSION-BODY</extra_prompt>",
+	].join("\n");
+	const payload = {
+		model: "gpt-6-luna",
+		input: [
+			{ role: "developer", content: system },
+			{ role: "user", content: [{ type: "input_text", text: "Please inspect" }] },
+			{ role: "assistant", content: [{ type: "output_text", text: "Sure" }] },
+			{ type: "function_call", call_id: "call-1", name: "read", arguments: "{\"path\":\"/work/project/README.md\"}" },
+			{ type: "function_call_output", call_id: "call-1", output: "README-FILE-BODY" },
+			{ type: "function_call", call_id: "call-2", name: "codemode", arguments: "{\"code\":\"return 1\"}" },
+			{ type: "function_call_output", call_id: "call-2", output: "CODEMODE-BODY" },
+			{ role: "user", content: [{ type: "input_text", text: "The conversation history before this point was compacted into the following summary:\n\n<summary>\nSUMMARY-BODY\n</summary>" }] },
+			{ type: "reasoning", encrypted_content: "OPAQUE", summary: [{ type: "summary_text", text: "visible thought" }] },
+		],
+		tools: [
+			{ type: "function", name: "read", description: "Read file contents", parameters: { type: "object", properties: { path: { type: "string" } } } },
+			{ type: "function", name: "codemode", description: "Run JavaScript that calls other tools", parameters: { type: "object" } },
+		],
+	};
+	await emit("before_provider_request", { payload });
+	let text = await render();
+	assert.match(text, /发送前快照估算，尚未校准/);
+	assert.match(text, /Pi 内置系统提示词/);
+	assert.match(text, /用户级 AGENTS\.md/);
+	assert.match(text, /项目级 AGENTS\.md/);
+	assert.match(text, /扩展 · extra_prompt/);
+	assert.match(text, /review/);
+	assert.match(text, /\bread\b/);
+	assert.match(text, /\bcodemode\b/);
+	assert.match(text, /README\.md/);
+	assert.match(text, /用户消息/);
+	assert.match(text, /助手回复/);
+	assert.match(text, /思考内容/);
+	assert.match(text, /压缩摘要/);
+	assert.match(text, /推理回放（加密）/);
+	assert.match(text, /codemode 调用/);
+	assert.match(text, /codemode 结果/);
+	assert.doesNotMatch(text, /powershell/);
+	assert.match(text, /⛁ 提示词/);
+	assert.match(text, /⛁ 工具/);
+	assert.match(text, /⛁ 技能/);
+	assert.match(text, /⛁ 文件/);
+	assert.match(text, /⛁ 对话消息/);
+	assert.match(text, /⛁ 工具结果/);
+	assert.match(text, /⛁ 其他/);
+	await emit("provider_stream_event", { provider: "openai", api: "openai-responses", model: "gpt-6-luna",
+		data: { type: "response.completed", response: { id: "resp-1", status: "completed", usage: { input_tokens: 1_000, output_tokens: 20, total_tokens: 1_020 } } } });
+	await emit("message_end", { message: { role: "assistant", provider: "openai", api: "openai-responses", model: "gpt-6-luna", responseId: "resp-1", stopReason: "stop", usage: { input: 900, cacheRead: 90, cacheWrite: 10, output: 20 } } });
+	text = await render();
+	assert.match(text, /按实报输入校准/);
+	assert.match(text, /最近实报输入 1,000 tok/);
+	assert.match(text, /⛁ 提示词\s+≈530 tok/);
+	assert.doesNotMatch(text, /1,020 tok/);
+	await emit("session_tree");
+	text = await render();
+	assert.match(text, /未核实/);
+	assert.match(text, /最近实报输入 未知/);
+	await emit("before_provider_request", { payload });
+	await emit("provider_stream_event", { provider: "openai", api: "openai-responses", model: "gpt-6-luna",
+		data: { type: "response.completed", response: { id: "resp-2", status: "completed", usage: { input_tokens: 5_000 } } } });
+	await emit("message_end", { message: { role: "assistant", provider: "openai", api: "openai-responses", model: "gpt-6-luna", responseId: "resp-2", stopReason: "stop", usage: { input: 5_000, cacheRead: 0, cacheWrite: 0 } } });
+	text = await render();
+	assert.match(text, /上游额外/);
+	assert.match(text, /服务商\/中间层额外输入/);
 });
 
-test("上下文面板：真实 Pi 离线请求仅核实回显，不把改写前正文冒充实发明细", async () => {
+test("上下文面板：实报输入支持 0/未知/窄屏，真实 Pi 快照按发送前内容校准", async () => {
+	const on = new Map();
+	const localCommands = new Map();
+	const { setupContextPanel } = await jiti.import("../extensions/ui-style.modules/context-panel.ts");
+	setupContextPanel({ on(event, handler) { on.set(event, handler); }, registerCommand(name, command) { localCommands.set(name, command); } });
+	let component;
+	const ctx = {
+		mode: "tui", model: { id: "gpt-6-luna", api: "openai-responses", contextWindow: 200_000 },
+		sessionManager: { getSessionId: () => "s", getLeafId: () => "leaf", buildSessionProjection: () => ({ messages: [] }) },
+		getContextUsage: () => ({ tokens: 1200, contextWindow: 200_000 }),
+		ui: { theme, custom: (factory) => { component = factory({ requestRender() {}, terminal: { rows: 80 } }, theme, {}, () => {}); return Promise.resolve(); } },
+	};
+	const emit = async (type, fields = {}) => await on.get(type)?.({ type, ...fields }, ctx);
+	const render = async () => { await localCommands.get("context").handler("", ctx); return strip(component.render(92).join("\n")); };
+	const m = { role: "assistant", provider: "openai", api: "openai-responses", model: "gpt-6-luna", stopReason: "stop" };
+	for (const [input, displayed] of [[0, "0 tok"], [-1, "未知"], [1.5, "未知"], ["88", "未知"], [12_345, "12,345 tok"]]) {
+		await emit("provider_stream_event", { provider: "openai", api: "openai-responses", model: "gpt-6-luna",
+			data: { type: "response.completed", response: { id: "r", status: "completed", usage: { input_tokens: input } } } });
+		await emit("message_end", { message: m });
+		const text = await render();
+		assert.ok(text.includes(`最近实报输入 ${displayed}`), text);
+		assert.match(text, /未核实/);
+	}
+	await emit("provider_stream_event", { provider: "openai", api: "openai-responses", model: "gpt-6-luna",
+		data: { type: "response.completed", response: { id: "r", status: "completed", usage: { input_tokens: Number.MAX_SAFE_INTEGER } } } });
+	await emit("message_end", { message: m });
+	await localCommands.get("context").handler("", ctx);
+	const narrow = strip(component.render(29).join("\n"));
+	assert.match(narrow, /9,007,199,254,740,991 tok/);
+});
+
+test("上下文面板：真实 Pi 离线请求以发送前快照分类，后置改写不影响快照来源", async () => {
 	const cwd = mkdtempSync(join(tmpdir(), "deemo-context-test-"));
 	const settings = piMain.SettingsManager.inMemory({});
 	const model = {
@@ -3194,17 +3271,13 @@ test("上下文面板：真实 Pi 离线请求仅核实回显，不把改写前�
 		contextWindow: 200_000, maxTokens: 16_000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	};
 	const { setupContextPanel } = await jiti.import("../extensions/ui-style.modules/context-panel.ts");
-	let command, commandContext, early, earlyInput, sent, component;
+	let command, commandContext, component;
 	const payloads = [];
 	const loader = new piMain.DefaultResourceLoader({
 		cwd, agentDir: cwd, settingsManager: settings, noExtensions: true,
 		extensionFactories: [
 			(api) => {
 				setupContextPanel({ on: api.on.bind(api), registerCommand(name, def) { api.registerCommand(name, def); command = def; } });
-				api.on("before_provider_request", (event) => {
-					early = event.payload.tools.map((tool) => tool.name);
-					earlyInput = JSON.stringify(event.payload.input);
-				});
 				api.on("message_end", (event, ctx) => { if (event.message.role === "assistant") commandContext = ctx; });
 			},
 			(api) => api.on("before_provider_request", ({ payload }) => ({
@@ -3212,9 +3285,7 @@ test("上下文面板：真实 Pi 离线请求仅核实回显，不把改写前�
 				tools: payload.tools.filter((tool) => tool.name !== "write"),
 				input: payload.input.map((item) => item.role === "system" || item.role === "developer"
 					? { ...item, content: "Replacing the system prompt before transport" }
-					: item.role === "user" && JSON.stringify(item.content).includes("second offline context request")
-						? { ...item, content: [{ type: "input_text", text: "Replacing the latest user message before transport" }] }
-						: item),
+					: item),
 			})),
 		],
 	});
@@ -3231,7 +3302,6 @@ test("上下文面板：真实 Pi 离线请求仅核实回显，不把改写前�
 			fetch: async (_url, init) => {
 				const request = JSON.parse(init.body);
 				payloads.push(request);
-				sent = request.tools.map((tool) => tool.name);
 				const input = payloads.length === 1 ? 70 : 1_345;
 				const response = { id: `resp-offline-${payloads.length}`, status: "completed", tools: request.tools,
 					instructions: null, output: [], usage: { input_tokens: input, output_tokens: 338, total_tokens: input + 338,
@@ -3245,25 +3315,17 @@ test("上下文面板：真实 Pi 离线请求仅核实回显，不把改写前�
 		} });
 		await session.prompt("first offline context request");
 		await session.prompt("second offline context request");
-		assert.deepEqual(early, ["read", "write"]);
-		assert.deepEqual(sent, ["read"]);
-		const retainedInput = JSON.stringify(payloads[1].input);
-		assert.match(retainedInput, /first offline context request/);
-		assert.match(earlyInput, /second offline context request/);
-		assert.doesNotMatch(earlyInput, /Replacing the system prompt before transport/);
-		assert.doesNotMatch(retainedInput, /second offline context request/);
-		assert.match(retainedInput, /Replacing the system prompt before transport/);
-		assert.match(retainedInput, /Replacing the latest user message before transport/);
 		assert.ok(command && commandContext);
 		await command.handler("", commandContext);
 		const text = strip(component.render(92).join("\n"));
-		assert.equal((text.match(/\bread\b/g) ?? []).length, 1, "相同工具不跨请求累加");
-		assert.doesNotMatch(text, /\bwrite\b|powershell/);
-		assert.match(text, /提示词\s+未核实/);
-		assert.match(text, /对话消息\s+未核实/);
+		assert.match(text, /发送前快照估算，按实报输入校准/);
+		assert.match(text, /\bread\b/);
+		assert.match(text, /\bwrite\b/);
+		assert.match(text, /用户消息/);
+		assert.match(text, /Pi 内置系统提示词/);
+		assert.doesNotMatch(text, /Replacing the system prompt before transport/);
 		assert.match(text, /Pi 估算已用 ≈1\.7k.*最近实报输入 1,345 tok/);
 		const narrow = strip(component.render(44).join("\n"));
-		assert.match(narrow, /Pi 估算已用/);
 		assert.match(narrow, /最近实报输入 1,345 tok/);
 		assert.doesNotMatch(narrow, /1,683 tok/);
 		const firstUser = session.sessionManager.getBranch().find((entry) => entry.type === "message" && entry.message.role === "user");
