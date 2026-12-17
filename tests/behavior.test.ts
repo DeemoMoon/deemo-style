@@ -3108,7 +3108,134 @@ test("对外只注册 alt+i / alt+r / alt+h / alt+c 快捷键与 /context / /his
 	assert.deepEqual([...commands.keys()], ["context", "history"], "只应注册 /context 与 /history 命令");
 });
 
-test("上下文面板：/context 命令打开后按系统提示选项精确细分", async () => {
+test("上下文面板：只列有回显证据的工具，压缩和切换分支清除旧明细", async () => {
+	const on = new Map();
+	const localCommands = new Map();
+	const { setupContextPanel } = await jiti.import("../extensions/ui-style.modules/context-panel.ts");
+	setupContextPanel({
+		on(event, handler) { on.set(event, handler); },
+		registerCommand(name, command) { localCommands.set(name, command); },
+		getAllTools: () => [{ name: "powershell", description: "Never sent" }],
+	});
+	const m = { role: "assistant", provider: "openai", api: "openai-responses", model: "demo", responseId: "resp-1", stopReason: "stop" };
+	const attrs = { provider: "openai", api: "openai-responses", model: "demo" };
+	const tui = { requestRender() {}, terminal: { rows: 100 } };
+	let component, sessionId = "session";
+	const ctx = {
+		mode: "tui", model: { id: "demo", contextWindow: 200_000 },
+		sessionManager: { getSessionId: () => sessionId, getLeafId: () => "leaf", buildSessionProjection: () => ({ messages: [m] }) },
+		getContextUsage: () => ({ tokens: 1200, contextWindow: 200_000 }),
+		ui: { theme, custom: (factory) => { component = factory(tui, theme, {}, () => {}); return Promise.resolve(); } },
+	};
+	const emit = async (type, fields = {}) => await on.get(type)?.({ type, ...fields }, ctx);
+	async function render() {
+		await localCommands.get("context").handler("", ctx);
+		return strip(component.render(92).join("\n"));
+	}
+	const tools = [
+		{ type: "function", name: "declared_reader", description: "Available without a single call", parameters: { type: "object" } },
+		{ type: "function", name: "mcp__demo__catalog", description: "Available MCP catalog" },
+	];
+	const echo = async (id, echoed = tools, attrsOverride = {}) => await emit("provider_stream_event", { ...attrs, ...attrsOverride,
+		data: { type: "response.completed", response: { id, status: "completed", tools: echoed } },
+	});
+	assert.doesNotMatch(await render(), /powershell|declared_reader/);
+	for (const [id, override] of [["unrelated-summary", {}], [m.responseId, { provider: "other" }], [m.responseId, { model: "other" }]]) {
+		await echo(id, tools, override);
+		await emit("message_end", { message: m });
+		assert.doesNotMatch(await render(), /declared_reader/);
+	}
+	await echo(m.responseId);
+	await emit("message_end", { message: { ...m, stopReason: "error" } });
+	assert.doesNotMatch(await render(), /declared_reader/);
+	await echo(m.responseId, []);
+	await emit("message_end", { message: m });
+	assert.match(await render(), /⛁ 工具\s+≈0/);
+	await echo(m.responseId);
+	await emit("message_end", { message: m });
+	const verified = await render();
+	assert.match(verified, /declared_reader/);
+	assert.match(verified, /mcp__demo__catalog/);
+	assert.doesNotMatch(verified, /powershell/);
+	sessionId = "other-session";
+	assert.doesNotMatch(await render(), /declared_reader/);
+	sessionId = "session";
+	for (const event of ["session_tree", "session_compact"]) {
+		await emit(event);
+		const stale = await render();
+		assert.match(stale, /未核实/);
+		assert.doesNotMatch(stale, /powershell|declared_reader|mcp__demo__catalog/);
+		await echo(m.responseId);
+		await emit("message_end", { message: m });
+	}
+});
+
+test("上下文面板：真实 Pi 离线请求以后置改写后的工具回显为准", async () => {
+	const cwd = mkdtempSync(join(tmpdir(), "deemo-context-test-"));
+	const settings = piMain.SettingsManager.inMemory({});
+	const model = {
+		id: "offline-context", name: "Offline", provider: "openai", api: "openai-responses",
+		baseUrl: "https://example.invalid/v1", input: ["text"], reasoning: false,
+		contextWindow: 200_000, maxTokens: 16_000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	};
+	const { setupContextPanel } = await jiti.import("../extensions/ui-style.modules/context-panel.ts");
+	let command, commandContext, early, sent, component;
+	const loader = new piMain.DefaultResourceLoader({
+		cwd, agentDir: cwd, settingsManager: settings, noExtensions: true,
+		extensionFactories: [
+			(api) => {
+				setupContextPanel({ on: api.on.bind(api), registerCommand(name, def) { api.registerCommand(name, def); command = def; } });
+				api.on("before_provider_request", (event) => { early = event.payload.tools.map((tool) => tool.name); });
+				api.on("message_end", (event, ctx) => { if (event.message.role === "assistant") commandContext = ctx; });
+			},
+			(api) => api.on("before_provider_request", ({ payload }) => ({
+				...payload, tools: payload.tools.filter((tool) => tool.name !== "write"),
+			})),
+		],
+	});
+	await loader.reload();
+	const { session } = await piMain.createAgentSession({
+		cwd, agentDir: cwd, model, settingsManager: settings, resourceLoader: loader,
+		sessionManager: piMain.SessionManager.inMemory(cwd), tools: ["read", "write"],
+	});
+	try {
+		session.modelRuntime.setRuntimeApiKey("openai", "test-local-only");
+		const stream = session.agent.streamFunction;
+		session.agent.streamFunction = (m, context, options) => stream(m, context, {
+			...options, cacheRetention: "none", maxRetries: 0,
+			fetch: async (_url, init) => {
+				const request = JSON.parse(init.body);
+				sent = request.tools.map((tool) => tool.name);
+				const response = { id: "resp-offline", status: "completed", tools: request.tools,
+					output: [], usage: { input_tokens: 70, output_tokens: 2, total_tokens: 72 } };
+				const body = ["response.created", "response.completed"].map((type) => `data: ${JSON.stringify({ type, response })}\n\n`).join("");
+				return new Response(body, { headers: { "content-type": "text/event-stream" } });
+			},
+		});
+		await session.bindExtensions({ mode: "tui", uiContext: {
+			theme, custom: async (factory) => { component = factory({ requestRender() {}, terminal: { rows: 100 } }, theme, {}, () => {}); },
+		} });
+		await session.prompt("offline context request");
+		assert.deepEqual(early, ["read", "write"]);
+		assert.deepEqual(sent, ["read"]);
+		assert.ok(command && commandContext);
+		await command.handler("", commandContext);
+		const text = strip(component.render(92).join("\n"));
+		assert.match(text, /\bread\b/);
+		assert.doesNotMatch(text, /\bwrite\b|powershell/);
+		const firstUser = session.sessionManager.getBranch().find((entry) => entry.type === "message" && entry.message.role === "user");
+		assert.ok(firstUser);
+		await session.navigateTree(firstUser.id, { summarize: false });
+		await command.handler("", commandContext);
+		const afterBranchChange = strip(component.render(92).join("\n"));
+		assert.match(afterBranchChange, /未核实/);
+		assert.doesNotMatch(afterBranchChange, /\bread\b/);
+	} finally {
+		session.dispose();
+	}
+});
+
+test("上下文面板：无请求证据时仍能查看用量且各宽度合法", async () => {
 	let component;
 	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const sessionManager = {
@@ -3150,15 +3277,12 @@ test("上下文面板：/context 命令打开后按系统提示选项精确细�
 	await command.handler("", ctx);
 	assert.ok(component, "面板没挂上");
 	const text = strip(component.render(74).join("\n"));
-	assert.ok(text.includes("系统提示词"), text);
+	assert.ok(text.includes("提示词"), text);
 	assert.ok(text.includes("剩余"), text);
-	// 精确细分：系统段落、上下文文件、技能名都应出现在明细里。
-	assert.ok(text.includes("基础说明"), text);
-	// 行间空行后明细超过一屏：滚到底再断言文件/技能名。
-	component.handleInput("G");
-	const tail = strip(component.render(74).join("\n"));
-	assert.ok(tail.includes("AGENTS.md"), tail);
-	assert.ok(tail.includes("tdd"), tail);
+	assert.match(text, /Pi 估算已用.*1\.2k/);
+	assert.ok(text.includes("未核实"), text);
+	assert.equal((text.match(/⛶/gu) ?? []).length, 144, "已用区一格留白；143 个剩余格加右栏图例");
+	assert.doesNotMatch(text, /AGENTS\.md|\btdd\b|基础说明/);
 	for (const width of [40, 80, 120]) {
 		for (const line of component.render(width)) {
 			assert.ok(visibleWidth(line) <= width, `width=${width} 超宽：${visibleWidth(line)}`);

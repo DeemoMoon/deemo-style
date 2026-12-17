@@ -2511,7 +2511,7 @@ test("resources panel：渲染不超宽、已载取成功色、未启用取唯�
 	assert.ok(!raw.includes("\x1b[38;2;128;128;128m"), "未启用不再用旧灰 MUTED");
 });
 
-test("context panel：7 类汇总占窗口、格子按最大余数分配、预留与剩余闭合", async () => {
+test("context panel：独立估算不摊总量，未核实空间既不着色也不是剩余", async () => {
 	const { buildContextPanelModel, largestRemainder } = await import(
 		"../extensions/ui-style.modules/context-panel-view.ts"
 	);
@@ -2520,7 +2520,7 @@ test("context panel：7 类汇总占窗口、格子按最大余数分配、预�
 	const tiny = buildContextPanelModel({
 		categories: [
 			{ key: "system" as const, label: "系统提示词", chars: 400, items: [] },
-			{ key: "project" as const, label: "项目上下文", chars: 300, items: [] },
+			{ key: "files" as const, label: "文件", chars: 300, items: [] },
 			{ key: "skills" as const, label: "技能提示词", chars: 200, items: [] },
 		],
 		windowTokens: 1_000_000,
@@ -2533,23 +2533,20 @@ test("context panel：7 类汇总占窗口、格子按最大余数分配、预�
 		{ key: "messages" as const, label: "对话消息", chars: 4000, items: [{ label: "助手回复", chars: 2500 }, { label: "用户消息", chars: 1500 }] },
 		{ key: "tools" as const, label: "工具定义", chars: 2000, items: [{ label: "bash", chars: 2000 }] },
 		{ key: "system" as const, label: "系统提示词", chars: 1000, items: [{ label: "规则", chars: 1000 }] },
-		{ key: "project" as const, label: "项目上下文", chars: 800, items: [{ label: "AGENTS.md", chars: 800 }] },
+		{ key: "files" as const, label: "文件", chars: 800, items: [{ label: "README.md", chars: 800 }] },
 		{ key: "skills" as const, label: "技能提示词", chars: 200, items: [{ label: "tdd", chars: 200 }] },
 	];
 	const model = buildContextPanelModel({ categories, windowTokens: 100_000, usedTokens: 5000, reserveTokens: 16_000 });
-	// 字符占比：4000/8000 → 2500 token，依次类推。
 	assert.equal(model.baseTokens, 5000);
-	assert.equal(model.categories[0]?.tokens, 2500);
+	assert.equal(model.categories[0]?.tokens, 1000, "4000 字符单独估算，不从 5000 摊分");
 	assert.equal(Math.round(model.percent * 10) / 10, 5, "已用占窗口 5%");
 	// 网格 16×9 = 144 格：16% → 23 格预留；5% → 7 格已用；其余 114 空格。
 	assert.equal(model.reserveCells, 23);
 	assert.equal(model.freeCells, 144 - 7 - 23);
-	assert.equal(model.grid.filter((cell) => cell >= 0).length, 7, "已用格 7");
+	assert.equal(model.grid.filter((cell) => cell >= 0).length, 5, "只给已核实的分类着色");
 	assert.equal(model.grid.filter((cell) => cell === -1).length, 23, "预留格 23");
-	assert.equal(model.categories.reduce((acc, c) => acc + c.cells, 0), 7);
-	// 三类（已用/预留/剩余）百分比闭合到 100。
-	const sum = model.categories.reduce((acc, c) => acc + c.percent, 0) + model.reservePercent + model.freePercent;
-	assert.ok(Math.abs(sum - 100) < 0.001, `合计 ${sum}`);
+	assert.equal(model.grid.filter((cell) => cell === -3).length, 2, "已用区未被分配的格子留白");
+	assert.equal(model.categories.reduce((acc, c) => acc + c.percent, 0), 2, "分类占窗口不等于 Pi 已用占比");
 });
 
 test("context panel：明细 Top 8 + 其余合计，渲染含三种字形且不超宽", async () => {
@@ -2559,7 +2556,7 @@ test("context panel：明细 Top 8 + 其余合计，渲染含三种字形且不�
 	const items = Array.from({ length: 10 }, (_, i) => ({ label: `file-${i}`, chars: 100 * (10 - i) }));
 	const model = buildContextPanelModel({
 		categories: [
-			{ key: "project" as const, label: "项目上下文", chars: items.reduce((a, b) => a + b.chars, 0), items },
+			{ key: "files" as const, label: "文件", chars: items.reduce((a, b) => a + b.chars, 0), items },
 		],
 		windowTokens: 100_000,
 		usedTokens: 10_000,
@@ -2601,7 +2598,7 @@ test("context panel：明细 Top 8 + 其余合计，渲染含三种字形且不�
 	}
 });
 
-test("context panel：未知总量按估算标注；明细按类降序、类内降序", async () => {
+test("context panel：未知总量不由明细补齐；明细按类降序、类内降序", async () => {
 	const { buildContextPanelModel, renderContextPanelLines } = await import(
 		"../extensions/ui-style.modules/context-panel-view.ts"
 	);
@@ -2614,9 +2611,9 @@ test("context panel：未知总量按估算标注；明细按类降序、类内�
 		usedTokens: null,
 		reserveTokens: null,
 	});
-	assert.equal(model.estimated, true);
+	assert.equal(model.baseTokens, null);
 	const header = renderContextPanelLines(model, 74, plainTheme)[1] ?? "";
-	assert.match(header, /估算/);
+	assert.match(header, /Pi 估算已用 未知/);
 	assert.deepEqual(model.categories.map((c) => c.key), ["messages", "system"], "类按大小降序");
 	assert.deepEqual(model.categories[1]!.items.map((i) => i.label), ["基础说明", "规则"], "类内按大小降序");
 });
@@ -2628,7 +2625,7 @@ test("context panel：图表十二色取自主题层，值与原来一致", asyn
 	const model = buildContextPanelModel({
 		categories: [
 			{ key: "system" as const, label: "系统提示词", chars: 400, items: [] },
-			{ key: "project" as const, label: "项目上下文", chars: 400, items: [] },
+			{ key: "files" as const, label: "文件", chars: 400, items: [] },
 		],
 		windowTokens: 100_000,
 		usedTokens: 5000,
@@ -2637,7 +2634,7 @@ test("context panel：图表十二色取自主题层，值与原来一致", asyn
 	const raw = renderContextPanelLines(model, 74, plainTheme).join("\n");
 	// 图表格/汇总色直接取 `theme.ts` 的 `CONTEXT_CHART_COLORS`（不再各写私有常量）。
 	assert.ok(raw.includes(sgr(CONTEXT_CHART_COLORS.system)), "system 类应用主题层图表色");
-	assert.ok(raw.includes(sgr(CONTEXT_CHART_COLORS.project)), "project 类应用主题层图表色");
+	assert.ok(raw.includes(sgr(CONTEXT_CHART_COLORS.project)), "文件类应用原项目上下文的主题图表色");
 	// 值保持不变（回归）：system 原色 #8181CF、project 原色 #A8CF81。
 	assert.equal(CONTEXT_CHART_COLORS.system.join(";"), "129;129;207");
 	assert.equal(CONTEXT_CHART_COLORS.project.join(";"), "168;207;129");
