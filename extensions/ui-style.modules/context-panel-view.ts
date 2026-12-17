@@ -7,7 +7,7 @@
  */
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { CONTEXT_PART_COLORS } from "./context-breakdown.ts";
 import { PALETTE_MUTED, fg24 } from "./theme.ts";
 import { formatTokens, tokText } from "./text.ts";
@@ -32,6 +32,7 @@ export interface ContextPanelInput {
 	windowTokens: number;
 	/** Pi 的当前已用估算。未知填 null，不拿部分明细代替。 */
 	usedTokens: number | null;
+	reportedInputTokens?: number;
 	/** 压缩预留 token；拿不到设置传 null。 */
 	reserveTokens: number | null;
 	compactionEnabled?: boolean;
@@ -51,6 +52,7 @@ export interface ContextCategoryModel {
 export interface ContextPanelModel {
 	windowTokens: number;
 	baseTokens: number | null;
+	reportedInputTokens?: number;
 	percent: number;
 	categories: ContextCategoryModel[];
 	reserveTokens: number | null;
@@ -177,6 +179,7 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 	return {
 		windowTokens,
 		baseTokens,
+		reportedInputTokens: input.reportedInputTokens,
 		percent: windowTokens > 0 && baseTokens !== null ? (baseTokens / windowTokens) * 100 : 0,
 		categories: models,
 		reserveTokens,
@@ -301,9 +304,15 @@ export function renderContextPanelLines(model: ContextPanelModel, width: number,
 	const grid = gridLines(model, theme);
 	const summary = summaryLines(model, theme);
 	const used = model.baseTokens === null ? "未知" : `≈${formatTokens(model.baseTokens)} (${pct(model.percent)})`;
-	const header = `上下文窗口 ${formatTokens(model.windowTokens)} · Pi 估算已用 ${used}`;
-	// 上半部分（顶部汇总行 + 网格/汇总）行间不空行：顶部汇总行与网格之间留 1 行。
-	const upper: string[] = [centerLine(header, width), ""];
+	const window = formatTokens(model.windowTokens);
+	const fullHeader = `上下文窗口 ${window} · Pi 估算已用 ${used}`;
+	const header = visibleWidth(fullHeader) <= width ? fullHeader : `窗口 ${window} · Pi 估算已用 ${used}`;
+	const input = model.reportedInputTokens;
+	const reported = `最近实报输入 ${input === undefined ? "未知" : `${input.toLocaleString("en-US")} tok`}`;
+	const combined = `${header} · ${reported}`;
+	// 保持居中和网格前的空行；极窄时也不截断实报的有效整数。
+	const headings = visibleWidth(combined) <= width ? [combined] : [header, reported].flatMap((line) => wrapTextWithAnsi(line, width));
+	const upper = [...headings.map((line) => centerLine(line, width)), ""];
 	// 顶部：先把面板左右平分，网格在左半区居中、汇总在右半区居中。
 	const leftHalf = Math.floor(width / 2);
 	const rightHalf = width - leftHalf;

@@ -3136,8 +3136,8 @@ test("上下文面板：只列有回显证据的工具，压缩和切换分支�
 		{ type: "function", name: "declared_reader", description: "Available without a single call", parameters: { type: "object" } },
 		{ type: "function", name: "mcp__demo__catalog", description: "Available MCP catalog" },
 	];
-	const echo = async (id, echoed = tools, attrsOverride = {}) => await emit("provider_stream_event", { ...attrs, ...attrsOverride,
-		data: { type: "response.completed", response: { id, status: "completed", tools: echoed } },
+	const echo = async (id, echoed = tools, attrsOverride = {}, usage) => await emit("provider_stream_event", { ...attrs, ...attrsOverride,
+		data: { type: "response.completed", response: { id, status: "completed", tools: echoed, usage } },
 	});
 	assert.doesNotMatch(await render(), /powershell|declared_reader/);
 	for (const [id, override] of [["unrelated-summary", {}], [m.responseId, { provider: "other" }], [m.responseId, { model: "other" }]]) {
@@ -3150,8 +3150,22 @@ test("上下文面板：只列有回显证据的工具，压缩和切换分支�
 	assert.doesNotMatch(await render(), /declared_reader/);
 	await echo(m.responseId, []);
 	await emit("message_end", { message: m });
-	assert.match(await render(), /⛁ 工具\s+≈0/);
-	await echo(m.responseId);
+	const noUsage = await render();
+	assert.match(noUsage, /⛁ 工具\s+≈0/);
+	assert.match(noUsage, /最近实报输入 未知/);
+	for (const [input_tokens, displayed] of [[0, "0 tok"], [-1, "未知"], [1.5, "未知"], ["88", "未知"], [12_345, "12,345 tok"]]) {
+		await echo(m.responseId, null, {}, { input_tokens, output_tokens: 321, total_tokens: 12_666 });
+		await emit("message_end", { message: m });
+		const report = await render();
+		assert.ok(report.includes(`最近实报输入 ${displayed}`), report);
+		assert.match(report, /⛁ 工具\s+未核实/);
+	}
+	await echo(m.responseId, null, {}, { input_tokens: Number.MAX_SAFE_INTEGER });
+	await emit("message_end", { message: m });
+	await render();
+	const veryNarrow = strip(component.render(29).join("\n"));
+	assert.match(veryNarrow, /9,007,199,254,740,991 tok/);
+	await echo(m.responseId, tools, {}, { input_tokens: 12_345 });
 	await emit("message_end", { message: m });
 	const verified = await render();
 	assert.match(verified, /declared_reader/);
@@ -3164,8 +3178,9 @@ test("上下文面板：只列有回显证据的工具，压缩和切换分支�
 		await emit(event);
 		const stale = await render();
 		assert.match(stale, /未核实/);
-		assert.doesNotMatch(stale, /powershell|declared_reader|mcp__demo__catalog/);
-		await echo(m.responseId);
+		assert.match(stale, /最近实报输入 未知/);
+		assert.doesNotMatch(stale, /powershell|declared_reader|mcp__demo__catalog|12,345/);
+		await echo(m.responseId, tools, {}, { input_tokens: 12_345 });
 		await emit("message_end", { message: m });
 	}
 });
@@ -3217,8 +3232,10 @@ test("上下文面板：真实 Pi 离线请求仅核实回显，不把改写前�
 				const request = JSON.parse(init.body);
 				payloads.push(request);
 				sent = request.tools.map((tool) => tool.name);
+				const input = payloads.length === 1 ? 70 : 1_345;
 				const response = { id: `resp-offline-${payloads.length}`, status: "completed", tools: request.tools,
-					instructions: null, output: [], usage: { input_tokens: 70, output_tokens: 2, total_tokens: 72 } };
+					instructions: null, output: [], usage: { input_tokens: input, output_tokens: 338, total_tokens: input + 338,
+						input_tokens_details: { cached_tokens: 64, cache_write_tokens: 4 } } };
 				const body = ["response.created", "response.completed"].map((type) => `data: ${JSON.stringify({ type, response })}\n\n`).join("");
 				return new Response(body, { headers: { "content-type": "text/event-stream" } });
 			},
@@ -3244,13 +3261,19 @@ test("上下文面板：真实 Pi 离线请求仅核实回显，不把改写前�
 		assert.doesNotMatch(text, /\bwrite\b|powershell/);
 		assert.match(text, /提示词\s+未核实/);
 		assert.match(text, /对话消息\s+未核实/);
+		assert.match(text, /Pi 估算已用 ≈1\.7k.*最近实报输入 1,345 tok/);
+		const narrow = strip(component.render(44).join("\n"));
+		assert.match(narrow, /Pi 估算已用/);
+		assert.match(narrow, /最近实报输入 1,345 tok/);
+		assert.doesNotMatch(narrow, /1,683 tok/);
 		const firstUser = session.sessionManager.getBranch().find((entry) => entry.type === "message" && entry.message.role === "user");
 		assert.ok(firstUser);
 		await session.navigateTree(firstUser.id, { summarize: false });
 		await command.handler("", commandContext);
 		const afterBranchChange = strip(component.render(92).join("\n"));
 		assert.match(afterBranchChange, /未核实/);
-		assert.doesNotMatch(afterBranchChange, /\bread\b/);
+		assert.match(afterBranchChange, /最近实报输入 未知/);
+		assert.doesNotMatch(afterBranchChange, /\bread\b|1,345/);
 	} finally {
 		session.dispose();
 	}
