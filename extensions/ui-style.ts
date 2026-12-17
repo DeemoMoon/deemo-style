@@ -1,7 +1,7 @@
 /**
  * ⚠️ 真源在 ~/Pi开发/deemo-style/extensions/ui-style.ts
  *
- * ~/.pi/agent/extensions/ 下的同名文件是 `bash scripts/sync-to-live.sh --apply`
+ * ~/.pi/agent/extensions/deemo-style/index.ts 是 `bash scripts/sync-to-live.sh --apply`
  * 生成的**部署副本**：没有版本控制，会被下一次同步整体覆盖。
  * 要改代码请改仓库 → 跑 tests/run.sh → 提交 → 同步 → pi 里 /reload。
  */
@@ -17,6 +17,6 @@
  * ui-style.modules/ 里没有 index.ts / package.json，pi 的扩展发现不会把
  * 它当成第二个扩展加载（只认 extensions/*.ts 与 extensions/<dir>/index.ts）。
  *
- * 安装：<agent-dir>/extensions/ui-style.ts，然后 /reload 或重启 pi。
+ * 仓库入口；同步部署为 <agent-dir>/extensions/deemo-style/index.ts，然后 /reload 或重启 pi。
  */
 export { default } from "./ui-style.modules/extension.ts";

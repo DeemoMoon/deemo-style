@@ -2,6 +2,11 @@
 
 ## [未发布]
 
+### 部署布局改为单目录
+
+- `scripts/sync-to-live.sh` 把仓库 `extensions/ui-style.ts` 映射为 `<agent>/extensions/deemo-style/index.ts`，把 `extensions/ui-style.modules/*.ts` 映射到 `deemo-style/ui-style.modules/`；同步时清理旧的平铺部署，标记写入 `deemo-style/.deployed-from-ui-style`。
+- `scripts/check-drift.sh`、README 与入口注释同步新布局；Pi 只识别 `deemo-style/index.ts` 这一个扩展入口，模块目录不会被当成第二个扩展。
+
 ### 文档与注释对齐
 
 - 删除未实施的新会话向导设计稿，移除 README / ADR / 工单中面向未来的假设与待办表述。

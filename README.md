@@ -33,20 +33,21 @@ pi -e /path/to/deemo-style
 
 ### 本机开发：仓库是唯一真源
 
-直接改 `~/.pi/agent/extensions/` 是不行的——那里是**部署产物**，没有版本控制，
-下次同步就覆盖。开发和发布走仓库：
+直接改 `~/.pi/agent/extensions/deemo-style/` 是不行的——那里是**部署产物**，没有版本控制，
+下次同步就覆盖。开发和发布走仓库；同步时仓库的 `extensions/ui-style.ts` 映射为
+`deemo-style/index.ts`，`extensions/ui-style.modules/` 映射为 `deemo-style/ui-style.modules/`：
 
 ```bash
 bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 274 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
-bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 .deployed-from
+bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 deemo-style/.deployed-from-ui-style
 # 然后在 pi 里 /reload
 ```
 
 | 脚本 | 用途 |
 |---|---|
 | `tests/run.sh` | 静态检查 + 单测/行为测试（不写 `~/.pi/agent`） |
-| `scripts/sync-to-live.sh` | 仓库 → 部署目录（默认 dry-run、先备份、同步后校验） |
+| `scripts/sync-to-live.sh` | 仓库 → `~/.pi/agent/extensions/deemo-style/`（默认 dry-run、先备份、同步后校验） |
 | `scripts/check-drift.sh` | 仓库 ⇄ 部署目录一致性（不一致 exit 1） |
 | `scripts/smoke.sh` | 全链路：测试 + 干净 agent 目录安装 + 真实加载 |
 | `scripts/hooks/pre-commit` | 提交前跑测试（`git config core.hooksPath scripts/hooks`） |
@@ -74,9 +75,9 @@ npm，只需要 `git` 就能安装。代价是没有 `version` 字段（升级�
 # a. 页面上 Code → Download ZIP，解压后让 pi 指向目录（本地来源完全不会调包管理器）
 pi install C:\Users\<你>\Downloads\deemo-style
 
-# b. 或者手动放到扩展目录（两个都要放，别只拷 ui-style.ts）
-#    <agent-dir>\extensions\ui-style.ts
-#    <agent-dir>\extensions\ui-style.modules\
+# b. 或者手动放到扩展目录（把仓库 extensions/ui-style.ts 复制/改名为 index.ts）
+#    <agent-dir>\extensions\deemo-style\index.ts
+#    <agent-dir>\extensions\deemo-style\ui-style.modules\
 ```
 
 几条实测过的注意点：
@@ -95,8 +96,8 @@ pi install C:\Users\<你>\Downloads\deemo-style
   本扩展的 `CachedView`（`tail.ts`）遵守这条约定；补丁点（用户消息 / 助手消息 /
   `!` 命令框）也有对应的回归测试。
 
-⚠️ **不要和手工复制的副本同时存在**。如果你之前把 `ui-style.ts` 直接放进 `<agent-dir>/extensions/`，请先删掉
-（`ui-style.ts` 和 `ui-style.modules/`），否则两个实例会互相摘补丁。
+⚠️ **不要和手工复制的副本同时存在**。如果你之前把 `ui-style.ts` 直接放进 `<agent-dir>/extensions/`（旧平铺布局），
+请先删掉旧的 `ui-style.ts` 和 `ui-style.modules/`，只保留 `<agent-dir>/extensions/deemo-style/`，否则两个实例会互相摘补丁。
 
 ## 它做了什么
 
@@ -142,7 +143,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 
 ### 安装形态（重要）
 
-只保留一种加载路径：把 `ui-style.ts` 与 `ui-style.modules/` 放到 `~/.pi/agent/extensions`（vendored），**不要同时 `pi install` 这个包**。两份实例会造成：
+只保留一种加载路径：把入口部署为 `~/.pi/agent/extensions/deemo-style/index.ts`，模块放在 `~/.pi/agent/extensions/deemo-style/ui-style.modules/`（vendored），**不要同时 `pi install` 这个包**。两份实例会造成：
 
 - `keyHint` 各读各的 keybindings（重复实例会让消息块使用不同的键位上下文，正常单实例部署不会发生）；
 - 同名扩展重复加载，行为不确定。
@@ -296,7 +297,7 @@ tests/                         274 个用例（pure 138 + behavior 136）+ stati
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载
-  sync-to-live.sh              仓库 → ~/.pi/agent/extensions/（默认 dry-run）
+  sync-to-live.sh              仓库 → ~/.pi/agent/extensions/deemo-style/（默认 dry-run）
   check-drift.sh               仓库 ⇄ 部署目录一致性
   hooks/pre-commit             提交前跑 tests/run.sh
 docs/

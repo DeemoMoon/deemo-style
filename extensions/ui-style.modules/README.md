@@ -1,8 +1,9 @@
 # ui-style.modules
 
-`../ui-style.ts` 的实现代码。入口仍是 `extensions/ui-style.ts`（pi 只认
-`extensions/*.ts` 和 `extensions/<dir>/index.ts`；本目录**故意**没有
-`index.ts` / `package.json`，所以不会被当成第二个扩展加载）。
+`../ui-style.ts` 的实现代码。仓库入口仍是 `extensions/ui-style.ts`；本机同步部署时映射为
+`<agent-dir>/extensions/deemo-style/index.ts`（pi 只认 `extensions/*.ts` 和
+`extensions/<dir>/index.ts`；本目录**故意**没有 `index.ts` / `package.json`，
+所以不会被当成第二个扩展加载）。
 
 ## 结构
 

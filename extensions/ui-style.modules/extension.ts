@@ -40,9 +40,9 @@
  * toolResult.durationMs），仍然显示或干脆不显示，不会伪造 0.0s；<1s 的
  * 耗时用毫秒（一位小数会把 17ms 显示成 0.0s）。
  *
- * 安装：<agent-dir>/extensions/ui-style.ts（真正的实现在同目录的
- * ui-style.modules/ 下，那个目录没有 index.ts/package.json，pi 不会把它当成
- * 第二个扩展加载），然后 /reload 或重启 pi。
+ * 安装：仓库入口 ui-style.ts 同步部署为 <agent-dir>/extensions/deemo-style/index.ts
+ * （真正的实现在同目录的 ui-style.modules/ 下，那个目录没有 index.ts/package.json，
+ * pi 不会把它当成第二个扩展加载），然后 /reload 或重启 pi。
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
