@@ -1920,7 +1920,7 @@ test("运行中文案统一用中文省略号（执行中… / 思考中… / �
 	assert.match(running, /执行中…/, `应是中文省略号：\n${running}`);
 	assert.ok(!running.includes("执行中..."), `不该再有三个点：\n${running}`);
 
-	// 子代理的等待中 / 执行中标签
+	// 子代理排队状态
 	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
@@ -1929,7 +1929,7 @@ test("运行中文案统一用中文省略号（执行中… / 思考中… / �
 		.renderResult(
 			{
 				content: [{ type: "text", text: "" }],
-				details: subagentDetails("single", [subagentChild({ status: "pending", messages: [] })]),
+				details: { role: "scout", status: "queued", phase: "queued", model: "provider/model", thinkingLevel: "medium" },
 			},
 			{ expanded: false, isPartial: true },
 			theme,
@@ -1938,7 +1938,7 @@ test("运行中文案统一用中文省略号（执行中… / 思考中… / �
 		.render(100)
 		.map(strip)
 		.join("\n");
-	assert.match(pending, /等待中…/, `应是中文省略号：\n${pending}`);
+	assert.match(pending, /排队中/, `应显示排队状态：\n${pending}`);
 	assert.ok(!pending.includes("等待中..."), `不该再有三个点：\n${pending}`);
 });
 
@@ -3334,1199 +3334,328 @@ test("状态栏：上下文色条在第一行右侧、短左侧时至少 25 格�
 });
 
 // ---------------------------------------------------------------------------
-// subagent 面板：单个 / 并行 / 链式
+// subagent 面板：单代理（queued / running / 终态）
 // ---------------------------------------------------------------------------
 
-/** subagent 工具的 details 样本（与 pi 自带 subagent 扩展的 SingleResult 同形）。 */
-function subagentDetails(mode, results) {
-	return { mode, results, isError: false };
-}
-
-function subagentChild(overrides = {}) {
+function subagentUsage(overrides = {}) {
 	return {
-		agent: "reviewer",
-		agentSource: "user",
-		task: "审查 panels.ts",
-		status: "completed",
-		exitCode: 0,
-		messages: [
-			{ role: "user", content: [{ type: "text", text: "审查 panels.ts" }] },
-			{
-				role: "assistant",
-				thinkingLevel: "high",
-				content: [
-					{ type: "text", text: "先看文件结构" },
-					{ type: "toolCall", name: "read" },
-					{ type: "text", text: "发现两处问题" },
-				],
-			},
-		],
-		stderr: "",
-		usage: { input: 1200, output: 340, cacheRead: 800, cacheWrite: 0, cost: 0.02 },
-		model: "claude-sonnet-4",
+		input: 1200, output: 340, cacheRead: 800, cacheWrite: 0,
+		totalTokens: 2340, cacheHitRate: 0.4,
+		cost: { input: 0.001, output: 0.001, cacheRead: 0.0002, cacheWrite: 0, total: 0.0022 },
 		...overrides,
 	};
 }
 
-test("subagent 面板：单个/并行/链式都能渲染，且窄终端不超宽", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	// 找 subagent 的渲染器（resolvePanel 是第一个 resolver，这里单独查表）
-	let resolver;
-	const fakePi = {
-		registerToolRenderer(fn) {
-			resolver = fn;
-		},
+function subagentProgress(overrides = {}) {
+	return {
+		role: "reviewer",
+		status: "running",
+		phase: "preparing",
+		model: "provider/model",
+		thinkingLevel: "medium",
+		...overrides,
 	};
-	registerSubagentPanel(fakePi);
-	assert.ok(resolver, "没注册渲染器");
-	assert.equal(resolver("bash", () => undefined), undefined, "别的工具应交还给 pi");
+}
+
+function subagentResult(overrides = {}) {
+	return {
+		role: "reviewer",
+		status: "completed",
+		output: "结论",
+		model: "provider/model",
+		thinkingLevel: "medium",
+		...overrides,
+	};
+}
+
+test("subagent 单代理：排队/准备/子任务活动与 usage 原位更新", async () => {
+	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
+	let resolver;
+	registerSubagentPanel({ registerToolRenderer(fn) { resolver = fn; } });
 	const panel = resolver("subagent", () => undefined);
-	assert.ok(panel, "subagent 应有渲染器");
-	assert.equal(panel.renderShell, "self");
+	const args = { role: "reviewer", task: "检查这个模块的接口和错误处理" };
+	const tool = new piMain.ToolExecutionComponent("subagent", "sub-progress", args, {}, panel, { requestRender() {} }, "/tmp");
+	tool.markExecutionStarted();
+	const update = (details, isPartial = true) => tool.updateResult({
+		content: [{ type: "text", text: "" }], details, isError: false,
+	}, isPartial);
+	const snapshot = (width = 100) => { tool.render(width); return tool.render(width); };
 
-	const cases = [
-		["single", [subagentChild()]],
-		["parallel", [subagentChild(), subagentChild({ agent: "worker", status: "running" })]],
-		[
-			"chain",
-			[
-				subagentChild({ step: 1 }),
-				subagentChild({ agent: "worker", step: 2, status: "failed", errorMessage: "失败" }),
-			],
-		],
-	];
+	update(subagentProgress({ role: "reviewer", status: "queued", phase: "queued" }));
+	const queuedRaw = snapshot();
+	const queued = queuedRaw.map(strip).join("\n");
+	assert.match(queued, /子代理 · reviewer/);
+	assert.match(queued, /○/);
+	assert.match(queued, /「检查这个模块的接口和错误处理」/);
+	assert.match(queued, /排队中/);
+	assert.match(queued, /provider\/model · medium/);
+	assert.doesNotMatch(queued, /󰖵|0 tok/);
 
-	for (const [mode, results] of cases) {
-		const result = {
-			content: [{ type: "text", text: "最终输出" }],
-			details: subagentDetails(mode, results),
-		};
-		for (const width of [1, 2, 4, 10, 20, 40, 80, 200]) {
-			for (const isPartial of [false, true]) {
-				const context = panelContext({ args: { agent: "reviewer", task: "审查" }, isPartial });
-				const components = [
-					panel.renderCall(context.args, theme, context),
-					panel.renderResult(result, { expanded: false, isPartial }, theme, context),
-				];
-				for (const component of components) {
-					for (const line of component.render(width)) {
-						assert.ok(!line.includes("\n"), `${mode} width=${width} 内嵌换行`);
-						assert.ok(
-							visibleWidth(line) <= width,
-							`${mode} width=${width} 行宽 ${visibleWidth(line)} 超宽`,
-						);
-					}
-				}
-			}
+	update(subagentProgress({ phase: "preparing" }));
+	assert.match(strip(snapshot().join("\n")), /… 准备子 Pi/);
+	update(subagentProgress({ phase: "creating-worktree", role: "implementer" }));
+	assert.match(strip(snapshot().join("\n")), /… 创建 worktree/);
+	update(subagentProgress({ phase: "creating-candidate", role: "implementer" }));
+	assert.match(strip(snapshot().join("\n")), /… 生成候选提交/);
+	update(subagentProgress({ phase: "child" }));
+	assert.match(strip(snapshot().join("\n")), /… 等待子 Pi/);
+
+	update(subagentProgress({
+		phase: "child",
+		current: { tool: "read", target: "src/index.ts" },
+		recent: { tool: "grep", target: "src", status: "completed" },
+		usage: subagentUsage(),
+	}));
+	const childRaw = snapshot();
+	const child = childRaw.map(strip).join("\n");
+	assert.match(child, /… 当前：Read · src\/index\.ts/);
+	assert.match(child, /✓ 最近：Grep · src/);
+	assert.match(child, /1\.2k · .*340 · provider\/model · medium · 40\.0%/);
+	assert.ok(childRaw.some((row) => row.includes(sgr(PALETTE_WARN) + "…")), "运行中用警告色");
+	assert.ok(childRaw.some((row) => row.includes(sgr(PALETTE_OK) + "✓")), "完成操作成功色");
+
+	update(subagentProgress({
+		phase: "child",
+		current: { tool: "edit", target: "src/config.ts" },
+		recent: { tool: "write", target: "tmp/a.ts", status: "failed" },
+		usage: subagentUsage(),
+	}));
+	const moved = strip(snapshot().join("\n"));
+	assert.match(moved, /… 当前：Edit · src\/config\.ts/);
+	assert.match(moved, /✗ 最近：Write · tmp\/a\.ts/);
+	assert.equal(moved.match(/Read · src\/index\.ts/gu), null, "旧当前操作应被原位替换");
+	assert.ok(snapshot().some((row) => row.includes(sgr(PALETTE_BAD) + "✗")), "失败操作用错误色");
+
+	for (const expanded of [false, true]) {
+		tool.setExpanded(expanded);
+		for (const width of [12, 18, 40, 100]) {
+			const rows = snapshot(width);
+			assert.ok(rows.every((row) => visibleWidth(row) <= width), `width=${width} expanded=${expanded} 超宽`);
 		}
 	}
 });
 
-test("subagent 面板：状态/用量/结论等纯函数", async () => {
-	const {
-		statusMark,
-		statusMarkGlyph,
-		statusMarkText,
-		cacheHitRate,
-		childThinkingLevel,
-		childModel,
-		childFooterText,
-		displayItems,
-		childFirstTextOutput,
-		processSummary,
-	} = await import("../extensions/ui-style.modules/subagent-data.ts");
-	// conclusionHead 是「预览取头」这一族的工具，已从子代理域搬到 text.ts。
-	const { conclusionHead } = await import("../extensions/ui-style.modules/text-preview.ts");
-
-	// 状态标记：running / ok / fail 三种 kind
-	assert.equal(statusMark([subagentChild({ status: "running" })], true).kind, "running");
-	assert.equal(statusMark([subagentChild({ status: "completed" })], false).kind, "ok");
-	assert.equal(statusMark([subagentChild({ status: "failed" })], false).kind, "fail");
-	assert.equal(statusMark([subagentChild({ status: "aborted" })], false).kind, "fail");
-	assert.equal(statusMarkGlyph({ kind: "running" }), "\uDB80\uDE11");
-	assert.match(strip(statusMarkText({ kind: "ok" })), /✓/);
-	assert.match(strip(statusMarkText({ kind: "fail" })), /✗/);
-
-	// 缓存命中率：cacheRead 800 / (1200 + 800) = 40%；没有缓存读写 → undefined
-	assert.equal(
-		Math.round(cacheHitRate({ input: 1200, cacheRead: 800, cacheWrite: 0, output: 1, cost: 0 })),
-		40,
-	);
-	assert.equal(cacheHitRate({ input: 1200, cacheRead: 0, cacheWrite: 0, output: 1, cost: 0 }), undefined);
-
-	// 思考强度 / 模型 / display items / 结论 / 过程摘要
-	const child = subagentChild();
-	assert.equal(childThinkingLevel(child.messages), "high");
-	assert.equal(childModel(child), "claude-sonnet-4");
-	const items = displayItems(child.messages);
-	assert.equal(items.length, 3, `应抽到 2 text + 1 toolCall，实际 ${items.length}`);
-	assert.equal(items[1].type, "toolCall");
-	assert.equal(items[1].name, "read");
-	// 与 pi 的 getFinalOutput 同语义：最后一条 assistant 的**第一个** text 块
-	assert.equal(childFirstTextOutput(child.messages), "先看文件结构");
-	assert.equal(processSummary(child.messages), "1 次工具调用");
-
-	// 结论折叠：看头部 N 行，超出返回 remaining
-	const head = conclusionHead(["a", "b", "c", "d", "e"].join("\n"), 3);
-	assert.deepEqual(head.lines, ["a", "b", "c"]);
-	assert.equal(head.remaining, 2);
-	// 尾部空行不计入
-	assert.equal(conclusionHead("a\nb\n\n\n", 3).remaining, 0);
-
-	// 底行五段
-	const footer = strip(childFooterText(child));
-	assert.match(footer, /1\.2k/);
-	assert.match(footer, /340/);
-	assert.match(footer, /claude-sonnet-4/);
-	assert.match(footer, /high/);
-	assert.match(footer, /40\.0%/);
-});
-
-test("subagent 面板 renderCall：并行按子代理逐个显示（标题带 agent 名与耗时）", async () => {
+test("subagent 单代理：完成后显示结论窗口、候选提交、模型与 usage，展开看完整信息", async () => {
 	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
+	registerSubagentPanel({ registerToolRenderer(fn) { resolver = fn; } });
 	const panel = resolver("subagent", () => undefined);
-
-	// renderCall 在参数流式阶段（还没有 details）
-	const bare = panel
-		.renderCall({ tasks: [{ agent: "reviewer" }] }, theme, panelContext({ isPartial: true }))
-		.render(100)
-		.map(strip);
-	// 骨架标题从 args 推出模式与数量（这里是 parallel → \uEE0D 图标）
-	assert.match(bare.join("\n"), /子代理 · 并行 · 1 个任务/, `骨架应带模式与数量：${bare.join("\n")}`);
-	assert.ok(bare.join("").includes("\uEE0D"), "并行骨架应使用 \uEE0D");
-	// 单个模式用 \uF4BE 并带 agent 名
-	const singleSkeleton = panel
-		.renderCall({ agent: "reviewer", task: "审查" }, theme, panelContext({ isPartial: true }))
-		.render(100)
-		.map(strip)
-		.join("\n");
-	assert.match(singleSkeleton, /子代理 · reviewer/);
-	assert.ok(singleSkeleton.includes("\uF4BE"), "单个骨架应使用 \uF4BE");
-	// 链式骨架带步数
-	const chainSkeleton = panel
-		.renderCall({ chain: [{ agent: "a" }, { agent: "b" }, { agent: "c" }] }, theme, panelContext({ isPartial: true }))
-		.render(100)
-		.map(strip)
-		.join("\n");
-	assert.match(chainSkeleton, /链式 · 共 3 步/);
-
-	// 执行中：details 通过 partial result 推送
-	const result = {
-		content: [{ type: "text", text: "" }],
-		details: subagentDetails("parallel", [
-			subagentChild({ agent: "reviewer" }),
-			subagentChild({ agent: "worker", status: "running" }),
-		]),
-	};
-	const callCtx = panelContext({ isPartial: true, args: { tasks: [{ agent: "reviewer" }, { agent: "worker" }] } });
-	const lines = panel
-		.renderResult(result, { expanded: false, isPartial: true }, theme, callCtx)
-		.render(100)
-		.map(strip);
-	const text = lines.join("\n");
-	// 两个子代理各自一行标题（\uF4BE 图标 + 名称 + 状态标记）
-	assert.match(text, /\uF4BE reviewer · /, `reviewer 应有块标题：\n${text}`);
-	assert.match(text, /\uF4BE worker · /, `worker 应有块标题：\n${text}`);
-	// 每块都带任务行（黄色「」）与底行
-	assert.match(text, /「审查 panels\.ts」/);
-	// 执行内容与底行都出现
-	assert.match(text, /发现两处问题/);
-	assert.match(text, /→ read/);
-	assert.match(text, /claude-sonnet-4/);
-	// 底行带缓存命中率
-	assert.match(text, /40\.0%/);
-	// 每个子代理的滚动内容不超过 4 行
-	const reviewerBlock = lines.slice(lines.findIndex((l) => l.includes("reviewer")));
-	assert.ok(reviewerBlock.length > 0);
-});
-
-test("subagent 面板 renderResult：单个完成态显示结论（头 4 行）+ 过程一行摘要", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	// 结论 8 行（第 1 行是"结论"标题，第 8 行是细节），加 3 次工具调用
+	const args = { role: "reviewer", task: "检查这个模块的接口和错误处理" };
+	const tool = new piMain.ToolExecutionComponent("subagent", "sub-final", args, {}, panel, { requestRender() {} }, "/tmp");
+	tool.markExecutionStarted();
 	const conclusion = [
-		"结论：SHIMMER_PERIOD_MS 现在是 2800ms。",
-		"它只影响扫光相位计算。",
-		"第三行",
-		"第四行",
-		"第五行",
-		"第六行",
-		"第七行",
-		"第八行细节",
+		"结论：接口结构清晰。",
+		"发现两个边界条件缺少测试。",
+		"第三行结论。",
+		"第四行结论。",
+		"第五行结论。",
+		"第六行结论。",
+		"第七行结论。",
+		"第八行细节。",
 	].join("\n");
-	const tools = [
-		{ type: "toolCall", name: "read" },
-		{ type: "toolCall", name: "grep" },
-		{ type: "toolCall", name: "bash" },
-	];
-	const child = subagentChild({
-		messages: [{ role: "assistant", thinkingLevel: "high", content: [...tools, { type: "text", text: conclusion }] }],
+	tool.updateResult({
+		content: [{ type: "text", text: "RAW-FALLBACK" }],
+		details: subagentResult({ output: conclusion, usage: subagentUsage() }),
+		isError: false,
 	});
-	const result = {
-		content: [{ type: "text", text: conclusion }],
-		details: subagentDetails("single", [child]),
-	};
-	const state = { startedAt: Date.now() - 5000 };
-	const body = panel
-		.renderResult(result, { expanded: false, isPartial: false }, theme, panelContext({ state }))
-		.render(100)
-		.map(strip);
+	const folded = tool.render(100).map(strip).join("\n");
+	assert.match(folded, /子代理 · reviewer/);
+	assert.match(folded, /✓/);
+	assert.match(folded, /「检查这个模块的接口和错误处理」/);
+	assert.match(folded, /结论：接口结构清晰。/);
+	assert.match(folded, /第四行结论。/);
+	assert.match(folded, /还有 4 行/);
+	assert.doesNotMatch(folded, /第五行结论|总 2\.3k|费用 \$/);
+	assert.match(folded, /1\.2k · .*340 · provider\/model · medium · 40\.0%/);
+	assert.doesNotMatch(folded, /RAW-FALLBACK/);
 
-	const text = body.join("\n");
-	// 看头部：前 4 行结论都在，第 5 行之后不显示
-	assert.match(text, /结论：SHIMMER_PERIOD_MS 现在是 2800ms。/, `应显示结论首行：\n${text}`);
-	assert.match(text, /第四行/, "应显示第 4 行");
-	assert.doesNotMatch(text, /第五行/, "折叠态不该显示第 5 行");
-	assert.match(text, /还有 4 行/, `应提示还有 4 行：\n${text}`);
-	// 过程只留一行摘要
-	assert.match(text, /3 次工具调用/, "应有过程摘要");
-	assert.doesNotMatch(text, /→ read/, "折叠态不该列出具体工具调用");
-	// 高度：4 行结论 + 1 行还有N行 + 1 行摘要 + 1 行底行 = 7 行
-	assert.equal(body.length, 7, `折叠态应固定 7 行，实际 ${body.length}：\n${body.join("\n")}`);
-	assert.match(body[body.length - 1], /40\.0%/, "最后一行应是 usage 底行");
+	tool.setExpanded(true);
+	const expanded = tool.render(100).map(strip).join("\n");
+	assert.match(expanded, /第五行结论/);
+	assert.match(expanded, /第八行细节/);
+	assert.match(expanded, /总 2\.3k tok · 费用 \$0\.0022/);
+	assert.doesNotMatch(expanded, /还有 4 行/);
 
-	// 展开：完整结论 + 过程列表
-	const expanded = panel
-		.renderResult(result, { expanded: true, isPartial: false }, theme, panelContext({ state }))
-		.render(100)
-		.map(strip)
-		.join("\n");
-	assert.match(expanded, /第八行细节/, "展开态应显示完整结论");
-	assert.match(expanded, /→ read/, "展开态应显示工具调用过程");
-});
-
-test("subagent 面板 renderResult：失败态显示错误证据行", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	const state = { startedAt: Date.now() - 4600 };
-	const failed = {
-		content: [{ type: "text", text: "" }],
-		details: subagentDetails("single", [subagentChild({ status: "failed", errorMessage: "子代理超时" })]),
-	};
-	const body = panel
-		.renderResult(failed, { expanded: false, isPartial: false }, theme, panelContext({ state }))
-		.render(100)
-		.map(strip);
-	assert.match(body.join("\n"), /子代理超时/);
-
-	// 标题用缓存下来的失败标记（不能显示成 ✓）
-	const title = strip(
-		panel.renderCall({ agent: "reviewer" }, theme, panelContext({ state })).render(100)[0] ?? "",
-	);
-	assert.match(title, /✗/, `失败时标题必须是 ✗：${title}`);
-	assert.doesNotMatch(title, /✓/, `失败时标题不该出现 ✓：${title}`);
-});
-
-test("子代理完成态缓存：stopReason / cacheRead 变化必须失效（外层 key 不能只拼 status:in:out）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	// ① stopReason：errorMessage/stderr 都为空时，失败证据就是 stopReason
-	const failed = subagentChild({ status: "failed", errorMessage: "", stopReason: "timeout" });
-	const failedView = panel.renderResult(
-		{ content: [{ type: "text", text: "" }], details: subagentDetails("single", [failed]) },
-		{ expanded: false, isPartial: false },
-		theme,
-		panelContext({ isPartial: false }),
-	);
-	assert.match(failedView.render(100).map(strip).join("\n"), /timeout/);
-	failed.stopReason = "cancelled";
-	assert.match(
-		failedView.render(100).map(strip).join("\n"),
-		/cancelled/,
-		"stopReason 变了但完成态仍显示旧证据（外层缓存把内层签名挡住了）",
-	);
-
-	// ② cacheRead：底行的缓存命中率由它算出来
-	const done = subagentChild({
-		usage: { input: 1000, output: 100, cacheRead: 1000, cacheWrite: 0, cost: 0 },
+	// implementer 候选提交：折叠短 SHA，展开完整 SHA / 基线 / worktree。
+	const commit = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+	const base = "9f8e7d6c5b4a39281706f5e4d3c2b1a0";
+	const worktree = "/tmp/subagent-worktrees/candidate-abc";
+	tool.setExpanded(false);
+	tool.updateResult({
+		content: [{ type: "text", text: "RAW-FALLBACK" }],
+		details: subagentResult({
+			role: "implementer",
+			output: "已修改配置加载逻辑并补充测试。",
+			model: "provider/model",
+			thinkingLevel: "high",
+			usage: subagentUsage(),
+			candidate: { commit, base, worktree },
+		}),
+		isError: false,
 	});
-	const doneView = panel.renderResult(
-		{ content: [{ type: "text", text: "结论" }], details: subagentDetails("single", [done]) },
-		{ expanded: false, isPartial: false },
-		theme,
-		panelContext({ isPartial: false }),
-	);
-	assert.match(doneView.render(100).map(strip).join("\n"), /50\.0%/);
-	done.usage.cacheRead = 99_000;
-	assert.match(
-		doneView.render(100).map(strip).join("\n"),
-		/99\.0%/,
-		"cacheRead 变了但命中率没重算（外层缓存没有包含 cacheRead/cacheWrite）",
-	);
+	const implFolded = tool.render(100).map(strip).join("\n");
+	assert.match(implFolded, /候选提交 a1b2c3d4 · 基于 9f8e7d6c（未应用）/);
+	assert.doesNotMatch(implFolded, new RegExp(commit));
+	tool.setExpanded(true);
+	const implExpanded = tool.render(100).map(strip).join("\n");
+	assert.match(implExpanded, new RegExp(commit));
+	assert.match(implExpanded, new RegExp(base));
+	assert.match(implExpanded, new RegExp(`Worktree ${worktree.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
 });
 
-test("subagent 面板 renderResult：并行/链式显示状态行 + 每个任务自己的结论", async () => {
+test("subagent 单代理：失败/取消/超时显示原因，旧版或未知 details 退回文本", async () => {
 	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
+	registerSubagentPanel({ registerToolRenderer(fn) { resolver = fn; } });
 	const panel = resolver("subagent", () => undefined);
-
-	const mk = (agent, text, o = {}) =>
-		subagentChild({
-			agent,
-			messages: [{ role: "assistant", content: [{ type: "toolCall", name: "read" }, { type: "text", text }] }],
-			...o,
-		});
-
-	// 并行：每个任务各自的结论（不能把拼接后的 result.content 塞给每个块）
-	const parallel = {
-		content: [{ type: "text", text: "Parallel: 2/2 succeeded\n\n### [reviewer] completed\n\n...\n\n---\n\n### [worker] completed\n\n..." }],
-		details: subagentDetails("parallel", [mk("reviewer", "reviewer 的结论"), mk("worker", "worker 的结论")]),
+	const args = { role: "scout", task: "定位相关代码" };
+	const tool = new piMain.ToolExecutionComponent("subagent", "sub-error", args, {}, panel, { requestRender() {} }, "/tmp");
+	tool.markExecutionStarted();
+	const final = (details, isError = true) => {
+		tool.updateResult({ content: [{ type: "text", text: "FALLBACK-TEXT" }], details, isError }, false);
+		tool.render(80);
+		return tool.render(80);
 	};
-	const text = panel
-		.renderResult(parallel, { expanded: false, isPartial: false }, theme, panelContext({ state: { startedAt: Date.now() - 3000 } }))
-		.render(100)
-		.map(strip)
-		.join("\n");
 
-	// 完成态：● 打满 + 进度 + 汇总（同一行）
-	assert.equal((text.match(/●/g) ?? []).length, 2, `完成态应有两个 ●：\n${text}`);
-	assert.match(text, /2\/2 完成 · in [\d.]+k? · out [\d.]+k? · cache [\d.]+%/);
-	// 不再用 ─── 分隔线，每块是自己的标题（\uF4BE 名称 · 耗时 · ✓）
-	assert.match(text, /\uF4BE reviewer · [^\n]*✓/, `reviewer 块标题：\n${text}`);
-	assert.match(text, /\uF4BE worker · [^\n]*✓/, `worker 块标题：\n${text}`);
-	assert.match(text, /reviewer 的结论/, "应显示 reviewer 自己的结论");
-	assert.match(text, /worker 的结论/, "应显示 worker 自己的结论");
-	assert.doesNotMatch(text, /→ read/, "折叠态不该列出工具调用");
-	assert.doesNotMatch(text, /^\s*Total\b/m, "不再有独立的 Total 行");
-	// 折叠态提示走用户键位 + 中文，不再硬编码英文 `(Ctrl+O to expand)`。
-	assert.match(text, /（.*展开）/, `折叠态应有中文展开提示：\n${text}`);
-	assert.doesNotMatch(text, /Ctrl\+O to expand/, "不再硬编码英文展开提示");
+	const failedRaw = final(subagentResult({ status: "failed", reason: "子 Pi 返回错误原因", output: undefined, usage: subagentUsage() }));
+	const failed = failedRaw.map(strip).join("\n");
+	assert.match(failed, /✗/);
+	assert.match(failed, /子 Pi 返回错误原因/);
+	assert.match(failed, /provider\/model · medium · 40\.0%/);
+	assert.doesNotMatch(failed, /FALLBACK-TEXT/);
 
-	// 链式：带 Step 编号
-	const chain = {
-		content: [{ type: "text", text: "最终结论" }],
-		details: subagentDetails("chain", [
-			mk("planner", "第一步结论", { step: 1 }),
-			mk("worker", "第二步结论", { step: 2 }),
-		]),
-	};
-	const chainText = panel
-		.renderResult(chain, { expanded: false, isPartial: false }, theme, panelContext({ state: { startedAt: Date.now() - 3000 } }))
-		.render(100)
-		.map(strip)
-		.join("\n");
-	assert.match(chainText, /2\/2 步完成/);
-	// 链式只显示"当前这一步"：都结束后显示最后一步，并且保留步骤编号
-	assert.match(chainText, /2\. \uF4BE worker · [^\n]*✓/, `链式应显示最后一步：\n${chainText}`);
-	assert.doesNotMatch(chainText, /1\. \uF4BE planner/, `不该同时显示第 1 步：\n${chainText}`);
-	assert.match(chainText, /第二步结论/);
-	assert.match(chainText, /还有 1 步/, `链式应提示"还有 N 步"：\n${chainText}`);
-});
+	const cancelledRaw = final(subagentResult({ status: "cancelled", reason: "已取消", output: undefined }));
+	const cancelled = cancelledRaw.map(strip).join("\n");
+	assert.match(cancelled, /⊘/);
+	assert.match(cancelled, /已取消/);
+	assert.doesNotMatch(cancelled, /✗/);
 
-test("subagent 面板：拿不到 details 时退化成一行文本，不崩", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-	const view = panel.renderResult(
-		{ content: [{ type: "text", text: "纯文本结果" }] },
-		{ expanded: false, isPartial: false },
-		theme,
-		panelContext(),
-	);
-	const lines = view.render(80).map(strip).filter((line) => line.trim() !== "");
-	assert.ok(lines.length > 0, "应至少渲染一行");
-	assert.match(lines.join("\n"), /纯文本结果/);
-});
+	const timeoutRaw = final(subagentResult({ status: "timed-out", reason: "Child Pi exceeded 90000 ms.", output: undefined }));
+	const timeout = timeoutRaw.map(strip).join("\n");
+	assert.match(timeout, /✗/);
+	assert.match(timeout, /Child Pi exceeded 90000 ms\./);
 
-test("subagent 面板：单个运行中不做两级结构，且标题不重复", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
+	// 合法终态 details 没有结论/原因时显示中性空态，不把 content 里的汇总元数据当结论。
+	const emptyRaw = final(subagentResult({ status: "failed", output: undefined, reason: undefined }));
+	const empty = emptyRaw.map(strip).join("\n");
+	assert.match(empty, /\(无输出\)/);
+	assert.doesNotMatch(empty, /FALLBACK-TEXT/);
 
-	const result = {
-		content: [{ type: "text", text: "" }],
-		details: subagentDetails("single", [subagentChild({ status: "running" })]),
-	};
-	const state = { startedAt: Date.now() - 3000 };
-	const ctx = panelContext({ isPartial: true, state });
-
-	// pi 里 call 区与 result 区是两个独立子组件，两块会拼在一起显示
-	const callLines = panel
-		.renderCall({ agent: "reviewer", task: "审查 panels.ts" }, theme, ctx)
-		.render(96)
-		.map(strip);
-	const bodyLines = panel
-		.renderResult(result, { expanded: false, isPartial: true }, theme, ctx)
-		.render(96)
-		.map(strip);
-	const all = [...callLines, ...bodyLines];
-
-	// 1) 标题只能在 call 区出现一次
-	const titleLines = all.filter((line) => /子代理 · reviewer/.test(line));
-	assert.equal(titleLines.length, 1, `标题必须只出现一次，实际 ${titleLines.length} 次`);
-	assert.match(callLines[0], /子代理 · reviewer/, `首行应是标题：${callLines[0]}`);
-	// 2) 运行中标题以 󰈑 结尾
-	assert.ok(callLines[0].includes("\uDB80\uDE11"), `运行中标题应以 󰈑 结尾：${callLines[0]}`);
-	// 3) 任务行在 call 区，且只出现一次
-	assert.match(callLines[1], /⎿/, `call 区第二行应是任务行：${callLines[1]}`);
-	assert.equal(all.filter((line) => /审查 panels\.ts/.test(line)).length, 1, "任务行只应出现一次");
-	// 4) 流式输出不再自带 ⎿
-	for (const line of bodyLines.slice(0, -1)) {
-		assert.doesNotMatch(line, /⎿/, `流式输出行不该再带 ⎿：${line}`);
+	// 旧版并行/链式 details 和损坏 details 都走文本回退。
+	for (const details of [
+		{ mode: "parallel", results: [], isError: false },
+		{ role: "scout", status: "running", phase: "bogus" },
+		{ role: "scout", status: "queued", phase: "child" },
+		{ role: "scout", status: "running", phase: "queued" },
+		{ role: "scout", status: "running", phase: "preparing", current: { tool: "read" } },
+		{ role: "scout", status: "completed", usage: { input: "bad" } },
+	]) {
+		tool.updateResult({ content: [{ type: "text", text: "OLD-FALLBACK" }], details, isError: false }, false);
+		const rows = tool.render(80).map(strip).join("\n");
+		assert.match(rows, /OLD-FALLBACK/);
+		assert.doesNotMatch(rows, /排队中|等待子 Pi|当前：|候选提交/);
 	}
-	// 5) 底行五段齐全、无思考/缓存图标
-	const last = bodyLines[bodyLines.length - 1];
-	assert.match(last, /1\.2k/);
-	assert.match(last, /claude-sonnet-4/);
-	assert.match(last, /high/);
-	assert.match(last, /40\.0%/);
-	assert.ok(!last.includes("\uE263"), "底行不该有思考图标");
-	assert.ok(!last.includes("\uF52E"), "底行不该有缓存图标");
 });
 
-test("subagent 面板：并行运行中仍保留每个子代理的分组标题", async () => {
+test("subagent 单代理：任务完整换行、运行中标题高光覆盖状态标记、无重复标题/任务", async () => {
 	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
+	const { TASK_TEXT_RGB, TASK_WRAP_OPEN, TASK_WRAP_CLOSE, ICON_STATUS_RUNNING } = await import("../extensions/ui-style.modules/subagent-data.ts");
 	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
+	registerSubagentPanel({ registerToolRenderer(fn) { resolver = fn; } });
 	const panel = resolver("subagent", () => undefined);
+	const task = "在某个目录里确认一个常量的值，用纯文本回答，不要表格。";
+	const args = { role: "reviewer", task };
+	const tool = new piMain.ToolExecutionComponent("subagent", "sub-task", args, {}, panel, { requestRender() {} }, "/tmp");
+	tool.markExecutionStarted();
+	const callLines = tool.render(40);
+	const taskText = callLines.map(strip).filter((line) => line.includes("「") || line.includes("」") || line.includes("确认一个常量") || line.includes("不要表格")).join("");
+	assert.ok(taskText.includes(TASK_WRAP_OPEN), "任务应带开引号");
+	assert.ok(taskText.includes(TASK_WRAP_CLOSE), "任务应带闭引号");
+	assert.ok(taskText.replace(/\s+/g, "").includes("在某个目录里确认一个常量的值"), "任务内容完整");
+	assert.ok(taskText.replace(/\s+/g, "").includes("不要表格。"), "任务结尾完整");
+	const rawTask = callLines.find((line) => strip(line).includes(TASK_WRAP_OPEN)) ?? "";
+	assert.ok(rawTask.includes(sgr(TASK_TEXT_RGB)), "任务应使用警告色");
 
-	const result = {
+	tool.updateResult({
 		content: [{ type: "text", text: "" }],
-		details: subagentDetails("parallel", [
-			subagentChild({ agent: "reviewer", status: "running" }),
-			subagentChild({ agent: "worker", status: "running" }),
-		]),
-	};
-	const state = { startedAt: Date.now() - 3000 };
-	const ctx = panelContext({ isPartial: true, state });
-	const callText = panel
-		.renderCall({ tasks: [{ agent: "reviewer" }, { agent: "worker" }] }, theme, ctx)
-		.render(96)
-		.map(strip)
-		.join("\n");
-	const text = panel
-		.renderResult(result, { expanded: false, isPartial: true }, theme, ctx)
-		.render(96)
-		.map(strip)
-		.join("\n");
-
-	assert.match(callText, /子代理 · 并行 · 2 个任务/);
-	assert.doesNotMatch(text, /子代理 · 并行/, "result 区不该重复画标题");
-	// 子代理块标题不再画 ⎿（只留等宽缩进），所以断言"缩进 + 图标 + 名称 ·"
-	const headers = text.match(/^\s+\uF4BE\s+(reviewer|worker)\s+·/gm) ?? [];
-	assert.equal(headers.length, 2, `并行应有 2 个子代理标题：\n${text}`);
-	assert.doesNotMatch(text, /⎿\s+\uF4BE/, "块标题不该再带 ⎿");
-});
-
-test("subagent 面板：状态标记（󰈑 / ✓ / ✗）是静态字形，颜色向黑压暗一档", async () => {
-	const { statusMark, statusMarkText, statusMarkGlyph } = await import(
-		"../extensions/ui-style.modules/subagent-data.ts"
-	);
-	const { mixRgb } = await import("../extensions/ui-style.modules/theme.ts");
-
-	const running = statusMark([subagentChild({ status: "running" })], true);
-	assert.equal(running.kind, "running");
-	const runningText = statusMarkText(running);
-	const rgb = /38;2;(\d+);(\d+);(\d+)/.exec(runningText);
-	assert.ok(rgb, `执行中标记应有 24-bit 颜色：${runningText}`);
-	const [r, g, b] = rgb.slice(1).map(Number);
-	const dim = (value: typeof PALETTE_WARN) => mixRgb(value, [0, 0, 0], 0.25);
-	// 契约：运行标记 = PALETTE_WARN（与完成/失败同用状态三色），再向黑压暗一档。
-	assert.deepEqual([r, g, b], [...dim(PALETTE_WARN)], `执行中标记应是压暗后的警告色：${r},${g},${b}`);
-	assert.ok(r > b, `应是暖色系（警告橙）：${r},${g},${b}`);
-	const lum = (x, y, z) => 0.299 * x + 0.587 * y + 0.114 * z;
-	assert.ok(lum(r, g, b) < lum(...PALETTE_WARN), "压暗后应比原警告色暗");
-	assert.notDeepEqual([r, g, b], [227, 179, 65], "不能是原来的警告黄");
-
-	assert.equal(statusMarkGlyph(running), "\uDB80\uDE11");
-	assert.equal(visibleWidth(statusMarkGlyph(running)), 1);
-	const same = [0, 450, 900, 100000].map(() => statusMarkText(running));
-	assert.equal(new Set(same).size, 1, "执行中标记必须与时间无关（静态）");
-
-	assert.equal(statusMark([subagentChild({ status: "completed" })], false).kind, "ok");
-	assert.equal(statusMark([subagentChild({ status: "failed" })], false).kind, "fail");
-	assert.equal(statusMark([subagentChild({ status: "aborted" })], false).kind, "fail");
-	assert.match(strip(statusMarkText({ kind: "ok" })), /✓/);
-	assert.match(strip(statusMarkText({ kind: "fail" })), /✗/);
-});
-
-test("subagent 面板：任务描述换行显示完整（不截断）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	const task =
-		"在 /home/user/work/deemo-style/extensions/ui-style.modules 里，统计两个文件各有多少行，" +
-		"并说一句话说明这两个文件的分工。纯文本回答，不要表格。";
-	const ctx = panelContext({ isPartial: true, state: { startedAt: Date.now() - 3000 } });
-	const lines = panel.renderCall({ agent: "scout", task }, theme, ctx).render(70).map(strip);
-
-	const body = lines.slice(1).filter((line) => !line.includes("(执行中…"));
-	assert.ok(body.length >= 2, `长任务应折成多行，实际 ${body.length} 行`);
-	assert.match(body[0], /⎿/);
-	for (const line of body.slice(1)) assert.doesNotMatch(line, /⎿/);
-
-	const joined = body.join("").replace(/\s+/g, "");
-	assert.ok(joined.includes("在/home/user"), "任务开头应完整");
-	assert.ok(joined.includes("不要表格。"), "任务结尾应完整（不能截断）");
-});
-
-test("subagent 面板：跑完标题必须显示 ✓（不能停在 󰈑）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	// 模拟 pi 的真实顺序：两个工厂都先跑、之后才 render
-	const doneState = { startedAt: Date.now() - 4600 };
-	const doneCtx = panelContext({ isPartial: false, state: doneState });
-	const done = {
-		content: [{ type: "text", text: "ok" }],
-		details: subagentDetails("single", [subagentChild({ status: "completed" })]),
-	};
-	const doneCall = panel.renderCall({ agent: "scout", task: "t" }, theme, doneCtx);
-	const doneRes = panel.renderResult(done, { expanded: false, isPartial: false }, theme, doneCtx);
-	const doneTitle = strip(doneCall.render(80)[0]);
-	doneRes.render(80);
-	assert.match(doneTitle, /✓/, `完成帧标题应显示 ✓：${doneTitle}`);
-	assert.ok(!doneTitle.includes("\uDB80\uDE11"), "完成帧不该还在显示 󰈑");
-
-	const failState = { startedAt: Date.now() - 4600 };
-	const failCtx = panelContext({ isPartial: false, state: failState });
-	const fail = {
-		content: [{ type: "text", text: "" }],
-		details: subagentDetails("single", [subagentChild({ status: "failed", errorMessage: "超时" })]),
-	};
-	const failCall = panel.renderCall({ agent: "scout" }, theme, failCtx);
-	const failRes = panel.renderResult(fail, { expanded: false, isPartial: false }, theme, failCtx);
-	const failTitle = strip(failCall.render(80)[0]);
-	failRes.render(80);
-	assert.match(failTitle, /✗/, `失败帧标题应显示 ✗：${failTitle}`);
-});
-
-test("subagent 面板：运行中的高光覆盖到状态标记 󰈑", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	const ctx = panelContext({ isPartial: true, state: { startedAt: Date.now() - 1000 } });
-	const raw = panel.renderCall({ agent: "scout", task: "t" }, theme, ctx).render(80)[0];
-
-	// shimmerText 逐字符着色：SGR 段数应等于扫光文本的字符数（行首缩进在扫光外）
-	const body = raw.replace(/^ +/, "");
+		details: subagentProgress({ phase: "child", current: { tool: "read", target: "src/index.ts" } }),
+		isError: false,
+	}, true);
+	tool.setExpanded(true);
+	const rows = tool.render(80);
+	rows.forEach(() => {});
+	const raw = tool.render(80).join("\n");
+	const plain = tool.render(80).map(strip).join("\n");
+	assert.equal(plain.match(/子代理 · reviewer/gu)?.length, 1, "标题只出现一次");
+	assert.equal(plain.match(/「在某个目录里确认一个常量的值/gu)?.length, 1, "任务只出现一次");
+	const titleRaw = rows.find((line) => strip(line).includes("子代理 · reviewer")) ?? "";
+	const body = titleRaw.replace(/^ +/, "");
 	assert.equal(
 		(body.match(/38;2;/g) ?? []).length,
 		Array.from(strip(body)).length,
-		`每个可见字符都应被单独着色（含 󰈑）：${JSON.stringify(strip(body))}`,
+		`运行中标题每个可见字符都应参与高光（含 ${ICON_STATUS_RUNNING}）`,
 	);
-	// 字形后面不该再有独立配色（那说明它被拼在扫光之外）
-	const tail = raw.slice(raw.lastIndexOf("\uDB80\uDE11"));
-	assert.doesNotMatch(tail, /38;2;(71|47|186);/, `标记后面不该再有独立配色：${JSON.stringify(tail)}`);
+	assert.match(plain, /当前：Read · src\/index\.ts/);
 });
 
-test("subagent 面板：任务描述用「」包裹并着黄色", async () => {
+test("子代理结果弹窗：点击结果块打开只读结论，连点只开一次，滚轮不拦截", async () => {
 	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	const { TASK_TEXT_RGB, TASK_WRAP_OPEN, TASK_WRAP_CLOSE } = await import(
-		"../extensions/ui-style.modules/subagent-data.ts"
-	);
+	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
+	const { showChildResultOverlay } = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
 	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
+	registerSubagentPanel({ registerToolRenderer(fn) { resolver = fn; } });
 	const panel = resolver("subagent", () => undefined);
-
-	const task = "在某个目录里确认一个常量的值，用纯文本回答，不要表格。";
-	const ctx = panelContext({ isPartial: true, state: { startedAt: Date.now() - 3000 } });
-	const lines = panel
-		.renderCall({ agent: "scout", task }, theme, ctx)
-		.render(40)
-		.map(strip);
-
-	// 第二行起是任务描述：首行以「开头，末行以」结尾
-	const taskLines = lines
-		.slice(1)
-		.filter((line) => line.trim() !== "" && !line.includes("(执行中…"));
-	assert.ok(taskLines.length >= 1, "应有任务行");
-	assert.ok(
-		taskLines[0].includes(TASK_WRAP_OPEN),
-		`任务首行应带开引号「：${taskLines[0]}`,
-	);
-	assert.ok(
-		taskLines[taskLines.length - 1].includes(TASK_WRAP_CLOSE),
-		`任务末行应带闭引号」：${taskLines[taskLines.length - 1]}`,
-	);
-	// 包裹的内容必须完整（折行不丢字）
-	const joined = taskLines.join("").replace(/\s+/g, "");
-	assert.ok(joined.includes("在某个目录里确认一个常量的值"), "任务内容应完整");
-	assert.ok(joined.includes("不要表格。"), "任务结尾应完整");
-
-	// 续行必须对齐到「后面的第一个字（不是对齐到「）。注意「是全角，占 2 列。
-	if (taskLines.length >= 2) {
-		const openWidth = visibleWidth(TASK_WRAP_OPEN);
-		const bracketCol = visibleWidth(taskLines[0].slice(0, taskLines[0].indexOf(TASK_WRAP_OPEN)));
-		const firstCharCol = bracketCol + openWidth;
-		for (const line of taskLines.slice(1)) {
-			const contCol = line.length - line.trimStart().length;
-			assert.equal(
-				contCol,
-				firstCharCol,
-				`续行应缩进到第 ${firstCharCol} 列（对齐任务首字），实际 ${contCol}：${JSON.stringify(line)}`,
-			);
-		}
-	}
-
-	// 颜色是黄色：R 与 G 都明显高于 B，且 R 最大
-	const [r, g, b] = TASK_TEXT_RGB;
-	assert.ok(r > b && g > b, `应是黄色（RGB 两个分量都高于蓝）：${r},${g},${b}`);
-	assert.ok(r >= g, `黄色应 R ≥ G：${r},${g},${b}`);
-
-	// 渲染出来的任务行必须真的带上这个颜色
-	const raw = panel.renderCall({ agent: "scout", task }, theme, ctx).render(40);
-	const rawTask = raw[1] ?? "";
-	assert.deepEqual(
-		/38;2;(\d+);(\d+);(\d+)/.exec(rawTask)?.slice(1).map(Number),
-		[...TASK_TEXT_RGB],
-		`任务行应使用 TASK_TEXT_RGB：${JSON.stringify(rawTask)}`,
-	);
-});
-
-test("subagent 面板：任意终端宽度下任务描述都不会被兜底截断（一个字都不丢）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	const { TASK_WRAP_OPEN, TASK_WRAP_CLOSE } = await import(
-		"../extensions/ui-style.modules/subagent-data.ts"
-	);
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	const task =
-		"在 /home/user/work/deemo-style/extensions/ui-style.modules 里，确认一个常量的值，" +
-		"并说明它控制什么。纯文本回答，不要表格，不要分析，也不要改代码。";
-	const ctx = panelContext({ isPartial: true, state: { startedAt: Date.now() - 3000 } });
-	const norm = (text) => text.replace(/\s+/g, "");
-
-	for (const width of [20, 25, 30, 40, 60, 80, 120]) {
-		const lines = panel
-			.renderCall({ agent: "scout", task }, theme, ctx)
-			.render(width)
-			.map(strip);
-		// 标题之后先是任务描述，末尾的统一窗口占位不属于任务。
-		const body = lines.slice(1).filter((line) => !line.includes("(执行中…"));
-		assert.ok(body.length > 0, `width=${width} 应有任务行`);
-		// 去掉行首前缀（缩进空格 + ⎿ 连接符）后拼起来，必须与「+原文+」完全一致
-		// （兜底截断会吃掉尾字，拼起来就会对不上）
-		const joined = norm(body.map((line) => line.replace(/^[\s⎿]+/, "")).join(""));
-		assert.equal(
-			joined,
-			norm(`${TASK_WRAP_OPEN}${task}${TASK_WRAP_CLOSE}`),
-			`width=${width} 任务描述被截断：\n${body.join("\n")}`,
-		);
-		// 每行都不超宽
-		for (const line of lines) {
-			assert.ok(
-				visibleWidth(line) <= width,
-				`width=${width} 行宽 ${visibleWidth(line)} 超宽：${JSON.stringify(line)}`,
-			);
-		}
-	}
-});
-
-test("subagent 面板：并行运行中必须显示进度（已完成 N / 共 M）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	const mk = (agent, status) => subagentChild({ agent, status });
-	const result = {
-		content: [{ type: "text", text: "" }],
-		details: subagentDetails("parallel", [
-			mk("a", "completed"),
-			mk("b", "running"),
-			mk("c", "pending"),
-		]),
-	};
-	const ctx = panelContext({ isPartial: true, state: { startedAt: Date.now() - 5000 } });
-	const lines = panel
-		.renderResult(result, { expanded: false, isPartial: true }, theme, ctx)
-		.render(100)
-		.map(strip);
-
-	// 运行中第一行（块顶部）就是进度：●已完成 / ○未完成 + 运行/待处理数
-	const first = lines[0] ?? "";
-	assert.equal(
-		(first.match(/●/g) ?? []).length,
-		1,
-		`1 个已完成应有 1 个 ●：${first}`,
-	);
-	// 未完成的 2 个都用空心 ○（执行中靠黄色区分，不再用 ◑）
-	assert.equal(
-		(first.match(/○/g) ?? []).length,
-		2,
-		`2 个未完成应有 2 个 ○：${first}`,
-	);
-	assert.equal((first.match(/●/g) ?? []).length, 1, `只有 1 个已完成 ●：${first}`);
-
-	assert.match(first, /1 运行中/, `应显示运行中数量：${first}`);
-	assert.match(first, /1 待处理/, `应显示待处理数量：${first}`);
-	// 运行中不显示 token 汇总（数字还在涨，会一直跳）
-	assert.doesNotMatch(first, /cache/, `运行中不该有缓存汇总：${first}`);
-	// 不再使用沙漏图标
-	assert.ok(!first.includes("⏳"), `运行中不该再出现沙漏：${first}`);
-	// 进度行在块之前（每块标题在其后）
-	assert.match(lines.join("\n"), /●[\s\S]*\uF4BE a/, "进度行应在子代理块之前");
-});
-
-test("subagent 面板：进度点只两种字形（●实心/○空心），四种状态靠颜色区分", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	const mk = (agent, status) => subagentChild({ agent, status });
-	const results = [
-		mk("a", "completed"),
-		mk("b", "failed"),
-		mk("c", "running"),
-		mk("d", "pending"),
-	];
-	const render = (isPartial, width = 100) =>
-		panel
-			.renderResult(
-				{ content: [{ type: "text", text: "" }], details: subagentDetails("parallel", results) },
-				{ expanded: false, isPartial },
-				theme,
-				panelContext({ isPartial, state: { startedAt: Date.now() - 5000 } }),
-			)
-			.render(width)[0] ?? "";
-
-	const line = render(true);
-	const plain = strip(line);
-
-	// 只有 ○ 和 ● 两种字形，不允许出现 ◑（半实心，字重不一致）或 emoji
-	assert.ok(!plain.includes("◑"), `不该再用 ◑（比 ●/○ 大）：${plain}`);
-	assert.ok(!line.includes("\u26AA"), `不该用 emoji 圆点：${plain}`);
-	for (const glyph of ["●", "○"]) {
-		assert.equal(visibleWidth(glyph), 1, `${glyph} 必须是 1 列宽`);
-	}
-
-	// 实心 = 已结束（2 个），空心 = 未结束（2 个）
-	assert.equal((plain.match(/●/g) ?? []).length, 2, `2 个已结束应有 2 个 ●：${plain}`);
-	assert.equal((plain.match(/○/g) ?? []).length, 2, `2 个未结束应有 2 个 ○：${plain}`);
-
-	// 颜色：绿=成功、红=失败、黄=执行中、灰=未开始
-	const colors = [...line.matchAll(/\x1b\[38;2;(\d+);(\d+);(\d+)m([●○])/g)].map((m) => ({
-		rgb: [Number(m[1]), Number(m[2]), Number(m[3])],
-		glyph: m[4],
-	}));
-	assert.deepEqual(colors[0], { rgb: [...PALETTE_OK], glyph: "●" }, "成功应是成功色 ●");
-	assert.deepEqual(colors[1], { rgb: [...PALETTE_BAD], glyph: "●" }, "失败应是错误色 ●");
-	assert.deepEqual(colors[2], { rgb: [...PALETTE_WARN], glyph: "○" }, "执行中应是警告色 ○");
-	assert.deepEqual(colors[3], { rgb: [...PALETTE_MUTED], glyph: "○" }, "未开始应是唯一灰 ○");
-
-	// 点位固定：每个点 1 列 + 1 空格 = 间距 2
-	const positions = [...plain.matchAll(/[●○]/g)].map((m) => visibleWidth(plain.slice(0, m.index)));
-	for (let i = 1; i < positions.length; i++) {
-		assert.equal(
-			positions[i] - positions[i - 1],
-			2,
-			`点间距应恒为 2 列，实际 ${positions[i] - positions[i - 1]}：${plain}`,
-		);
-	}
-
-	// 各种宽度下不超宽
-	for (const width of [30, 50, 100]) {
-		for (const l of panel
-			.renderResult(
-				{ content: [{ type: "text", text: "" }], details: subagentDetails("parallel", results) },
-				{ expanded: false, isPartial: true },
-				theme,
-				panelContext({ isPartial: true, state: { startedAt: Date.now() - 5000 } }),
-			)
-			.render(width)) {
-			assert.ok(visibleWidth(l) <= width, `width=${width} 超宽：${visibleWidth(l)}`);
-		}
-	}
-});
-
-test("subagent 面板：8 个任务只显示前 3 个块 + 还有 5 个，展开看全部（不轮播）", async () => {
-	const { registerSubagentPanel, windowedChildren } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-
-	// 纯函数：固定前 3，不随时间变化
-	const items = ["a", "b", "c", "d", "e", "f", "g", "h"];
-	const short = windowedChildren(items, false);
-	assert.deepEqual(short.visible, ["a", "b", "c"], "窗口应是前 3 个");
-	assert.deepEqual(short.indices, [0, 1, 2]);
-	assert.equal(short.hidden, 5, "应提示还有 5 个");
-	// 展开态全给
-	assert.equal(windowedChildren(items, true).visible.length, 8);
-	assert.equal(windowedChildren(items, true).hidden, 0);
-	// 数量不超过窗口时不隐藏
-	assert.equal(windowedChildren(["a", "b"], false).hidden, 0);
-
-	// 真实渲染
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-	const results = Array.from({ length: 8 }, (_, i) =>
-		subagentChild({ agent: `a${i + 1}`, status: i < 3 ? "completed" : "failed" }),
-	);
-	const details = { content: [{ type: "text", text: "" }], details: subagentDetails("parallel", results) };
-
-	const collapsed = panel
-		.renderResult(details, { expanded: false, isPartial: false }, theme, panelContext({ isPartial: false }))
-		.render(100)
-		.map(strip)
-		.join("\n");
-	const titles = collapsed.match(/^ +\uF4BE a\d+ · /gm) ?? [];
-	assert.equal(titles.length, 3, `应只渲染 3 个块：\n${collapsed}`);
-	assert.match(collapsed, /还有 5 个子代理/, `应提示剩余数量：\n${collapsed}`);
-	assert.doesNotMatch(collapsed, /循环显示/, "不该再提「循环显示」");
-
-	// 多次渲染（等价于多帧）窗口内容不变 —— 不轮播
-	const again = strip(
-		panel
-			.renderResult(details, { expanded: false, isPartial: false }, theme, panelContext({ isPartial: false }))
-			.render(100)
-			.map(strip)
-			.join("\n"),
-	);
-	assert.equal(again, collapsed, "同一数据多次渲染，窗口内容应完全一致");
-
-	const expanded = panel
-		.renderResult(details, { expanded: true, isPartial: false }, theme, panelContext({ isPartial: false }))
-		.render(100)
-		.map(strip)
-		.join("\n");
-	assert.equal(
-		(expanded.match(/^ +\uF4BE a\d+ · /gm) ?? []).length,
-		8,
-		`展开应显示全部 8 个块：\n${expanded}`,
-	);
-	assert.doesNotMatch(expanded, /还有 \d+ 个子代理/, "展开态不该再有省略提示");
-});
-
-test("subagent 面板：并行块执行内容窗口固定 3 行（单个/链式同为 3 行）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	const many = Array.from({ length: 6 }, (_, i) => ({ type: "text", text: `内容 ${i + 1}` }));
-	const mk = (agent) =>
-		subagentChild({ agent, status: "running", messages: [{ role: "assistant", content: many }] });
-
-	const render = (mode, results) =>
-		panel
-			.renderResult(
-				{ content: [{ type: "text", text: "" }], details: subagentDetails(mode, results) },
-				{ expanded: false, isPartial: true },
-				theme,
-				panelContext({ isPartial: true, state: {} }),
-			)
-			.render(100)
-			.map(strip);
-
-	// 并行：每块「标题 + 任务 + 2 行内容 + 底行」
-	const parallel = render("parallel", [mk("a")]);
-	const contentLines = parallel.filter((line) => /内容 \d/.test(line));
-	assert.equal(contentLines.length, 3, `并行执行内容窗口应为 3 行：\n${parallel.join("\n")}`);
-
-	// 单个：同为 3 行（标题在 renderCall 里，这里只数内容）
-	const single = render("single", [mk("b")]);
-	assert.equal(
-		single.filter((line) => /内容 \d/.test(line)).length,
-		3,
-		`单个执行内容窗口应为 3 行：\n${single.join("\n")}`,
-	);
-});
-
-test("subagent 面板：链式只显示当前步骤，任务（含 {previous}）完整显示", async () => {
-	const {
-		registerSubagentPanel,
-		chainWindowChildren,
-	} = await import("../extensions/ui-style.modules/subagent-panel.ts");
-
-	// 纯函数：谁在跑就显示谁；都结束后显示最后一步
-	const mk = (status) => ({ status });
-	assert.deepEqual(chainWindowChildren([mk("completed"), mk("running"), mk("pending")], false).indices, [1]);
-	assert.deepEqual(chainWindowChildren([mk("completed"), mk("pending"), mk("pending")], false).indices, [1]);
-	assert.deepEqual(chainWindowChildren([mk("completed"), mk("completed"), mk("completed")], false).indices, [2]);
-	assert.equal(chainWindowChildren([mk("completed"), mk("running"), mk("pending")], false).hidden, 2);
-	// 展开 / 只有一步：全给
-	assert.equal(chainWindowChildren([mk("completed"), mk("running")], true).indices.length, 2);
-	assert.equal(chainWindowChildren([mk("running")], false).indices.length, 1);
-
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	// 链式的任务里塞着上一步的完整输出（{previous} 被替换），会非常长
-	const previousOutput = Array.from({ length: 12 }, (_, i) => `上一步输出的第 ${i + 1} 行内容`).join("\n");
-	const mkStep = (agent, step, status = "completed", text = "结论") =>
-		subagentChild({
-			agent,
-			step,
-			status,
-			task: `按这个计划执行：${previousOutput}。请统计三个文件的行数。`,
-			messages: [{ role: "assistant", content: [{ type: "toolCall", name: "bash" }, { type: "text", text }] }],
-		});
-
-	const details = {
-		content: [{ type: "text", text: "最终结论" }],
-		details: subagentDetails("chain", [
-			mkStep("planner", 1, "completed", "计划：用 wc -l。"),
-			mkStep("scout", 2, "completed", "1226 / 997 / 493。"),
-			mkStep("reviewer", 3, "completed", "数字对得上。"),
-		]),
-	};
-	const lines = panel
-		.renderResult(details, { expanded: false, isPartial: false }, theme, panelContext({ isPartial: false }))
-		.render(100)
-		.map(strip);
-	const text = lines.join("\n");
-
-	// 1) 只显示最后一步（3 步里只有最后一个块），且带步骤编号
-	assert.match(text, /3\. \uF4BE reviewer · /, `应只显示第 3 步：\n${text}`);
-	assert.doesNotMatch(text, /1\. \uF4BE planner/, `不该显示第 1 步：\n${text}`);
-	assert.doesNotMatch(text, /2\. \uF4BE scout/, `不该显示第 2 步：\n${text}`);
-	assert.match(text, /还有 2 步/, `应提示被折叠的步骤数（用"步"）：\n${text}`);
-	assert.match(text, /3\/3 步完成/);
-
-	// 2) 任务描述**完整显示**（含 {previous} 替换进来的上一步输出，不截断）
-	const index = lines.findIndex((line) => /3\. \uF4BE reviewer · /.test(line));
-	const taskBlock = lines.slice(index + 1, lines.findIndex((line, i) => i > index && line.includes("数字对得上")));
-	const taskText = taskBlock.join("\n");
-	assert.ok(taskText.includes("按这个计划执行"), `任务行：${taskText}`);
-	// 12 行上一步输出的首尾行都应该在（证明没被截断）
-	assert.ok(taskText.includes("上一步输出的第 1 行内容"), `应包含上一步输出的第一行：\n${taskText}`);
-	assert.ok(taskText.includes("上一步输出的第 12 行内容"), `应包含上一步输出的最后一行（未截断）：\n${taskText}`);
-	assert.ok(!taskText.includes("…"), `任务行不该被截断：\n${taskText}`);
-
-	// 3) 展开态：3 步全给
-	const expanded = panel
-		.renderResult(details, { expanded: true, isPartial: false }, theme, panelContext({ isPartial: false }))
-		.render(100)
-		.map(strip)
-		.join("\n");
-	for (const [step, agent] of [["1", "planner"], ["2", "scout"], ["3", "reviewer"]]) {
-		assert.match(expanded, new RegExp(`${step}\\. \uF4BE ${agent} · `), `展开应含第 ${step} 步`);
-	}
-});
-
-test("subagent 面板：链式不做等高补齐（当前块后面不该有一大片空白）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	// 第 1 步很短；第 2 步的任务里塞着上一步的长输出（块会很高）
-	const longPrevious = Array.from({ length: 14 }, (_, i) => `前一步输出的第 ${i + 1} 行`).join("\n");
-	const mkStep = (agent, step, task, text) =>
-		subagentChild({
-			agent,
-			step,
-			task,
-			messages: [{ role: "assistant", content: [{ type: "toolCall", name: "bash" }, { type: "text", text }] }],
-		});
-
-	const details = {
-		content: [{ type: "text", text: "最终" }],
-		details: subagentDetails("chain", [
-			mkStep("planner", 1, "简短任务。", "短结论。"),
-			mkStep("scout", 2, `按计划执行：${longPrevious}`, "统计完成。"),
-		]),
-	};
-
-	for (const isPartial of [false, true]) {
-		const lines = panel
-			.renderResult(details, { expanded: false, isPartial }, theme, panelContext({ isPartial }))
-			.render(100)
-			.map(strip);
-		// 不应出现连续/多余的空白行（补齐的痕迹）
-		const blanks = lines.filter((line) => line.trim() === "");
-		assert.equal(
-			blanks.length,
-			0,
-			`链式不该有空白补齐行，实际 ${blanks.length} 行：\n${lines.join("\n")}`,
-		);
-	}
-});
-
-test("subagent 面板：链式按计划总步数一次画满进度点（未开始的补 ○）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	// 链式 details 只增长到当前步：第 1 步在跑时只有 1 个 result，但计划是 3 步
-	const partialDetails = {
-		content: [{ type: "text", text: "" }],
-		details: subagentDetails("chain", [subagentChild({ agent: "planner", step: 1, status: "running" })]),
-	};
-	const ctx = panelContext({
-		isPartial: true,
-		state: { startedAt: Date.now() - 3000 },
-		args: { chain: [{ agent: "planner" }, { agent: "scout" }, { agent: "reviewer" }] },
+	const opened = [];
+	overlayMod.setOverlayUiForTest({
+		onTerminalInput: () => () => {},
+		custom: async (factory) => {
+			opened.push(factory({ terminal: { rows: 30 } }, { fg: (_t, x) => x }, {}, () => {}));
+		},
 	});
-	const first = strip(
-		panel.renderResult(partialDetails, { expanded: false, isPartial: true }, theme, ctx).render(100)[0] ?? "",
-	);
-
-	// 应该有 3 个点：1 个执行中（黄 ○）+ 2 个未开始（灰 ○）
-	assert.equal((first.match(/○/g) ?? []).length, 3, `应一次画满 3 个点：${first}`);
-	assert.equal((first.match(/●/g) ?? []).length, 0, `还没有成功的点：${first}`);
-	// 运行中/待处理计数要把"还没开始的步骤"算进待处理
-	assert.match(first, /1 运行中/, `应显示 1 运行中：${first}`);
-	assert.match(first, /2 待处理/, `应显示 2 待处理（含未开始的）：${first}`);
-
-	// 不带 args.chain 时退回按 results 数量画（不炸）
-	const noArgs = strip(
-		panel
-			.renderResult(
-				partialDetails,
-				{ expanded: false, isPartial: true },
-				theme,
-				panelContext({ isPartial: true, state: { startedAt: Date.now() - 3000 } }),
-			)
-			.render(100)[0] ?? "",
-	);
-	assert.equal((noArgs.match(/○/g) ?? []).length, 1, `无 args 时按已有 results 画：${noArgs}`);
-});
-
-test("subagent 面板：任务区不显示空行（压掉段落分隔，块不被撑高）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	// 上一步输出里带段落分隔（\n\n），链式会把它注入到下一步的 task
-	const task =
-		"审查这份统计：subagent-panel.ts 为 1041 行。\n\n差异主要来自视图层。\n\n\n建议拆分。  用 2 行给结论。";
-	const lines = panel
-		.renderCall({ agent: "scout", task }, theme, panelContext({ isPartial: true, state: {} }))
-		.render(60)
-		.map(strip);
-
-	const taskLines = lines.slice(1);
-	assert.ok(taskLines.length > 0, "应有任务行");
-	// 任务区里不能出现空白行
-	const blanks = taskLines.filter((line) => line.trim() === "");
-	assert.equal(blanks.length, 0, `任务区不该有空行：\n${taskLines.join("\n")}`);
-	// 内容仍然完整（首段与末段都在）
-	const joined = taskLines.join("").replace(/\s+/g, "");
-	assert.ok(joined.includes("审查这份统计"), "首段应在");
-	assert.ok(joined.includes("差异主要来自视图层"), "中间段应在");
-	assert.ok(joined.includes("用2行给结论"), "末段应在");
-});
-
-test("subagent 面板：并行同名 agent 的计时不互相覆盖（按数组下标区分）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	const { AgentBlockView } = await import("../extensions/ui-style.modules/subagent-block.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	// 两个同名 agent，一个已完成（3s）、一个还在跑
-	const a = subagentChild({ agent: "scout", status: "completed", messages: [{ role: "assistant", content: [{ type: "text", text: "A 的结论" }] }] });
-	const b = subagentChild({ agent: "scout", status: "running", messages: [{ role: "assistant", content: [{ type: "text", text: "B 正在跑" }] }] });
-	const details = { content: [{ type: "text", text: "" }], details: subagentDetails("parallel", [a, b]) };
-
-	const state = {};
-	const theme2 = theme;
-	const block0 = new AgentBlockView({ child: a, state, theme: theme2, running: false, expanded: false, showTitle: true, nest: "", index: 0 });
-	const block1 = new AgentBlockView({ child: b, state, theme: theme2, running: true, expanded: false, showTitle: true, nest: "", index: 1 });
-	const l0 = block0.render(100).map(strip);
-	const l1 = block1.render(100).map(strip);
-
-	// 两份计时记录必须是独立的（尾窗快照机制已移除，不再断言 windows）
-	assert.notEqual(state.clocks?.get("child:0"), state.clocks?.get("child:1"), "同名块应有各自的 BlockClock");
-	// 内容不串：block1 不能显示 block0 的结论
-	assert.ok(l1.join("\n").includes("B 正在跑"), `运行中的块应显示自己的内容：\n${l1.join("\n")}`);
-	assert.ok(!l1.join("\n").includes("A 的结论"), `运行中的块不该显示另一个同名 agent 的结论：\n${l1.join("\n")}`);
-});
-
-test("subagent 面板：长结论/长错误在展开态按宽度折行（不被 … 切掉）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	// 一条远超终端宽度的结论（没有换行）
-	const longConclusion = "很长的结论".repeat(40);
-	const longError = "错误信息".repeat(40);
-
-	for (const [label, child, content] of [
-		["长结论", subagentChild({ status: "completed" }), longConclusion],
-		["长错误", subagentChild({ status: "failed", errorMessage: longError }), ""],
-	]) {
-		const details = { content: [{ type: "text", text: content }], details: subagentDetails("single", [child]) };
-		for (const expanded of [false, true]) {
-			const lines = panel
-				.renderResult(details, { expanded, isPartial: false }, theme, panelContext({ isPartial: false }))
-				.render(60)
-				.map(strip);
-			const text = lines.join("");
-			// 展开态必须保留完整文本；折叠态由统一窗口只保留预览并给出隐藏提示。
-			const flat = text.replace(/\s+/g, "");
-			const expect = (label === "长结论" ? longConclusion : longError).replace(/\s+/g, "");
-			if (expanded) {
-				assert.ok(
-					flat.includes(expect),
-					`${label}（expanded=true）应完整显示：\n${lines.join("\n")}`,
-				);
-			} else {
-				assert.match(text, /还有 \d+ 行/, `${label} 折叠态应使用统一隐藏提示：\n${lines.join("\n")}`);
-			}
-			// 每行都不超宽
-			for (const line of lines) {
-				assert.ok(visibleWidth(line) <= 60, `${label} 行宽超限：${visibleWidth(line)}`);
-			}
-		}
-	}
-});
-
-test("subagent 面板：块渲染按签名缓存（同一帧数据不重复渲染），内容变化才失效", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	const results = Array.from({ length: 8 }, (_, i) =>
-		subagentChild({ agent: `a${i + 1}`, status: i < 6 ? "completed" : "failed" }),
-	);
-	const details = { content: [{ type: "text", text: "" }], details: subagentDetails("parallel", results) };
-	const state = { startedAt: Date.now() - 5000 };
-	const ctx = panelContext({ state, isPartial: true });
-
-	const first = panel.renderResult(details, { expanded: false, isPartial: true }, theme, ctx).render(100);
-	const cache = state.blockCache;
-	assert.ok(cache instanceof Map, "应建立块渲染缓存");
-	// 只有窗口内的 3 块会被渲染/缓存（不再为量高度把 8 块都渲一遍——这是性能改进）
-	assert.equal(cache.size, 3, `只应缓存窗口内的 3 块，实际 ${cache.size}`);
-
-	// 第二次渲染（同数据）：行数一致，且缓存条目里的 lines 是同一个数组（命中，不重渲）
-	const before = cache.get("child:0").lines;
-	const second = panel.renderResult(details, { expanded: false, isPartial: true }, theme, ctx).render(100);
-	assert.equal(second.length, first.length, "同数据两次渲染行数应一致");
-	assert.equal(cache.get("child:0").lines, before, "同数据应命中缓存（同一条数组引用）");
-
-	// 内容变化 → 该块缓存失效
-	const changed = structuredClone(results);
-	changed[0].messages = [{ role: "assistant", content: [{ type: "text", text: "新内容" }] }];
-	panel
-		.renderResult(
-			{ content: [{ type: "text", text: "" }], details: subagentDetails("parallel", changed) },
-			{ expanded: false, isPartial: true },
+	try {
+		const result = subagentResult({ output: "结论：单个子代理也要能点开弹窗。", usage: subagentUsage() });
+		const view = panel.renderResult(
+			{ content: [{ type: "text", text: "RAW" }], details: result, isError: false },
+			{ expanded: false, isPartial: false },
 			theme,
-			panelContext({ state, isPartial: true }),
-		)
-		.render(100);
-	assert.notEqual(cache.get("child:0").lines, before, "内容变化后该块应重新渲染");
+			panelContext({ isPartial: false }),
+		);
+		const lines = view.render(100).map(strip);
+		view.render(100);
+		const press = view.handleMouse?.({
+			type: "press", button: "left", x: 4, y: 0, width: 100, height: lines.length,
+		});
+		assert.deepEqual(press, { handled: true }, "点击结果块应打开弹窗");
+		assert.equal(
+			view.handleMouse?.({ type: "click", button: "left", x: 4, y: 0, width: 100, height: lines.length }),
+			undefined,
+			"同一次点击的 click 事件不应再开弹窗",
+		);
+		assert.equal(
+			view.handleMouse?.({ type: "wheel", wheelDelta: -1, x: 4, y: 0, width: 100, height: lines.length }),
+			undefined,
+			"滚轮应交给 Pi",
+		);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		assert.equal(opened.length, 1, "只应打开一个弹窗");
+		const popup = opened[0].render(80).map(strip).join("\n");
+		assert.match(popup, /子代理 · reviewer/);
+		assert.match(popup, /结论：单个子代理也要能点开弹窗。/);
+		assert.doesNotMatch(popup, /RAW|候选提交|Worktree/);
+
+		overlayMod.setOverlayUiForTest({
+			onTerminalInput: () => () => {},
+			custom: async (factory) => {
+				opened.push(factory({ terminal: { rows: 30 } }, { fg: (_t, x) => x }, {}, () => {}));
+			},
+		});
+		await showChildResultOverlay(result);
+		assert.equal(opened.length, 2, "直接调用也应打开弹窗");
+		await showChildResultOverlay(result);
+		assert.equal(opened.length, 2, "连点只应打开一个弹窗");
+	} finally {
+		overlayMod.setOverlayUiForTest(undefined);
+	}
 });
 
 // ---------------------------------------------------------------------------
@@ -5037,343 +4166,6 @@ test("压缩文案按原因区分：手动 / 自动（阈值）/ 溢出压缩", 
 		setActiveCompactionReason(undefined);
 		unpatchSummaryStatusIndicators();
 	}
-});
-
-test("subagent 面板：运行中也能展开（Ctrl+O / 鼠标点击都走 setExpanded）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	const results = Array.from({ length: 8 }, (_, i) =>
-		subagentChild({ agent: `a${i + 1}`, status: "running" }),
-	);
-	const details = { content: [{ type: "text", text: "" }], details: subagentDetails("parallel", results) };
-
-	const render = (expanded) =>
-		panel
-			.renderResult(
-				details,
-				{ expanded, isPartial: true },
-				theme,
-				panelContext({ isPartial: true, state: {}, expanded }),
-			)
-			.render(100)
-			.map(strip);
-
-	// 折叠：只显示前 3 个 + 「还有 5 个」
-	const collapsed = render(false);
-	assert.equal(
-		(collapsed.join("\n").match(/^ +\uF4BE a\d+ · /gm) ?? []).length,
-		3,
-		`折叠应只显示 3 块：\n${collapsed.join("\n")}`,
-	);
-	assert.match(collapsed.join("\n"), /还有 5 个子代理/, "折叠应有省略提示");
-
-	// 展开：全部 8 个、没有省略提示
-	const expanded = render(true);
-	assert.equal(
-		(expanded.join("\n").match(/^ +\uF4BE a\d+ · /gm) ?? []).length,
-		8,
-		`展开应显示全部 8 块：\n${expanded.join("\n")}`,
-	);
-	assert.doesNotMatch(expanded.join("\n"), /还有 \d+ 个子代理/, "展开后不该再有省略提示");
-});
-
-test("子代理结果弹窗：完成后点击某个块 → 弹窗只显示结论（无执行过程）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
-
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	// 每个子代理的消息里既有"过程"（toolCall / 中间文本），也有"结论"
-	const mk = (agent, conclusion) =>
-		subagentChild({
-			agent,
-			messages: [
-				{
-					role: "assistant",
-					content: [
-						{ type: "text", text: "先跑一下命令" },
-						{ type: "toolCall", name: "bash" },
-						{ type: "text", text: conclusion },
-					],
-				},
-			],
-		});
-	const results = [mk("scout", "结论：theme.ts 有 302 行。"), mk("worker", "结论：text.ts 有 706 行。")];
-	const details = { content: [{ type: "text", text: "" }], details: subagentDetails("parallel", results) };
-
-	// 收集弹窗调用：注入一个假的 ui.custom
-	const opened = [];
-	overlayMod.setOverlayUiForTest({
-		custom: async (factory) => {
-			const done = () => {};
-			const theme = { fg: (_t, x) => x };
-			const tui = { terminal: { rows: 30 } };
-			opened.push(factory(tui, theme, {}, done));
-		},
-	});
-
-	const context = panelContext({ isPartial: false, expanded: false, state: {} });
-	const view = panel.renderResult(details, { expanded: false, isPartial: false }, theme, context);
-	const lines = view.render(100).map(strip);
-	view.render(100); // 让 blockRanges 稳定
-
-	// 找到第二个子代理标题所在行（y 坐标），点击它
-	const hitY = lines.findIndex((line) => /worker · /.test(line));
-	assert.ok(hitY >= 0, `找不到 worker 的块：\n${lines.join("\n")}`);
-
-	const result = view.handleMouse?.({ type: "press", button: "left", x: 4, y: hitY, width: 100, height: lines.length });
-	assert.deepEqual(result, { handled: true }, "点击子代理块应被拦截（不交给 pi 的展开逻辑）");
-	// 同一次物理点击还会产生 click 事件：必须忽略，否则会开第二个弹窗（要按两次 Esc）
-	assert.equal(
-		view.handleMouse?.({ type: "click", button: "left", x: 4, y: hitY, width: 100, height: lines.length }),
-		undefined,
-		"click 事件不该再打开一个弹窗",
-	);
-	await new Promise((resolve) => setTimeout(resolve, 0));
-	assert.equal(opened.length, 1, "应弹出一个窗口");
-
-	const overlay = opened[0];
-	const overlayText = overlay.render(80).map(strip).join("\n");
-	// 只显示结论：不包含过程（工具调用 / 中间文本）
-	assert.ok(overlayText.includes("结论：text.ts 有 706 行。"), `弹窗应显示该子代理的结论：\n${overlayText}`);
-	assert.ok(!overlayText.includes("先跑一下命令"), `弹窗不该显示过程文本：\n${overlayText}`);
-	assert.doesNotMatch(overlayText, /→ bash/, "弹窗不该显示工具调用");
-	assert.ok(overlayText.includes("worker"), "弹窗标题应带子代理名");
-	// 边框闭环 + 宽度一致
-	const widths = new Set(overlay.render(80).map((line) => visibleWidth(line)));
-	assert.equal(widths.size, 1, `弹窗每行宽度应一致：${[...widths].join(",")}`);
-	assert.ok(overlayText.trimEnd().endsWith("╯"), "应有底边框");
-
-	// 滚轮不拦截（交给 pi 滚动 transcript）
-	assert.equal(
-		view.handleMouse?.({ type: "wheel", wheelDelta: -1, x: 4, y: hitY, width: 100, height: lines.length }),
-		undefined,
-		"滚轮不该被拦截",
-	);
-	// 点到块外面也不拦截
-	assert.equal(
-		view.handleMouse?.({ type: "press", button: "left", x: 4, y: 0, width: 100, height: lines.length }),
-		undefined,
-		"点状态行不该拦截",
-	);
-
-	overlayMod.setOverlayUiForTest(undefined);
-});
-
-test("子代理结果弹窗：单个模式点击整块也能弹出结论", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	// 单个模式：结论来自 result.content，过程里也有内容（不能显示过程）
-	const conclusion = "结论：单个子代理也要能点开弹窗。";
-	const child = subagentChild({
-		messages: [
-			{
-				role: "assistant",
-				content: [{ type: "toolCall", name: "read" }, { type: "text", text: conclusion }],
-			},
-		],
-	});
-	const opened = [];
-	overlayMod.setOverlayUiForTest({
-		custom: async (factory) => {
-			const done = () => {};
-			opened.push(factory({ terminal: { rows: 30 } }, { fg: (_t, x) => x }, {}, done));
-		},
-	});
-
-	const view = panel.renderResult(
-		{ content: [{ type: "text", text: conclusion }], details: subagentDetails("single", [child]) },
-		{ expanded: false, isPartial: false },
-		theme,
-		panelContext({ isPartial: false }),
-	);
-	const lines = view.render(100).map(strip);
-	// 单个模式没有状态行：整块都是可点区域（第 0 行就是结论）
-	const result = view.handleMouse?.({
-		type: "press",
-		button: "left",
-		x: 4,
-		y: 0,
-		width: 100,
-		height: lines.length,
-	});
-	assert.deepEqual(result, { handled: true }, "点击单个子代理块应被拦截（不交给 pi 的展开逻辑）");
-	await new Promise((resolve) => setTimeout(resolve, 0));
-	assert.equal(opened.length, 1, "单个模式也应弹出结果窗");
-	const overlayText = opened[0].render(80).map(strip).join("\n");
-	assert.ok(overlayText.includes(conclusion), `弹窗应显示结论：\n${overlayText}`);
-	assert.ok(!overlayText.includes("→ read"), `弹窗不该显示过程：\n${overlayText}`);
-
-	overlayMod.setOverlayUiForTest(undefined);
-});
-
-test("子代理结果弹窗：按内容自动尺寸，且 Esc/q 通过输入监听一定能关", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
-
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	const mkChild = (conclusion) =>
-		subagentChild({
-			agent: "scout",
-			messages: [{ role: "assistant", content: [{ type: "text", text: conclusion }] }],
-		});
-
-	// 假 ui：记录每次弹窗的 factory 与 overlayOptions
-	const opened = [];
-	const terminalHandlers = [];
-	overlayMod.setOverlayUiForTest({
-		onTerminalInput: (handler) => {
-			terminalHandlers.push(handler);
-			return () => {};
-		},
-		custom: async (factory, options) => {
-			const theme = { fg: (_t, x) => x };
-			const listeners = [];
-			const tui = {
-				terminal: { columns: 100, rows: 30 },
-				addInputListener: (fn) => {
-					listeners.push(fn);
-					return () => listeners.splice(listeners.indexOf(fn), 1);
-				},
-			};
-			let closedTimes = 0;
-			const done = () => { closedTimes += 1; };
-			const component = factory(tui, theme, {}, done);
-			opened.push({ component, options, listeners, done: () => closedTimes });
-		},
-	});
-
-	const result = {
-		content: [{ type: "text", text: "" }],
-		details: subagentDetails("parallel", [mkChild("短结论。"), mkChild("第二条结论。")]),
-	};
-	const view = panel.renderResult(result, { expanded: false, isPartial: false }, theme, panelContext({ isPartial: false }));
-	const lines = view.render(100).map(strip);
-	const y = lines.findIndex((line) => /scout · /.test(line));
-	view.handleMouse({ type: "press", button: "left", x: 4, y, width: 100, height: lines.length });
-	await new Promise((r) => setTimeout(r, 0));
-
-	const entry = opened[0];
-	assert.ok(entry, "应打开弹窗");
-	const { component, options } = entry;
-
-	// ① 自动宽度：短结论 → 窄窗（远小于终端 100 列），但至少 MIN+4
-	const width = options.overlayOptions().width;
-	const minWidth = 28 + 4;
-	assert.ok(width >= minWidth, `宽度应 >= ${minWidth}，实际 ${width}`);
-	assert.ok(width < 60, `短结论不该用整屏宽度，实际 ${width}`);
-
-	// ② 自动高度：内容短 → 高度=行数+边框，且不超终端
-	const height = options.overlayOptions().maxHeight;
-	assert.equal(height, 1 + 4, `1 行内容 + 上下边框 = 5，实际 ${height}`);
-
-	// ③ 长内容：宽度封顶 100、高度不超终端
-	const { childLastTextOutput } = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
-	const longChild = mkChild("很长的结论".repeat(60));
-	const longOverlay = new (component.constructor)({
-		payload: { title: "t", body: childLastTextOutput(longChild) },
-		theme: { fg: (_t, x) => x },
-		done: () => {},
-		cols: 200,
-		rows: 20,
-	});
-	assert.equal(longOverlay.preferredWidth(), 100 + 4, "宽度应封顶 100 列内容 + 4 边框");
-	assert.ok(longOverlay.preferredHeight() <= 18, `高度不应超过终端 - 2，实际 ${longOverlay.preferredHeight()}`);
-	// 渲染行宽一致
-	const rendered = longOverlay.render(longOverlay.preferredWidth());
-	const widths = new Set(rendered.map((line) => visibleWidth(line)));
-	assert.equal(widths.size, 1, `长内容弹窗每行宽度应一致：${[...widths].join(",")}`);
-
-	// ④ Esc 通过**扩展级输入监听**关闭（不依赖焦点/鼠标位置）
-	assert.equal(terminalHandlers.length, 1, "应注册一个 onTerminalInput 处理器");
-	const handler = terminalHandlers[0];
-	// 滚轮：由弹窗消费并滚动
-	assert.deepEqual(handler("\x1b[<65;10;5M"), { consume: true }, "滚轮下应被弹窗消费");
-	assert.deepEqual(handler("\x1b[<64;10;5M"), { consume: true }, "滚轮上应被弹窗消费");
-	// 其它鼠标事件（点击）也吞掉：模态层
-	assert.deepEqual(handler("\x1b[<0;10;5M"), { consume: true }, "点击应被弹窗吞掉");
-	// Ctrl+C 放行（弹窗开着也要能中断 agent）
-	assert.equal(handler("\x03"), undefined, "Ctrl+C 应放行");
-	// 转义序列被分块投递时，残片必须放行：当成按键吃掉后，pi 自己的解码器
-	// 就永远拼不出这次点击/滚轮（表现为偶发“滚不动”）。
-	assert.equal(handler("\x1b[<64;10"), undefined, "SGR 鼠标残片应放行");
-	assert.equal(handler("\x1b[M"), undefined, "X10 鼠标残片应放行");
-	// 完整的 X10 编码同样是鼠标事件（ESC [ M + 3 字节）：模态吞掉
-	assert.deepEqual(handler("\x1b[M !!"), { consume: true }, "X10 点击应被弹窗吞掉");
-	// 其它按键被消费（模态，不漏进输入框）
-	assert.deepEqual(handler("x"), { consume: true }, "普通按键应被消费");
-	assert.equal(entry.done(), 0, "普通按键不该关闭弹窗");
-	// Esc 关闭并消费
-	assert.deepEqual(handler("\x1b"), { consume: true }, "Esc 应被消费");
-	assert.equal(entry.done(), 1, "Esc 应触发关闭");
-	// 关闭后不再响应
-	assert.equal(handler("q"), undefined, "关闭后不该再消费输入");
-
-	overlayMod.setOverlayUiForTest(undefined);
-});
-
-test("子代理结果弹窗：滚轮滚动生效、连点只开一个窗口", async () => {
-	const { ResultOverlay, wheelDirection, setOverlayUiForTest } = await import("../extensions/ui-style.modules/result-overlay.ts");
-	const { showChildResultOverlay } = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
-
-	// ① 滚轮方向解析（SGR 鼠标序列）
-	assert.equal(wheelDirection("\x1b[<64;10;5M"), -1, "64 = 滚轮上");
-	assert.equal(wheelDirection("\x1b[<65;10;5M"), 1, "65 = 滚轮下");
-	assert.equal(wheelDirection("\x1b[<68;10;5M"), -1, "带 Shift 的滚轮上");
-	assert.equal(wheelDirection("\x1b[<0;10;5M"), undefined, "左键不是滚轮");
-	assert.equal(wheelDirection("a"), undefined);
-
-	// ② 滚轮真的滚动内容（长结论 + 矮终端，必须滚动才看得到后面）
-	const body = Array.from({ length: 30 }, (_, i) => `第 ${i + 1} 行结论`).join("\n");
-	const overlay = new ResultOverlay({
-		payload: { title: "t", body },
-		theme: { fg: (_t, x) => x },
-		done: () => {},
-		cols: 80,
-		rows: 12,
-	});
-	const width = overlay.preferredWidth();
-	const before = overlay.render(width).map(strip).join("\n");
-	assert.match(before, /第 1 行结论/, "初始应显示第一行");
-	overlay.scrollBy(3); // 滚 9 行
-	const after = overlay.render(width).map(strip).join("\n");
-	assert.notEqual(after, before, "滚动后内容应改变");
-	assert.doesNotMatch(after, /第 1 行结论/, "第一行应已滚出窗口");
-	// 滚到顶不会再越界
-	for (let i = 0; i < 20; i++) overlay.scrollBy(-3);
-	assert.match(overlay.render(width).map(strip).join("\n"), /第 1 行结论/, "回滚到顶应重新看到第一行");
-
-	// ③ 连点只开一个弹窗（第二次请求被守卫忽略）
-	let opened = 0;
-	setOverlayUiForTest({
-		onTerminalInput: () => () => {},
-		custom: async (factory) => {
-			opened += 1;
-			factory(
-				{ addInputListener: () => () => {}, terminal: { columns: 80, rows: 24 } },
-				{ fg: (_t, x) => x },
-				{},
-				() => {},
-			);
-		},
-	});
-	const child = subagentChild({ agent: "scout" });
-	await showChildResultOverlay(child);
-	await showChildResultOverlay(child); // 第二次应被忽略
-	assert.equal(opened, 1, `连点只应打开一个弹窗，实际 ${opened}`);
-	setOverlayUiForTest(undefined);
 });
 
 test("兼容性自检面板：通过 overlay 基建打开、能滚动、Esc 关闭", async () => {
@@ -6444,42 +5236,6 @@ test("启动资源：目录形式的扩展名不带尾巴斜杠（subagent/index
 		scanned.extensions.every((name) => !name.endsWith("/") && !name.includes("/")),
 		`扩展名应只是 basename，不带 /：${scanned.extensions.join(", ")}`,
 	);
-});
-
-test("A2 回归：并行运行中的 pending 子代理块不能被块缓存冻住（签名与渲染的 running 同源）", async () => {
-	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	let resolver;
-	registerSubagentPanel({ registerToolRenderer: (fn) => (resolver = fn) });
-	const panel = resolver("subagent", () => undefined);
-
-	const details = subagentDetails("parallel", [
-		subagentChild({ agent: "done", status: "completed" }),
-		subagentChild({ agent: "waiter", status: "pending" }),
-	]);
-	const result = { content: [{ type: "text", text: "" }], details };
-	// 关键：两次渲染共用同一个 state（blockCache / clocks 都在里面），
-	// 否则测不到"缓存永久命中"这条路径。
-	const ctx = panelContext({ isPartial: true, state: { startedAt: Date.now() - 5000 } });
-
-	const realNow = Date.now;
-	let base = 1_000_000;
-	Date.now = () => base;
-	try {
-		const first = panel.renderResult(result, { expanded: false, isPartial: true }, theme, ctx).render(100);
-		// 推进超过一帧（签名里的帧号粒度是 50ms）。
-		base += 400;
-		const second = panel.renderResult(result, { expanded: false, isPartial: true }, theme, ctx).render(100);
-
-		const pendingLine = (lines) => lines.map(strip).find((line) => line.includes("waiter")) ?? "";
-		assert.ok(pendingLine(first).includes("waiter"), `第一次渲染应包含 pending 块标题：${first.join("\n")}`);
-		assert.notEqual(
-			pendingLine(first),
-			pendingLine(second),
-			"pending 块的标题（扫光 / 耗时）必须随帧推进；冻住说明块缓存签名的 running 口径又和渲染分家了",
-		);
-	} finally {
-		Date.now = realNow;
-	}
 });
 
 test("A1 回归：Loader 补丁重复打（/reload）也只包一层，unpatch 回到 pi 原方法", async () => {

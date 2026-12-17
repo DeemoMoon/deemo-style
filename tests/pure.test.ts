@@ -126,7 +126,6 @@ import {
 } from "../extensions/ui-style.modules/info-panel-view.ts";
 import { collectUsageByKind, computeSessionStats } from "../extensions/ui-style.modules/session-stats.ts";
 import { transformUserMarkdown } from "../extensions/ui-style.modules/user-message.ts";
-import { childActivityText, childActivityVersion, childCacheSignature } from "../extensions/ui-style.modules/subagent-data.ts";
 import {
 	renderContextBar,
 	levelOf,
@@ -2083,31 +2082,6 @@ test("textVersion：同一文本恒为同号，任何位置的等长改写都换
 	assert.equal(textVersion(`${base}`), textVersion(base));
 });
 
-test("childActivityText / childActivityVersion：中间消息等长原地改写后缓存必须失效", () => {
-	const messages = [
-		{ role: "assistant", content: [{ type: "text", text: "aaaa" }] },
-		{ role: "assistant", content: [{ type: "text", text: "bbbb" }] },
-	];
-	assert.equal(childActivityText(messages), "aaaa\nbbbb");
-	const v1 = childActivityVersion(messages);
-	// 内容没变：文本与版本号都不能动（否则每帧重拼）。
-	assert.equal(childActivityText(messages), "aaaa\nbbbb");
-	assert.equal(childActivityVersion(messages), v1);
-	// 同一数组引用、同一长度、末条引用也不变，只改中间那条的内容。
-	messages[0].content[0].text = "cccc";
-	assert.equal(childActivityText(messages), "cccc\nbbbb");
-	assert.notEqual(childActivityVersion(messages), v1, "内容变了版本号必须跟着变");
-});
-
-test("childActivityVersion：思考档位变化（正文不变）也必须换号（R4）", () => {
-	const messages = [{ role: "assistant", thinkingLevel: "low", content: [{ type: "text", text: "same" }] }];
-	const v1 = childActivityVersion(messages);
-	// 正文没变，只把「思考强度」改了：底行会变，签名必须跟着换号。
-	messages[0].thinkingLevel = "high";
-	assert.equal(childActivityText(messages), "same", "正文渲染不应受 thinkingLevel 影响");
-	assert.notEqual(childActivityVersion(messages), v1, "thinkingLevel 变了版本号必须跟着变");
-});
-
 test("textVersion：LRU 不抖动（同一文本反复查询恒同号）+ 大量文本不崩", () => {
 	// 同一文本多次查询恒同号（LRU 命中挪队尾不影响结果）。
 	const t = "content-version-lru-" + "x".repeat(200);
@@ -2118,62 +2092,65 @@ test("textVersion：LRU 不抖动（同一文本反复查询恒同号）+ 大量
 	assert.equal(typeof textVersion("fresh-after-churn"), "number");
 });
 
-test("childCacheSignature：中间段等长改写必须让签名失效（N3 回归）", () => {
-	const child = {
-		agent: "scout",
-		task: "t",
-		status: "completed",
-		messages: [
-			{
-				role: "assistant",
-				content: [{ type: "text", text: "HEAD1234" + "x".repeat(100) + "MIDDLE_OLD_16CH" + "y".repeat(100) + "TAIL".repeat(16) }],
-			},
-		],
-		stderr: "",
-		usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, cost: 0 },
-	};
-	const options = { running: false, expanded: false, showTitle: true, showTask: false, nest: "", tailLines: 4, now: 1_000_000 };
-	const before = childCacheSignature(child, options);
-	// 只改中间 16 个字符（长度不变）：采样指纹会撞车，版本号不会。
-	child.messages[0].content[0].text =
-		"HEAD1234" + "x".repeat(100) + "MIDDLE_NEW_16CH" + "y".repeat(100) + "TAIL".repeat(16);
-	const after = childCacheSignature(child, options);
-	assert.notEqual(before, after, "中间等长改写必须让块缓存签名失效");
-});
+test("子代理：新版单代理 details 校验、状态行、底行与候选摘要", async () => {
+	const {
+		isSubagentDetails, progressRows, subagentFooterText, candidateLine, resultText, roleFromArgs, taskFromArgs,
+	} = await import("../extensions/ui-style.modules/subagent-data.ts");
+	const strip = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
+	assert.equal(isSubagentDetails({ role: "scout", status: "queued", phase: "queued" }), true);
+	assert.equal(isSubagentDetails({
+		role: "scout", status: "running", phase: "child", model: "p/m", thinkingLevel: "medium",
+		current: { tool: "read", target: "src" },
+		usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 3, cacheHitRate: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+	}), true);
+	assert.equal(isSubagentDetails({ mode: "parallel", results: [] }), false);
+	assert.equal(isSubagentDetails({ role: "scout", status: "completed", usage: { input: "bad" } }), false);
+	// status/phase 必须匹配；current/recent 只在 child 阶段出现。
+	assert.equal(isSubagentDetails({ role: "scout", status: "queued", phase: "child" }), false);
+	assert.equal(isSubagentDetails({ role: "scout", status: "queued", phase: "queued", current: { tool: "read" } }), false);
+	assert.equal(isSubagentDetails({ role: "scout", status: "running", phase: "queued" }), false);
+	assert.equal(isSubagentDetails({ role: "scout", status: "running", phase: "preparing", current: { tool: "read" } }), false);
+	assert.equal(isSubagentDetails({ role: "scout", status: "running", phase: "preparing", recent: { tool: "read", status: "completed" } }), false);
+	assert.equal(isSubagentDetails({ role: "scout", status: "running", phase: "child", current: { tool: "read" } }), true);
+	assert.equal(roleFromArgs({}), "scout");
+	assert.equal(roleFromArgs({ role: "reviewer" }), "reviewer");
+	assert.equal(taskFromArgs({ task: " t " }), " t ");
+	assert.equal(taskFromArgs({}), undefined);
 
-test("childCacheSignature：签名只认传入的 now，不偷读墙钟；跨节拍必换号", async () => {
-	const { childCacheSignature } = await import("../extensions/ui-style.modules/subagent-data.ts");
-	const { SIGNATURE_TICK_FAST_MS: CHILD_SIGNATURE_TICK_MS } = await import(
-		"../extensions/ui-style.modules/motion.ts"
+	assert.deepEqual(progressRows({ role: "scout", status: "queued", phase: "queued" }), [
+		{ mark: "○", color: PALETTE_TOOL_REGISTERED, text: "排队中" },
+	]);
+	assert.deepEqual(
+		progressRows({
+			role: "reviewer", status: "running", phase: "child",
+			current: { tool: "read", target: "src/index.ts" },
+			recent: { tool: "grep", target: "src", status: "failed" },
+		}).map((row) => `${row.mark} ${row.text}`),
+		["… 当前：Read · src/index.ts", "✗ 最近：Grep · src"],
 	);
-	const child = {
-		agent: "scout",
-		task: "t",
-		status: "running",
-		messages: [{ role: "assistant", content: [{ type: "text", text: "跑着呢" }] }],
-		stderr: "",
-		usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, cost: 0 },
+	assert.deepEqual(progressRows({ role: "reviewer", status: "running", phase: "child" }).map((row) => row.text), ["等待子 Pi"]);
+
+	const usage = {
+		input: 1200, output: 340, cacheRead: 800, cacheWrite: 0, totalTokens: 2340, cacheHitRate: 0.4,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.0022 },
 	};
-	const base = { running: true, expanded: false, showTitle: true, showTask: false, nest: "", tailLines: 4 };
-	const realNow = Date.now;
-	/** 签名内部若读了墙钟，这里会直接炸——比"值看起来一样"更硬。 */
-	Date.now = () => {
-		throw new Error("缓存签名不该读墙钟：now 必须由调用方传入");
-	};
-	try {
-		const a = childCacheSignature(child, { ...base, now: 10_000 });
-		const b = childCacheSignature(child, { ...base, now: 10_000 + CHILD_SIGNATURE_TICK_MS - 1 });
-		assert.equal(a, b, "同一节拍内签名必须不变（否则每帧都重渲染）");
-	} finally {
-		Date.now = realNow;
-	}
-	const c = childCacheSignature(child, { ...base, now: 10_000 });
-	const d = childCacheSignature(child, { ...base, now: 10_000 + CHILD_SIGNATURE_TICK_MS });
-	assert.notEqual(c, d, "跨节拍必须换号（否则扫光/耗时冻在缓存里）");
-	// 不在运行中的块与节拍无关：now 变了签名也不变。
-	const e = childCacheSignature(child, { ...base, running: false, now: 1 });
-	const f = childCacheSignature(child, { ...base, running: false, now: 9_999_999 });
-	assert.equal(e, f, "完成的块不该因为时间流逝而重渲染");
+	const footer = strip(subagentFooterText(usage, "provider/model", "medium"));
+	assert.match(footer, /1\.2k.*340.*provider\/model.*medium.*40\.0%/);
+	const expandedFooter = strip(subagentFooterText(usage, "provider/model", "medium", true));
+	assert.match(expandedFooter, /总 2\.3k tok.*费用 \$0\.0022/);
+	assert.equal(strip(subagentFooterText(undefined, undefined, undefined)), "");
+
+	assert.equal(
+		candidateLine({ commit: "a1b2c3d4e5f6", base: "9f8e7d6c5b4a", worktree: "/tmp/w" }),
+		"候选提交 a1b2c3d4 · 基于 9f8e7d6c（未应用）",
+	);
+	assert.equal(
+		candidateLine({ commit: "a1b2c3d4e5f6", base: "9f8e7d6c5b4a", worktree: "/tmp/w" }, true),
+		"候选提交 a1b2c3d4e5f6 · 基于 9f8e7d6c5b4a（未应用）",
+	);
+	assert.equal(resultText({ role: "reviewer", status: "failed", reason: "原因" }), "原因");
+	assert.equal(resultText({ role: "reviewer", status: "completed", output: "结论" }), "结论");
+	assert.equal(resultText({ role: "reviewer", status: "failed" }), "(无输出)");
 });
 
 test("CachedView：同一节拍内复用缓存、跨节拍必重算（一帧只取一次钟）", async () => {
@@ -3232,43 +3209,17 @@ test("摘要块：压缩标题用压缩色 PALETTE_COMPACTION，分支摘要仍�
 
 test("子代理：标题用注册工具色、任务行用警告色、状态标记用状态三色（保留压暗）", async () => {
 	const {
-		childTitle,
-		statusMarkText,
-		TASK_TEXT_RGB,
-		ACCENT_SUBAGENT,
+		subagentTitle, statusMarkText, TASK_TEXT_RGB, ACCENT_SUBAGENT,
 	} = await import("../extensions/ui-style.modules/subagent-data.ts");
-
-	const child = {
-		agent: "scout",
-		task: "做点事",
-		status: "completed" as const,
-		messages: [],
-		stderr: "",
-		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
-	};
-	const title = childTitle(child, { startedAt: 1_000, endedAt: 1_500 }, false);
+	const title = subagentTitle("scout", { kind: "ok" }, { startedAt: 1_000, endedAt: 1_500 }, false);
 	assert.deepEqual(ACCENT_SUBAGENT, PALETTE_TOOL_REGISTERED, "子代理标题色 = 注册工具色");
 	assert.ok(title.includes(sgr(PALETTE_TOOL_REGISTERED)), `标题应用注册工具色：${JSON.stringify(title)}`);
 	assert.deepEqual(TASK_TEXT_RGB, PALETTE_WARN, "任务行 = 警告色");
-
-	// 压暗混色策略保留：状态标记比类别色暗一档（向黑混 25%）。
 	const dim = (rgb: typeof PALETTE_OK) => mixRgb(rgb, [0, 0, 0], 0.25);
-	assert.ok(
-		statusMarkText({ kind: "ok" }).includes(sgr(dim(PALETTE_OK))),
-		`成功标记应用压暗后的成功色：${JSON.stringify(statusMarkText({ kind: "ok" }))}`,
-	);
-	assert.ok(
-		statusMarkText({ kind: "fail" }).includes(sgr(dim(PALETTE_BAD))),
-		`失败标记应用压暗后的错误色：${JSON.stringify(statusMarkText({ kind: "fail" }))}`,
-	);
-	assert.ok(
-		statusMarkText({ kind: "running" }).includes(sgr(dim(PALETTE_WARN))),
-		`执行中标记应用压暗后的警告色：${JSON.stringify(statusMarkText({ kind: "running" }))}`,
-	);
-	assert.ok(
-		!statusMarkText({ kind: "running" }).includes(sgr(dim(PALETTE_TOOL_REGISTERED))),
-		"执行中标记不再用注册工具色（契约：运行 = PALETTE_WARN）",
-	);
+	assert.ok(statusMarkText({ kind: "ok" }).includes(sgr(dim(PALETTE_OK))));
+	assert.ok(statusMarkText({ kind: "fail" }).includes(sgr(dim(PALETTE_BAD))));
+	assert.ok(statusMarkText({ kind: "running" }).includes(sgr(dim(PALETTE_WARN))));
+	assert.ok(!statusMarkText({ kind: "running" }).includes(sgr(dim(PALETTE_TOOL_REGISTERED))));
 });
 
 test("历史问答视图：助手图标用主色，用户消息仍为用户色，不再用旧天蓝", async () => {
