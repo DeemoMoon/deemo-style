@@ -54,15 +54,7 @@ import {
 /** 信息条在 pi 内部的键，session_shutdown / reload 时用来清掉。 */
 const WIDGET_KEY = "input-info-bar";
 
-/**
- * 信息条的刷新节拍：不自己开定时器，跟工作文案呼吸、耗时旋转图标轮转共用
- * 统一节拍（ANIMATION_TICK_MS，见 motion.ts）。
- *
- * 以前这里是 120ms 的独立 interval，加上呼吸 60ms、spinner 180ms，
- * 任务期间会有好几条 timer 各自 requestRender（虽然 pi 会在 16ms 窗口内合并，
- * 但仍然把帧率推到了 20+）。合并后任务期间约 10 帧/秒 + spinner 帧。
- */
-/** 流式重绘节流（毫秒），避免每个 token 都重排整行。 */
+/** 流式事件的重绘节流（毫秒），与 `motion.ts` 的动画订阅分开。 */
 const RENDER_THROTTLE_MS = 100;
 
 /** 信息条图标（Nerd Font 私有区字形；Plane 15 码位写成代理对）。 */
@@ -73,12 +65,7 @@ const INFO_ICON_LATENCY = "\uDB80\uDD52"; // U+F0152
 /**
  * 速度图标：按 tok/s 分三档（字形 + 固定颜色）。
  *
- * 颜色用统一状态三色，与上下文阈值**同一语言**（绿 = 正常、橙 = 警告、红 = 错误）：
- *   ≤60 慢 → 警告橙（偏低，提醒但不算错） → 61~150 正常 → 成功绿 → ≥151 过快 → 错误红。
- * 同一档的颜色固定，不做亮度呼吸/闪烁（见 `speedIcon()`）。
- *
- * 注：「正常档 = 绿、过快档 = 红」：统一后红色只表达"糟/错误"，
- * 速度过快和上下文超限一样是红灯；「慢」只是偏慢（橙），不再是红。
+ * ≤60 为警告橙、>60 且 ≤150 为成功绿、>150 为错误红；同档不呼吸、不闪烁。
  */
 export interface SpeedTier {
 	/** 该档的速度上限（tok/s）。 */
@@ -95,10 +82,7 @@ const SPEED_TIERS: readonly SpeedTier[] = [
 ];
 
 /**
- * 耗时图标：4 个四分之一圆形态轮转（◴ → ◷ → ◶ → ◵），固定颜色。
- *
- * 间隔见 motion.ts 的 TIME_SPINNER_FRAME_MS，一轮 = 4 × 1200 = 4.8s；
- * **不上色**（跟整行默认前景色一致）。
+ * 耗时图标继承默认前景色，按 TIME_SPINNER_FRAME_MS 顺序轮转。
  */
 const TIME_SPINNER_FRAMES = ["◴", "◷", "◶", "◵"] as const;
 /** 当前该画的耗时旋转字形（纯函数：只吃 elapsed，不持有状态/定时器）。 */
@@ -213,7 +197,7 @@ class InfoBarWidget implements Component {
 		const outputTotal = this.turn.output + this.liveOutput();
 		const hasOutput = this.turn.hasUsage || outputTotal > 0;
 
-		// 只有 agent 正在跑或正在流式输出时，耗时旋转图标/速度图标才动；空闲时静止。
+		// 任务运行或流式输出时转动耗时图标；速度图标只随速度档位改变。
 		const animating = this.task.running || this.tps.startedAt !== undefined;
 		const animationStart = this.task.startedAt ?? this.tps.startedAt;
 		const elapsed =
@@ -237,12 +221,12 @@ class InfoBarWidget implements Component {
 			`${timeSpinner} ${this.currentElapsed()}`,
 		];
 
-		// 上下信息条的分隔点与下方状态栏共用 muted，避免同样的 `•` 因继承
+		// 信息条的分隔点与下方状态栏共用 muted，避免同样的 `•` 因继承
 		// 默认前景色而显得更亮；间距仍保留信息条自己的宽松口径。
 		const separator = this.theme.fg("muted", INFO_SEP);
 		const line = parts.join(separator);
 
-		// 右侧要留出缩进的列数，保证整条只占一行、不换行。
+		// 给 chromeLine 的左侧缩进预留宽度，整条只占一行。
 		const available = Math.max(1, width - CHROME_LEFT_PAD);
 		const body = visibleWidth(line) > available ? truncateToWidth(line, available, "...") : line;
 		// 整条加粗：行内的图标色序列只含前景复位（39），不会关掉加粗。
@@ -291,9 +275,8 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 	const startLiveUpdates = () => {
 		if (unsubscribeTick) return;
 		unsubscribeTick = subscribeAnimationTick("input-info-bar", () => {
-			// 显示值没变就不请求整屏重渲染（pi 的 ScrollView 无视口裁剪，一次就是一帧）。
-			// 时间槽按统一节拍（100ms）而不是 1s：耗时旋转图标/秒表（以及编辑器的工作文案呼吸）都要求 ~10fps，
-			// 用整秒会让动画在无 token 增长时掉到 1fps。
+			// 输出计数和任务时间槽都没变化时跳过本次重绘请求。
+			// 时间槽继续用统一节拍，以便无新 token 时也推进计时和图标。
 			const elapsed = (task.running ? Date.now() : (task.endedAt ?? 0)) - (task.startedAt ?? 0);
 			const snapshot = `${Math.round(tps.outputTokens)}|${Math.floor(elapsed / ANIMATION_TICK_MS)}`;
 			if (snapshot === lastTickSnapshot) return;

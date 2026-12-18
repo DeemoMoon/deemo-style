@@ -435,7 +435,7 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 	const startBreathing = (ctx: ExtensionContext): void => {
 		stopBreathing();
 		breathingStartedAt = Date.now();
-		// 不自己开定时器：跟信息条、耗时旋转图标共用 motion.ts 的统一节拍（ANIMATION_TICK_MS），
+		// 不自己开定时器：与信息条共用 motion.ts 的统一节拍（ANIMATION_TICK_MS），
 		// 这样任务期间的整屏重渲染次数不再叠加。
 		if (typeof ctx.ui.setWorkingMessage !== "function") return;
 		const paint = (now: number): void => {

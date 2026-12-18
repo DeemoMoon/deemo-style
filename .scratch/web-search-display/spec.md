@@ -1,5 +1,7 @@
 # `web_search` 引擎状态与结果弹窗
 
+> 这是初版验收记录；引擎状态的现行符号和动画见 [UI 样式契约](../../docs/ui-style-contract.md#三消息区)。
+
 只改 deemo-style 对 `web_search` 的显示。使用 web-access 已发布的 `SearchDetailsV1`，不改搜索、模型结果和路由，不重新归一化结果。复用工具块生命周期、块标题、连接符、已有动画节拍及子代理的只读结果弹窗外壳，不引入宿主原型补丁；状态行、标题摘要和结果入口现由 `status-display.ts` 与 `web_fetch` 共用。
 
 ## 验收

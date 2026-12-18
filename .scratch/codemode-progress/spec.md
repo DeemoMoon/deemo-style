@@ -1,5 +1,7 @@
 # `Codemode` 子调用进度
 
+> 这是初版验收记录；运行占位及状态符号已更新，现行规则见 [UI 样式契约](../../docs/ui-style-contract.md#三消息区)。
+
 只改 deemo-style 对 `Codemode` 的显示，消费 Pi 已推送的 `details.calls`，不改 Pi 执行逻辑，也不把嵌套工具的输出接到外层。复用工具块生命周期、目标、连接符、统一内容窗口与颜色；`Bash`、`web_search`、`web_fetch` 和最终结果语义不变。
 
 ## 验收

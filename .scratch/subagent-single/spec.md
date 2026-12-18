@@ -1,5 +1,7 @@
 # 单子代理渲染器
 
+> 这是单代理接口迁移时的验收记录；状态符号、颜色和动画以 [UI 样式契约](../../docs/ui-style-contract.md#三消息区) 为准。
+
 只改 deemo-style 对 `subagent` 的显示。适配 `subagent-foreground` 新版单代理接口，删除旧版并行 / 链式布局、`results[]` / `messages` / `usage` 解析与旧过程摘要。复用现有子代理标题、完整黄色任务行、统一内容窗口、底行、状态标记和只读结论弹窗，不改变 subagent 的执行、取消、并发限制或结果内容。
 
 ## 验收

@@ -473,6 +473,7 @@ test("starPulseFrame：按 v1.py 的帧序列和停留时间循环", () => {
 	assert.equal(starPulseFrame(810), "✸");
 	assert.equal(starPulseFrame(900), "✷");
 	assert.equal(starPulseFrame(970), "✶");
+	assert.equal(starPulseFrame(999, 1_000), "✷");
 	assert.equal(starPulseFrame(1_000 + 220, 1_000), "✷");
 });
 
@@ -493,6 +494,7 @@ test("sandFlowFrame：按 v1.py 的 42 帧和停留时间循环", () => {
 	assert.equal(sandFlowFrame(109), "⠁");
 	assert.equal(sandFlowFrame(110), "⠂");
 	assert.equal(sandFlowFrame(3_550), "⠁");
+	assert.equal(sandFlowFrame(889, 1_000), "⠂");
 	assert.equal(sandFlowFrame(1_000 + 110, 1_000), "⠂");
 });
 
@@ -506,6 +508,7 @@ test("loopFrame：按 ↺ ↻ ⟳ ⟲ 四帧循环", () => {
 	assert.equal(loopFrame(400), "⟳");
 	assert.equal(loopFrame(600), "⟲");
 	assert.equal(loopFrame(800), "↺");
+	assert.equal(loopFrame(1_199, 1_200), "⟲");
 	assert.equal(loopFrame(1_200 + 200, 1_200), "↻");
 });
 
@@ -2911,7 +2914,7 @@ test("history view：压缩摘要单独成条，带压缩前 token 数", async (
 	assert.equal(item.tokensBefore, 50_000);
 });
 
-test("history view：渲染含轮次头、问题、痕迹行与正文，不泄露思考/工具输出；turnStarts 指向每轮头", async () => {
+test("history view：渲染含轮次头、问题、过程统计与正文，不泄露思考/工具输出；turnStarts 指向每轮头", async () => {
 	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
 	const history = buildHistoryItems(historyBranch());
 	const view = renderHistoryItems(history.items, {
@@ -2928,8 +2931,8 @@ test("history view：渲染含轮次头、问题、痕迹行与正文，不泄�
 	assert.ok(plain.includes("先把构建跑一遍"), "问题原文要在");
 	assert.ok(plain.includes("我先看看"), "第一段正文要在");
 	assert.ok(plain.includes("跑完了，绿的。"), "第二段正文要在");
-	assert.ok(plain.includes("1 次工具调用"), "痕迹行要报工具调用次数");
-	assert.ok(plain.includes("1 段思考"), "痕迹行要报思考段数");
+	assert.ok(plain.includes("1 次工具调用"), "分区线应显示工具调用次数");
+	assert.ok(plain.includes("1 段思考"), "分区线应显示思考段数");
 	assert.ok(plain.includes("压缩摘要"), "压缩摘要要有分隔条目");
 	assert.ok(plain.includes("50k tok"), "压缩前的 token 数要带单位");
 	assert.ok(!plain.includes("THINKING-SHOULD-NOT-APPEAR"), "思考正文不进问答视图");
@@ -2950,7 +2953,7 @@ test("history view：渲染含轮次头、问题、痕迹行与正文，不泄�
 	}
 });
 
-test("history view：痕迹行按数量省略——只有工具调用 / 两者都没有时不出痕迹行", async () => {
+test("history view：过程统计按数量省略——只有工具调用 / 两者都没有时不显示", async () => {
 	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
 	const entries = [
 		{ type: "message", id: "u", timestamp: "2026-01-02T03:04:05.000Z", message: { role: "user", content: "只跑了一次工具" } },
@@ -2974,7 +2977,7 @@ test("history view：痕迹行按数量省略——只有工具调用 / 两者�
 	assert.ok(plain.includes("1 次工具调用"));
 	assert.ok(!plain.includes("0 段思考") && !plain.includes("段思考"), "思考为 0 时整段省略");
 	const secondTurn = plain.split("\n").slice(view.turnStarts[1]!);
-	assert.ok(!secondTurn.some((line) => line.includes("次工具调用")), "两者都为 0 时不出现痕迹行");
+	assert.ok(!secondTurn.some((line) => line.includes("次工具调用")), "两者都为 0 时不显示过程统计");
 });
 
 test("history view：轮数上限只保留最近的轮，并如实报丢掉的轮数", async () => {

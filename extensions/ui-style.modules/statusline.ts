@@ -68,8 +68,7 @@ const STATUS_RIGHT_PAD = 1;
 
 /**
  * git 状态的缓存时长：避免每帧都 fork 一个 git 进程。
- * 状态栏的渲染节拍来自统一 tick / spinner（80~100ms），4s 意味着任务期间
- * 每 4 秒 fork 一个 git；分支/改动本来就是给人看的低频信息，4s 足够实时。
+ * 任务期间可以频繁重绘，但缓存未过期时不再启动 git 子进程；失败时用更长的重试间隔。
  */
 const GIT_STATUS_TTL_MS = 4000;
 /** git status 失败/超时后的重试间隔（避免大仓库持续 fork+kill 循环）。 */
@@ -92,8 +91,7 @@ function parseGitStatus(output: string): GitStatus {
 
 /**
  * 组装 “Ctx 文案 + ▣▣❑❑ 连排色条”，宽度恰好填满 zone 列（右边缘严格对齐）。
- * 百分比数字按占用档位着色（与 Cache 一致）。文案放不下逐级丢信息，
- * 色条格子数按剩余宽度动态算（至少 MIN_BAR_CELLS 格），零头并进间隙。
+ * 百分比数字按占用档位着色。文案逐级降级；放不下 MIN_BAR_CELLS 格时不画色条。
  */
 function ctxSegment(
 	theme: Theme,
@@ -104,7 +102,7 @@ function ctxSegment(
 	zone: number,
 ): string | undefined {
 	// ▣ / ❑ 都是单列宽（当前字体实测；换字体时留意歧义宽度/墨迹大小）。
-	// 百分比已知时按档位上色（降饱和柔色）；未知（"?"）保持普通文字色。
+	// 百分比已知时用状态色；未知（"?"）保持普通文字色。
 	const known = typeof percent === "number" && Number.isFinite(percent);
 	// 百分比文字的颜色：按占用档位取统一色板（成功绿/警告橙/错误红，见 contextPercentRgb）
 	const pctText = known

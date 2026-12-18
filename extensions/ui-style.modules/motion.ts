@@ -1,19 +1,12 @@
 /**
- * 动画层：标题扫光与统一节拍。
+ * 动画层：统一节拍、循环标记与标题扫光。
  *
- * 这两件东西都只回答一个问题——「现在这一帧应该是什么样子」：扫光是
- * 「时间戳 → 相位 → 每个字符的 SGR」的纯函数，节拍是「多久叫醒一次所有动画」
- * 的单例定时器。它们与静态色板/对齐常量无关，所以从 `theme.ts` 与 `text.ts`
- * 里搬出来（候选项见 `.scratch/architecture-deepening/issues/07`）。
- *
- * 这个文件里的数分三类，别混：
- *   - **节拍** `ANIMATION_TICK_MS`：唯一旋钮，决定多久叫醒一次所有动画；
+ *   - **节拍** `ANIMATION_TICK_MS`：共用订阅定时器的请求间隔；
  *   - **缓存粒度** `SIGNATURE_TICK_MS` / `SIGNATURE_TICK_FAST_MS`：恒为节拍或其一半；
- *   - **观感参数**（扫光周期、思考快照节拍、月相/呼吸/耗时旋转图标）：动画长什么样。
+ *   - **观感参数**：决定选哪一帧，不决定何时重绘。
  *
- * 约定（两处都别破）：
- *   - 不新开定时器：扫光靠已有的 render 帧现算；
- *   - 只有在 `FEATURES.shimmerTitle` 打开时才真的逐字符上色。
+ * 标记与扫光都按时间现算，不另开定时器；扫光只在 `FEATURES.shimmerTitle`
+ * 打开且有起点时逐字符上色。
  */
 
 import {
@@ -26,19 +19,12 @@ import {
 } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 
-// ---- 统一动画节拍（呼吸文案 / 信息条 / 耗时旋转图标共用） ---------------------
-//
-// 以前每块自己 setInterval（呼吸 60ms、信息条 120ms、spinner 180ms），
-// 每次打点都是一次 requestRender → 整屏重渲染（pi 的 ScrollView 无视口裁剪）。
-// 现在我们的三个消费方共用同一个 interval，pi 的 TUI 又会在 16ms 窗口内合并
-// 重复请求，所以任务期间的帧率从“几个 timer 之和”降到“取最小间隔”（见 ANIMATION_TICK_MS）。
+// ---- 统一动画节拍 ----------------------------------------------------------
 
 /**
- * 节拍间隔（毫秒）：取各消费方需要的最小值。
- *
- * 这个值直接等于"任务期间每秒一次的全 transcript 重渲染次数"（pi 的
- * MIN_RENDER_INTERVAL_MS=16 不会帮你合并，ScrollView 也没有视口裁剪），
- * 所以别轻易调小：100ms = 10fps 已经够扫光/呼吸看着顺，200ms 会明显卡顿。
+ * 共用节拍间隔（毫秒）。100ms 约为每秒 10 次打点，不等于实际帧率：宿主可合并
+ * 重绘请求，流式输出等也能触发重绘。短于节拍的动画帧可能不会被采到。
+ * 降低间隔会增加任务期间的重绘压力，不为单个动画调快全局节拍。
  */
 export const ANIMATION_TICK_MS = 100;
 
@@ -78,6 +64,22 @@ export const BREATH_PERIOD_MS = 3400;
 /** 信息条耗时旋转图标的换帧间隔（4 帧轮转）。 */
 export const TIME_SPINNER_FRAME_MS = 1200;
 
+/** 相对起点（缺失时用零点）的周期内位置，负时间也绕回到 [0, periodMs)。 */
+function cyclePhaseMs(now: number, startedAt: number | undefined, periodMs: number): number {
+	const elapsed = now - (startedAt ?? 0);
+	return ((elapsed % periodMs) + periodMs) % periodMs;
+}
+
+/** 按各帧的累计停留时间选帧；到达边界时切到下一帧。 */
+function timedFrameAt(frames: readonly string[], intervalsMs: readonly number[], phaseMs: number): string {
+	let end = 0;
+	for (let i = 0; i < frames.length; i += 1) {
+		end += intervalsMs[i]!;
+		if (phaseMs < end) return frames[i]!;
+	}
+	return frames[0]!;
+}
+
 /** 子代理运行中进度行的循环箭头（4 帧轮转）。 */
 export const LOOP_FRAMES = ["↺", "↻", "⟳", "⟲"] as const;
 export const LOOP_FRAME_MS = 200;
@@ -85,29 +87,21 @@ export const LOOP_PERIOD_MS = LOOP_FRAMES.length * LOOP_FRAME_MS;
 
 /** 按经过时间取循环箭头当前帧；无起点时按当前时间循环。 */
 export function loopFrame(now = Date.now(), startedAt?: number): string {
-	const elapsed = startedAt === undefined ? now : now - startedAt;
-	const phase = ((elapsed % LOOP_PERIOD_MS) + LOOP_PERIOD_MS) % LOOP_PERIOD_MS;
+	const phase = cyclePhaseMs(now, startedAt, LOOP_PERIOD_MS);
 	return LOOP_FRAMES[Math.floor(phase / LOOP_FRAME_MS) % LOOP_FRAMES.length]!;
 }
 
-/** 星脉冲状态标记的帧序列与停留时间（来自 /home/sunqiulei/v1.py 的 star_pulse）。 */
+/** 星脉冲状态标记的帧序列与停留时间。 */
 export const STAR_PULSE_FRAMES = ["✶", "✷", "✸", "✹", "✺", "✹", "✸", "✷"] as const;
 export const STAR_PULSE_INTERVALS_MS = [220, 90, 70, 90, 250, 90, 70, 90] as const;
 export const STAR_PULSE_PERIOD_MS = STAR_PULSE_INTERVALS_MS.reduce((sum, ms) => sum + ms, 0);
 
 /** 按经过时间取 star_pulse 当前帧；无起点时按当前时间循环。 */
 export function starPulseFrame(now = Date.now(), startedAt?: number): string {
-	const elapsed = startedAt === undefined ? now : now - startedAt;
-	const phase = ((elapsed % STAR_PULSE_PERIOD_MS) + STAR_PULSE_PERIOD_MS) % STAR_PULSE_PERIOD_MS;
-	let end = 0;
-	for (let i = 0; i < STAR_PULSE_FRAMES.length; i += 1) {
-		end += STAR_PULSE_INTERVALS_MS[i]!;
-		if (phase < end) return STAR_PULSE_FRAMES[i]!;
-	}
-	return STAR_PULSE_FRAMES[0]!;
+	return timedFrameAt(STAR_PULSE_FRAMES, STAR_PULSE_INTERVALS_MS, cyclePhaseMs(now, startedAt, STAR_PULSE_PERIOD_MS));
 }
 
-/** 沙流状态标记的帧序列与停留时间（来自 /home/sunqiulei/v1.py 的 sand_flow）。 */
+/** 沙流状态标记的帧序列与停留时间。 */
 const SAND_FLOW_FORWARD = Array.from("⠁⠂⠄⡀⠈⡈⡐⡠⣀⣁⣂⣄⣌⣔⣤⣥⣦⣮⣶⣷⣿");
 export const SAND_FLOW_FRAMES = [
 	...SAND_FLOW_FORWARD,
@@ -125,21 +119,11 @@ export const SAND_FLOW_PERIOD_MS = SAND_FLOW_INTERVALS_MS.reduce((sum, ms) => su
 
 /** 按经过时间取 sand_flow 当前帧；无起点时按当前时间循环。 */
 export function sandFlowFrame(now = Date.now(), startedAt?: number): string {
-	const elapsed = startedAt === undefined ? now : now - startedAt;
-	const phase = ((elapsed % SAND_FLOW_PERIOD_MS) + SAND_FLOW_PERIOD_MS) % SAND_FLOW_PERIOD_MS;
-	let end = 0;
-	for (let i = 0; i < SAND_FLOW_FRAMES.length; i += 1) {
-		end += SAND_FLOW_INTERVALS_MS[i]!;
-		if (phase < end) return SAND_FLOW_FRAMES[i]!;
-	}
-	return SAND_FLOW_FRAMES[0]!;
+	return timedFrameAt(SAND_FLOW_FRAMES, SAND_FLOW_INTERVALS_MS, cyclePhaseMs(now, startedAt, SAND_FLOW_PERIOD_MS));
 }
 
 // ---- 标题扫光 --------------------------------------------------------------
-//
-// 相位是「时间戳 + 字符位置」的纯函数，在每次 render 时现算，靠 pi 本来就有的帧
-// （working spinner 80ms / 信息条 tick / `!` 的 loader 与输出推送）带动。这和耗时
-// 数字的跳动方式完全一致（块时钟见 `block-clock.ts` 的 `BlockClock`）。
+// 和块时钟一样，按已有的渲染帧现算，不为单个块开定时器。
 
 /** 高亮带宽度（字符数）：越大越柔和。 */
 const SHIMMER_BAND = 2.5;

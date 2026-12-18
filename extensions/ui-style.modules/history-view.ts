@@ -239,7 +239,7 @@ export function buildHistoryItems(entries: readonly unknown[]): HistoryDoc {
 	return { items, turns };
 }
 
-/** 痕迹行：只报次数，数字为 0 的整段省略；两者都 0 时返回空串（不显示这一行）。 */
+/** 过程统计：只报非零次数，均为零时返回空串；视图去掉旧前缀并放入分区线右组。 */
 export function historyTraceLine(toolCalls: number, thoughtRuns: number): string {
 	const parts: string[] = [];
 	if (toolCalls > 0) parts.push(`${toolCalls} 次工具调用`);
@@ -324,7 +324,7 @@ export function capHistoryItems(
 	return { items: items.slice(start), droppedTurns: turns - kept };
 }
 
-/** 阅读视图内宽：跟着终端走，上限 110（对契约「上限 90」的显式例外）。 */
+/** 历史问答视图的阅读内宽：随终端收缩，上限 110。 */
 export function historyInnerWidth(terminalCols: number): number {
 	return overlayInnerWidthForTerminal(terminalCols, HISTORY_MAX_INNER);
 }
