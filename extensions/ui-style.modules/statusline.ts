@@ -46,12 +46,12 @@ import {
 	type SessionStats,
 	type StatEntryLike,
 } from "./session-stats.ts";
-import { collectSkillEntries } from "./resource-cache.ts";
 import {
-	buildSkillStatuses,
-	countSkillStates,
-	extractLoadedSkillNames,
+	advertisedSkillNames,
+	enabledUnloadedSkills,
 	formatSkillCounts,
+	loadedSkillName,
+	readSkillPrompt,
 	type SkillCounts,
 } from "./skill-status.ts";
 // 注意：缓存命中率是"越高越好"，用 hitRateText（levelOf 是"越高越糟"，别混）
@@ -158,20 +158,12 @@ class StatusLineFooter implements Component {
 	 */
 	private cwdText: { raw: string; short: string } = { raw: "", short: "" };
 
-	/**
-	 * 技能清单（异步从 resource-cache.ts 的按 cwd 扫描缓存取；undefined = 还没拿到）。
-	 * 是否「完全加载」是会话级信息，另由 `loadedSkills` 维护。
-	 */
-	private skillEntries: ReadonlyArray<{ name: string; enabled: boolean }> | undefined;
-	/** 技能清单对应的 cwd（`/cd` 后要重取）。 */
-	private skillsCwd: string | undefined;
-	/** 飞行中的技能清单请求（避免重复发起）。 */
-	private skillsPending = false;
-	/** 上一次扫描失败了（避免每个事件都重扫；换 cwd 或功能重开时复位）。 */
-	private skillsFailed = false;
+	/** 系统提示变化才重解析技能清单，不在渲染路径取。 */
+	private skillPrompt: string | undefined;
+	private advertisedSkills: ReadonlySet<string> | undefined;
 	/** 当前分支里已「完全加载」的技能名（从 `<skill>` 块解析）。 */
 	private readonly loadedSkills = new Set<string>();
-	/** 第二行 `Skill(已载/启用/总)` 的三个数；undefined = 功能关闭/未算。 */
+	/** 第二行 `Skill(已载/启用)` 的计数；undefined = 不显示。 */
 	private skillCounts: SkillCounts | undefined;
 
 	/** git 状态缓存（undefined = 还没拿到）。 */
@@ -230,7 +222,13 @@ class StatusLineFooter implements Component {
 				sessionCreatedAt(manager),
 			);
 			// 分支变了才可能新增 `<skill>` 块：顺带重算「完全加载」集合。
-			this.recomputeLoadedSkills(branch);
+			if (FEATURES.statuslineSkills) {
+				this.loadedSkills.clear();
+				for (const entry of branch) {
+					const name = loadedSkillName(entry);
+					if (name) this.loadedSkills.add(name);
+				}
+			}
 		}
 
 		this.contextUsage = contextUsageCached(this.ctx);
@@ -239,9 +237,7 @@ class StatusLineFooter implements Component {
 		if (cwd !== this.cwdText.raw) {
 			this.cwdText = { raw: cwd, short: formatCwd(cwd) };
 		}
-		// 技能清单异步加载（与启动页共享扫描缓存），拿到后 revision++ 触发重绘。
-		this.ensureSkills(cwd);
-		this.recomputeSkillCounts();
+		if (FEATURES.statuslineSkills) this.refreshSkillCounts();
 
 		if (render) this.tui.requestRender();
 		this.revision += 1;
@@ -253,88 +249,31 @@ class StatusLineFooter implements Component {
 		this.unsubscribeBranch();
 	}
 
-	/**
-	 * 异步取一次技能清单（与启动页/信息面板共享 resource-cache.ts 的按 cwd 扫描缓存）。
-	 * 命中缓存时几乎立即 resolve；拿不到就当作空清单，不影响其他行。
-	 */
-	private ensureSkills(cwd: string): void {
-		if (!FEATURES.statuslineSkills || this.disposed) return;
-		if (this.skillsCwd === cwd && (this.skillEntries !== undefined || this.skillsPending || this.skillsFailed)) {
-			return;
+	private refreshSkillCounts(): void {
+		const prompt = readSkillPrompt(this.ctx);
+		if (prompt !== this.skillPrompt) {
+			this.skillPrompt = prompt;
+			this.advertisedSkills = advertisedSkillNames(prompt);
 		}
-		this.skillsCwd = cwd;
-		this.skillEntries = undefined;
-		this.skillsFailed = false;
-		this.skillsPending = true;
-		const requestCwd = cwd;
-		void collectSkillEntries(cwd).then(
-			(entries) => this.skillsArrived(requestCwd, entries),
-			() => this.skillsArrived(requestCwd, undefined),
-		);
+		this.skillCounts = {
+			loaded: this.loadedSkills.size,
+			enabled: enabledUnloadedSkills(this.advertisedSkills, this.loadedSkills)?.length,
+		};
 	}
 
 	/**
-	 * 技能清单回来了：写入、重算计数、重绘。
-	 *
-	 * `entries === undefined` 表示扫描失败：保留「未知」而非伪装成空清单（否则会
-	 * 显示成 `Skill(n/n/n)`，骗人）。失败后置 `skillsFailed` 防重试风暴，换 cwd 才重扫。
-	 */
-	private skillsArrived(
-		requestCwd: string,
-		entries: ReadonlyArray<{ name: string; enabled: boolean }> | undefined,
-	): void {
-		if (this.disposed || this.skillsCwd !== requestCwd) return;
-		this.skillEntries = entries;
-		this.skillsFailed = entries === undefined;
-		this.skillsPending = false;
-		this.recomputeSkillCounts();
-		this.revision += 1;
-		this.tui.requestRender();
-	}
-
-	/** 从当前分支里找出已「完全加载」的技能（`/skill:name` 展开的 `<skill>` 块）。 */
-	private recomputeLoadedSkills(branch: ReadonlyArray<StatEntryLike>): void {
-		this.loadedSkills.clear();
-		for (const entry of branch) {
-			const message = entry.message;
-			if (!message || message.role !== "user") continue;
-			for (const name of extractLoadedSkillNames(message.content)) this.loadedSkills.add(name);
-		}
-	}
-
-	/**
-	 * 重算第二行的技能计数（扫到的三态清单 + 已载集合 → 已载/启用/总）。
-	 *
-	 * 清单还没拿到时只知 loaded、另两位未知（由 formatSkillCounts 写成 `-`）；真零由
-	 * formatSkillCounts 返回空串隐藏整段。“未知”只在这里判断：扫描是否完成是组件自身状态。
-	 */
-	private recomputeSkillCounts(): void {
-		if (!FEATURES.statuslineSkills || this.disposed) {
-			this.skillCounts = undefined;
-			return;
-		}
-		this.skillCounts =
-			this.skillEntries === undefined
-				? { loaded: this.loadedSkills.size }
-				: countSkillStates(buildSkillStatuses(this.skillEntries, this.loadedSkills));
-	}
-
-	/**
-	 * 第二行：会话名 • git • 目录 + `Skill(已载/启用/总)`。
-	 *
-	 * 技能只占一个短尾（不再铺开名字：技能一多就 356 列，永远截断），目录过长时
-	 * 从左侧缩（保住末段项目名）；窄到连技能尾都放不下时丢掉尾。
+	 * 第二行：左侧会话名 • git • 目录，右侧 `Skill(已载/启用)`，与 Ctx 区域右缘对齐。
+	 * 目录过长时先收缩；放不下左侧、间距和完整技能计数时隐藏技能计数。
 	 */
 	private renderInfoLine(
 		headParts: readonly string[],
 		innerWidth: number,
 		separator: string,
 	): string {
-		// 技能尾：`Skill(1/2/3)`；功能关闭/未算时 skillCounts 为 undefined，真零时 formatSkillCounts 回空串。
 		const skillTail = this.skillCounts === undefined ? "" : formatSkillCounts(this.skillCounts);
-		let tailPart = skillTail === "" ? "" : `${separator}${skillTail}`;
-		if (visibleWidth(tailPart) >= innerWidth) tailPart = "";
-		const baseBudget = Math.max(1, innerWidth - visibleWidth(tailPart));
+		const skillWidth = visibleWidth(skillTail);
+		const showSkills = skillWidth > 0 && skillWidth + 1 < innerWidth;
+		const baseBudget = showSkills ? innerWidth - skillWidth - 1 : innerWidth;
 
 		const head = headParts.filter((part) => part !== "").join(separator);
 		const headWidth = visibleWidth(head);
@@ -345,7 +284,7 @@ class StatusLineFooter implements Component {
 		);
 		let base = [head, cwdLine].filter((part) => part !== "").join(separator);
 		if (visibleWidth(base) > baseBudget) base = truncateBold(base, baseBudget);
-		return `${base}${tailPart}`;
+		return showSkills ? `${fitToWidth(base, baseBudget + 1)}${skillTail}` : base;
 	}
 
 	/**
@@ -517,7 +456,7 @@ class StatusLineFooter implements Component {
 		const line1 =
 			ctxRight !== undefined ? `${metaSafe}${" ".repeat(gap)}${ctxRight}` : metaSafe;
 
-		// ---- 第二行：会话名 • [git 分支与状态] • 目录 + 技能（第三行已并入） ----
+		// ---- 第二行：左侧会话与目录，右侧技能计数 ----
 		const rawCwd = this.cwdText.raw;
 		const line2Parts: string[] = [text(this.sessionName || "未命名会话")];
 

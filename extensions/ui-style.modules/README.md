@@ -59,8 +59,8 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `editor.ts` | 圆角输入框 + 输入符号 + 运行状态呼吸文案：工作中、分支摘要「摘要生成中」、压缩的「压缩上下文中 / 自动压缩中 / 溢出压缩中」及自动重试「重试中」都共用亮黄 ↔ 暗紫动画（重试保留次数/倒计时，块标题仍由 `summary-blocks.ts` 按类别着色）；圆角框的 `borderColor` 由自己按档位算（`thinkingBorderRgb()`：off 默认 / low 青 / high 黄 / max 红），pi 写入的 7 档 ramp 被忽略；输入符号 `❯`/`⌘`(`/`)/`»`(`!`) 分别用用户色/主色/内置工具色（边框色与符号色互不影响，`!` 边框仍走 `bashMode`）；命令菜单选中箭头的 `selectList.selectedText` 是槽位补丁，编辑器实例替换时立即还原，`session_shutdown` 时清理 |
 | `tps-estimator.ts` | **速度估算**（纯状态机）：流式中按 `已输出字符 × tokensPerChar` 估 tok/s、provider 给了真实 output 就取大；消息结束时用真实 output 算平均速度并校准 tokens/char（样本 <40 字符或没真实 output 不动，比例夹在 [0.12, 1.4]）；首字延迟**只记第一份**；实时速度跑够 0.5s 才显示，太快（<0.2s）不给平均速度。另有 `estimateContentChars`（文本/思考/工具参数，带总量闸门） |
 | `infobar.ts` | 输入框上方信息条；速度图标 3 档字形各配一色（≤60 橙、>60 且 ≤150 绿、>150 红，单位 tok/s）；耗时图标复用沙流 `⠁…⣿…⠁`，在任务运行或流式输出时播放，空闲回到 `⠁`，不单独上色 |
-| `statusline.ts` | 输入框下方状态栏；**第一行两端对齐**：左为模型/思考/缓存，右为上下文百分比与色条；正常宽度优先留出至少 25 格色条，极窄时降级，不要求两端等宽；第二行会话名/git/目录 + `Skill(已载/启用/总)`（原第三行并入，技能只报计数不铺名字）。档位文字不上色，命中率只在 ≥90% 高亮，上下文百分比与色条同色 |
-| `skill-status.ts` | **技能三态 + 状态栏计数**（纯逻辑 + 着色）：`disabled` 未启用 / `enabled` 启用（仅名+述）/ `loaded` 完全加载；`buildSkillStatuses()`（扫描清单 + 已载集合 → 三态，含「清单未到」与「清单外仍加载」两条兑底）/ `countSkillStates()`（三态 → `{loaded, enabled, total}`，`enabled` **不含已载**）/ `formatSkillCounts()`（`Skill(1/2/3)`，只给 loaded 上绿，未知写 `-`、真零回空串）/ `extractLoadedSkillNames()`（从 `<skill>` 块认出已载技能） |
+| `statusline.ts` | 输入框下方状态栏；**第一行两端对齐**：左为模型/思考/缓存，右为上下文百分比与色条；正常宽度优先留出至少 25 格色条，极窄时降级，不要求两端等宽；第二行左为会话名/git/目录，右为 `Skill(已载/启用)`（与 Ctx 区域右缘对齐，两组互斥）。档位文字不上色，命中率只在 ≥90% 高亮，上下文百分比与色条同色 |
+| `skill-status.ts` | **状态栏与资源面板的共享技能口径**：Pi 格式的当前分支正文注入算已载，系统提示列出但未载算启用；`formatSkillCounts()` 拼 `Skill(已载/启用)`，已载取绿、未知写 `-`、双零隐藏 |
 | `context-panel.ts` | **上下文占用面板**（`/context` 命令，只读浮层，内宽默认 90、窄终端按列宽收缩）：Pi 已用估算与最近实报输入 + 16×9 网格 + 七类汇总 + 压缩预留/剩余 + 三列明细；从 `before_provider_request` 捕获发送前快照，收到助手回复后用实报输入校准，压缩/切分支/切换会话清除旧快照 |
 | `context-panel-view.ts` | 上下文面板**纯逻辑**：格子分配（最大余数）、占窗口百分比、Top 8 + 其余、明细三列；支持估算/未知/未核实和可选 `upstream` |
 | `context-snapshot.ts` | 发送前请求快照解析（OpenAI Responses / Chat Completions / Anthropic；Responses 工具声明含顶层及 `additional_tools` / `tool_search_output` 输入项）、Magpie 口径估算、实报输入校准与 `upstream` 单列 |
@@ -82,7 +82,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `history-panel.ts` | **历史问答视图面板**（`alt+h` / `/history`）：取一次 `getBranch()` 快照 → 组模型 → 只读浮层；打开停末尾、`n/p` 跳轮、`a` 取消 60 轮限制；关掉即释放，无常驻部件 |
 | `reading.ts` | 阅读辅助：整轮结束后把视口带回回复开头（读 `render-stats.ts` 的行数统计） |
 | `resource-scan.ts` | **资源扫描（发现层）**：异步读盘、`settings.json` 的 skills/extensions 规则（`isEnabledByPatterns`）、各级 `AGENTS.md`/`CLAUDE.md` 发现、技能树（含 SKILL.md frontmatter）与扩展目录。只发现，不缓存、不渲染 |
-| `resource-cache.ts` | **启动页资源缓存**：按 cwd 的真 LRU + in-flight 去重（`getStartupData` / `cachedStartupData` / `clearStartupCache`），状态栏复用 `collectSkillEntries()` |
+| `resource-cache.ts` | **启动页资源缓存**：按 cwd 的真 LRU + in-flight 去重（`getStartupData` / `cachedStartupData` / `clearStartupCache`） |
 | `startup-view.ts` | **启动页渲染**：logo、边框、上下文/技能/扩展三段清单（堆叠 / 内联两种布局）、`StartupHeader`。纯渲染，只吃数据 + 宽度 + 主题 |
 | `startup.ts` | 启动页**生命周期**：`session_start` 时取缓存或触发扫描、把结果喂给 header、`reload` 时清缓存。扫描/缓存/渲染分别在 `resource-scan` / `resource-cache` / `startup-view` |
 | `lifecycle.ts` | 原型补丁生命周期（加载 / session_start / session_shutdown）：安装失败时尽力清理半套槽位，保持 pi 原生行为 |

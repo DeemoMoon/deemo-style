@@ -1,158 +1,57 @@
-/**
- * 技能三态与状态栏计数（`Skill(已载/启用/总)`）
- *
- * pi 是「渐进式加载」：技能在磁盘上被发现后，默认只把「名称 + 描述」写进系统提示；
- * 命中任务或执行 `/skill:name` 时，才把完整 SKILL.md 正文注入会话。于是同一条技能
- * 在界面上有三种状态：
- *
- *   - disabled 未启用：设置了 `disable-model-invocation`，或被 settings.json 的
- *     skills 规则排除，连名称+描述都不进系统提示；
- *   - enabled  启用：名称+描述已进入系统提示（默认态，正文尚未加载）；
- *   - loaded   完全加载：正文已被 `/skill:name` 注入当前会话（分支里有
- *     `<skill name="…" location="…">…</skill>` 块）。
- *
- * 本模块只做「纯逻辑 + 着色」：定义三态、从消息内容里认出已完全加载的技能名、把扫描清单
- * 按三态合并（buildSkillStatuses）、算成三个计数（countSkillStates）并拼成
- * `Skill(2/12/28)`（formatSkillCounts，只给 loaded 上绿）。「有哪些技能 / 是否启用」
- * 由 resource-scan.ts 的扫描负责（经 resource-cache.ts 的 `collectSkillEntries` 取）。
- */
-
+/** 技能证据与状态栏计数：当前分支的正文注入、当前系统提示的技能清单。 */
+import { parseSkillBlock, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isRecord } from "./pi-shapes.ts";
+import { oneLine } from "./text-preview.ts";
 import { fg24, PALETTE_OK } from "./theme.ts";
 
-/** 技能加载三态。 */
-export type SkillLoadState = "loaded" | "enabled" | "disabled";
-
-/** 一条技能在状态栏里的展示数据。 */
-export interface SkillStatus {
-	name: string;
-	state: SkillLoadState;
-}
-
-/** 扫描到的技能清单条目（`resource-cache.ts` 的 `collectSkillEntries` 产出，这里只取要用到的两项）。 */
-export interface SkillEntryLike {
-	name: string;
-	enabled: boolean;
-}
-
-/**
- * 合并「扫描到的技能清单」与「已完全加载集合」，得到三态展示数据。
- *
- * 三条规则都在这里（以前藏在状态栏的私有方法里，测试只盖到着色那一半）：
- *
- *   1. 清单还没扫到（undefined / 空）→ 至少把已确定「完全加载」的技能先显示出来；
- *   2. 清单里的每条 → loaded 优先（加载过就是加载过），其次 enabled / disabled；
- *   3. 会话里加载过、但清单里没有的技能（例如被扫描忽略却仍被 `/skill:name`
- *      显式调用）补在末尾，同样算 loaded。
- */
-export function buildSkillStatuses(
-	entries: readonly SkillEntryLike[] | undefined,
-	loaded: ReadonlySet<string>,
-): SkillStatus[] {
-	if (entries === undefined || entries.length === 0) {
-		return [...loaded].map((name) => ({ name, state: "loaded" as const }));
+export function readSkillPrompt(ctx: Pick<ExtensionContext, "getSystemPrompt">): string | undefined {
+	try {
+		const prompt = ctx.getSystemPrompt();
+		return typeof prompt === "string" ? prompt : undefined;
+	} catch {
+		return undefined;
 	}
-	const statuses: SkillStatus[] = [];
-	const seen = new Set<string>();
-	for (const entry of entries) {
-		seen.add(entry.name);
-		const state: SkillLoadState = loaded.has(entry.name)
-			? "loaded"
-			: entry.enabled
-				? "enabled"
-				: "disabled";
-		statuses.push({ name: entry.name, state });
-	}
-	for (const name of loaded) {
-		if (!seen.has(name)) statuses.push({ name, state: "loaded" });
-	}
-	return statuses;
 }
 
-/** 已知清单：已载（loaded）、启用（enabled，**不含已载**）、总数（total，含未启用）。 */
-export interface KnownSkillCounts {
-	loaded: number;
-	enabled: number;
-	total: number;
-}
+const xmlNames: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
-/**
- * 清单未扫到（扫描飞行中或失败）：只知道已载，另两位未知（显示成 `-`）。
- *
- * ：`SkillStatus.state === "enabled"` 是**不含**
- * loaded 的三态之一，同一个词两种含义最容易读错（见 GLOSSARY「技能计数」条）。
- */
-export interface UnknownSkillCounts {
-	loaded: number;
-	enabled?: undefined;
-	total?: undefined;
-}
-
-export type SkillCounts = KnownSkillCounts | UnknownSkillCounts;
-
-/**
- * 从三态清单算出 `Skill(已载/启用/总)` 的三个数。
- *
- * `enabled` 只数「启用但未载」的条目（用户要求：已载不算进启用），`total` 是全部条数。
- */
-export function countSkillStates(statuses: readonly SkillStatus[]): KnownSkillCounts {
-	let loaded = 0;
-	let enabled = 0;
-	for (const status of statuses) {
-		if (status.state === "loaded") loaded += 1;
-		else if (status.state === "enabled") enabled += 1;
-	}
-	return { loaded, enabled, total: statuses.length };
-}
-
-/**
- * 把三个计数拼成状态栏的 `Skill(2/12/28)`。
- *
- * - 只有 loaded 那一位取绿（正文真的进了上下文，且多一个就是多花上下文），其余中性；
- * - 未知（`total` 缺省）只写已载，另两位写 `-`，“未知”与“0 个”不混；
- * - 已知时内部再 clamp 一次，即便传入损坏的计数也守住 已载 ≤ 启用 ≤ 总；
- * - 真零（已载与总数都是 0）返回空串，调用方连分隔符一起不拼。
- */
-export function formatSkillCounts(counts: SkillCounts): string {
-	const loadedText = counts.loaded > 0 ? fg24(PALETTE_OK, String(counts.loaded)) : String(counts.loaded);
-	if (counts.total === undefined) return `Skill(${loadedText}/-/-)`;
-	const enabled = Math.max(counts.loaded, counts.enabled);
-	const total = Math.max(enabled, counts.total);
-	if (total === 0) return "";
-	return `Skill(${loadedText}/${enabled}/${total})`;
-}
-
-/** `<skill name="x" …>` 块里的技能名。 */
-const SKILL_BLOCK_NAME_RE = /<skill\s+name="([^"]+)"/g;
-
-function matchSkillNames(text: string): string[] {
-	const names: string[] = [];
-	// 全局正则在多次调用间共享 lastIndex，进函数先归零。
-	SKILL_BLOCK_NAME_RE.lastIndex = 0;
-	let match: RegExpExecArray | null;
-	while ((match = SKILL_BLOCK_NAME_RE.exec(text)) !== null) {
-		const name = match[1];
-		if (name) names.push(name);
-	}
-	return names;
-}
-
-/**
- * 从一条消息内容里提取「已完全加载」的技能名。
- *
- * 用户消息里 `/skill:name` 展开后就是一段 `<skill name="…">…</skill>` 文本；
- * 内容既可能是纯字符串，也可能是 `[{ type: "text", text: … }]` 形态的块数组，
- * 两种都处理。参数类型放宽到 `unknown`，方便调用方直接传 `message.content`。
- */
-export function extractLoadedSkillNames(content: unknown): string[] {
-	if (typeof content === "string") return matchSkillNames(content);
-	if (!Array.isArray(content)) return [];
-	const names: string[] = [];
-	for (const block of content) {
-		if (!block || typeof block !== "object") continue;
-		const text = (block as { text?: unknown }).text;
-		if (typeof text === "string") {
-			for (const name of matchSkillNames(text)) names.push(name);
+/** 系统提示中有名称、描述及位置的技能；提示不可读时保持未知。 */
+export function advertisedSkillNames(prompt: string | undefined): ReadonlySet<string> | undefined {
+	if (prompt === undefined) return undefined;
+	const names = new Set<string>();
+	for (const section of prompt.matchAll(/<available_skills>([\s\S]*?)<\/available_skills>/g)) {
+		for (const entry of (section[1] ?? "").matchAll(/<skill>\s*<name>([^<>]+)<\/name>\s*<description>[\s\S]+?<\/description>\s*<location>[^<>]+<\/location>\s*<\/skill>/g)) {
+			const name = oneLine((entry[1] ?? "").replace(/&(amp|lt|gt|quot|apos);/g, (entity, key: string) => xmlNames[key] ?? entity));
+			if (name) names.add(name);
 		}
 	}
 	return names;
+}
+
+/** 按 Pi 的用户消息注入格式认正文，不把普通消息内引用的技能标签计为已载。 */
+export function loadedSkillName(entry: unknown): string | undefined {
+	if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message) || entry.message.role !== "user") return undefined;
+	const { content } = entry.message;
+	const text = typeof content === "string" ? content : Array.isArray(content)
+		? content.flatMap((part) => isRecord(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : []).join("\n")
+		: "";
+	return oneLine(parseSkillBlock(text)?.name ?? "") || undefined;
+}
+
+/** 已载优先；不改写原始清单，供同一提示下切换分支时复用。 */
+export function enabledUnloadedSkills(advertised: ReadonlySet<string> | undefined, loaded: ReadonlySet<string>): string[] | undefined {
+	return advertised && [...advertised].filter((name) => !loaded.has(name));
+}
+
+export interface SkillCounts {
+	loaded: number;
+	/** 不含已载；undefined 表示系统提示不可读。 */
+	enabled: number | undefined;
+}
+
+/** `Skill(已载/启用)`：已载取成功绿，未知显示 `-`，两项都为零才隐藏。 */
+export function formatSkillCounts({ loaded, enabled }: SkillCounts): string {
+	if (loaded === 0 && enabled === 0) return "";
+	const loadedText = loaded > 0 ? fg24(PALETTE_OK, String(loaded)) : String(loaded);
+	return `Skill(${loadedText}/${enabled ?? "-"})`;
 }

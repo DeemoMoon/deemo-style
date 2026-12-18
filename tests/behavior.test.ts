@@ -1506,31 +1506,22 @@ test("状态栏档位文字不单独上色（走主题 text 色，档位色交�
 	}
 });
 
-test("状态栏第二行：技能只显示 Skill(已载/启用/总)，不再铺开名字，目录不被挤没", async () => {
+test("状态栏第二行：Skill 只计互斥的已载与启用，右边缘与 Ctx 对齐", async () => {
 	const { setupStatusline } = await jiti.import(
 		fileURLToPath(new URL("../extensions/ui-style.modules/statusline.ts", import.meta.url)),
 	);
 	const cwd = mkdtempSync(join(tmpdir(), "ui-style-skill-count-"));
-	// 12 个技能：奇数为禁用（disable-model-invocation），偶数启用。
-	mkdirSync(join(cwd, ".pi", "skills"), { recursive: true });
-	for (let i = 0; i < 12; i += 1) {
-		const name = `aaa-${String(i).padStart(2, "0")}`;
-		const dir = join(cwd, ".pi", "skills", name);
-		mkdirSync(dir, { recursive: true });
-		writeFileSync(
-			join(dir, "SKILL.md"),
-			`---\nname: ${name}\ndescription: demo\n${i % 2 === 1 ? "disable-model-invocation: true\n" : ""}---\n正文\n`,
-		);
-	}
-	// 会话分支可变：先空（0 个已载），再塞一个 `<skill>` 块，验证三个数的增量。
+	const dir = join(cwd, ".pi", "skills", "disk-only");
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, "SKILL.md"), "---\nname: disk-only\ndescription: demo\n---\n正文\n");
 	let branch = [];
 	let leafId = "leaf-empty";
-	const ghostEntry = {
-		message: {
-			role: "user",
-			content: '<skill name="zzz-loaded" location="/x/SKILL.md">正文</skill>',
-		},
-	};
+	let systemPrompt = `<available_skills>\n${["in-prompt", "pending"].map((name) =>
+		`<skill><name>${name}</name><description>demo</description><location>/x/${name}/SKILL.md</location></skill>`).join("\n")}\n</available_skills>`;
+	const loadedEntry = (name) => ({
+		type: "message",
+		message: { role: "user", content: `<skill name="${name}" location="/x/${name}/SKILL.md">\n正文\n</skill>` },
+	});
 
 	const localHandlers = new Map();
 	const pi = {
@@ -1569,6 +1560,10 @@ test("状态栏第二行：技能只显示 Skill(已载/启用/总)，不再铺�
 		model: { id: "demo", provider: "p", contextWindow: 200_000 },
 		sessionManager,
 		getContextUsage: () => ({ tokens: 1000, contextWindow: 200_000, percent: 0.5 }),
+		getSystemPrompt: () => {
+			if (systemPrompt === undefined) throw new Error("prompt unavailable");
+			return systemPrompt;
+		},
 		ui: {
 			theme,
 			setFooter(factory) {
@@ -1580,45 +1575,42 @@ test("状态栏第二行：技能只显示 Skill(已载/启用/总)，不再铺�
 		for (const handler of localHandlers.get("session_start") ?? []) {
 			await handler({ type: "session_start" }, ctx);
 		}
-		// 技能清单是异步扫的（与启动页共享缓存），等它落地。
-		await new Promise((resolve) => setTimeout(resolve, 400));
 		assert.ok(footer, "footer 没挂上");
 
 		const line2 = () => strip(footer.render(120)[1] ?? "");
-		const noNames = (text) => {
-			for (let i = 0; i < 12; i += 1) {
-				assert.ok(!text.includes(`aaa-${String(i).padStart(2, "0")}`), text);
-			}
-			assert.ok(!text.includes("zzz-loaded"), text);
+		const refresh = async (type) => {
+			for (const handler of localHandlers.get(type) ?? []) await handler({ type }, ctx);
 		};
-
-		// 阶段一：分支无 skill 块 → 0 个已载。总数/启用含本机用户级技能，只取基准值。
 		const before = line2();
-		const beforeMatch = /Skill\(0\/(\d+)\/(\d+)\)/.exec(before);
-		assert.ok(beforeMatch, before);
-		const [, enabled0, total0] = beforeMatch;
-		assert.ok(before.includes("技能计数用例"), before);
-		// 目录没被技能段挤掉（本用例 cwd 的末段）。
-		assert.ok(before.includes("ui-style-skill-count-"), before);
-		noNames(before);
-
-		// 阶段二：塞一个 `<skill>` 块（清单外的 zzz-loaded）→ 已载/启用/总各 +1。
-		branch = [ghostEntry];
-		leafId = "leaf-loaded";
-		for (const handler of localHandlers.get("message_end") ?? []) {
-			await handler({ type: "message_end" });
+		assert.match(before, /Skill\(0\/2\)/);
+		assert.match(before, /技能计数用例/);
+		assert.match(before, /ui-style-skill-count-[^\s]+\s{2,}Skill\(0\/2\)/);
+		assert.doesNotMatch(before, /disk-only|in-prompt|pending/);
+		for (const width of [40, 80, 120]) {
+			const [ctxLine, skillLine] = footer.render(width).map((line) => strip(line).trimEnd());
+			assert.match(skillLine, /Skill\(0\/2\)$/);
+			assert.equal(visibleWidth(skillLine), width - 1, `width=${width}：技能右侧只留状态栏统一边距`);
+			if (width >= 80) assert.equal(visibleWidth(skillLine), visibleWidth(ctxLine), "与 Ctx 色条右缘对齐");
 		}
-		const after = line2();
-		const afterMatch = /Skill\((\d+)\/(\d+)\/(\d+)\)/.exec(after);
-		assert.ok(afterMatch, after);
-		assert.equal(Number(afterMatch[1]), 1, after);
-		// 启用不含已载：加载一个技能时启用数不变，只已载/总数 +1。
-		assert.equal(Number(afterMatch[2]), Number(enabled0), after);
-		assert.equal(Number(afterMatch[3]), Number(total0) + 1, after);
-		// loaded 数取绿。
-		const rawAfter = footer.render(120)[1] ?? "";
-		assert.ok(rawAfter.includes("\x1b[38;2;58;176;140m1\x1b[39m"), "loaded 数应取成功绿");
-		noNames(after);
+		assert.doesNotMatch(strip(footer.render(13)[1] ?? ""), /Skill\(/, "极窄时保留左侧，隐藏技能计数");
+
+		branch = [loadedEntry("in-prompt"), loadedEntry("manual"), loadedEntry("manual")];
+		leafId = "leaf-loaded";
+		await refresh("message_end");
+		assert.match(line2(), /Skill\(2\/1\)/, "重叠项只算已载，重复加载按名称去重");
+		assert.match(footer.render(120)[1] ?? "", /Skill\(\x1b\[38;2;58;176;140m2\x1b\[39m\/1\)/);
+		assert.doesNotMatch(line2(), /in-prompt|manual|pending/);
+
+		systemPrompt = undefined;
+		await refresh("turn_end");
+		assert.match(line2(), /Skill\(2\/-\)/);
+		systemPrompt = "No skills advertised.";
+		await refresh("turn_end");
+		assert.match(line2(), /Skill\(2\/0\)/);
+		branch = [];
+		leafId = "leaf-empty";
+		await refresh("session_tree");
+		assert.doesNotMatch(line2(), /Skill\(/, "分支切换后零已载、零启用时隐藏");
 
 		for (const width of [40, 80, 120]) {
 			for (const line of footer.render(width)) {
@@ -3434,8 +3426,11 @@ test("资源面板：Alt+R 按当前分支重取快照，扩展只列运行时�
 	const cwd = mkdtempSync(join(tmpdir(), "ui-style-res-"));
 	mkdirSync(join(cwd, ".pi", "extensions"), { recursive: true });
 	writeFileSync(join(cwd, ".pi", "extensions", "disk-only.ts"), "export default () => {};");
-	let component, shortcut;
-	const tui = { requestRender() {}, terminal: { rows: 100 } };
+	let component, shortcut, placement;
+	const tui = {
+		requestRender() {}, terminal: { rows: 100 },
+		getScreenLines: () => Array.from({ length: 100 }, (_, i) => i === 80 ? "╭─ 输入框" : ""),
+	};
 	const sessionManager = piMain.SessionManager.inMemory(cwd);
 	const parent = sessionManager.appendMessage({ role: "user", content: "before tools", timestamp: 1 });
 	const result = (toolName, toolCallId) => ({ role: "toolResult", toolName, toolCallId, content: [], isError: false, timestamp: 2 });
@@ -3448,7 +3443,11 @@ test("资源面板：Alt+R 按当前分支重取快照，扩展只列运行时�
 		getSystemPrompt: () => "<available_skills>\n<skill><name>tdd</name><description>Demo</description><location>/local</location></skill>\n</available_skills>",
 		ui: {
 			theme,
-			custom: (factory) => { component = factory(tui, theme, {}, () => {}); return Promise.resolve(); },
+			custom: (factory, options) => {
+				component = factory(tui, theme, {}, () => {});
+				placement = options.overlayOptions();
+				return Promise.resolve();
+			},
 		},
 	};
 	setupResourcesPanel({
@@ -3465,7 +3464,11 @@ test("资源面板：Alt+R 按当前分支重取快照，扩展只列运行时�
 	});
 	await shortcut.handler(ctx);
 	assert.ok(component, "面板没挂上");
-	const rendered = strip(component.render(80).join("\n"));
+	assert.deepEqual(placement, {
+		width: 64, maxHeight: 77, row: "50%", offsetY: -2,
+		margin: { top: 1, bottom: 20, left: 1, right: 1 },
+	}, "短内容内宽从 40 增至 60；仍定位在输入框上方");
+	const rendered = strip(component.render(placement.width).join("\n"));
 	assert.match(rendered, /工具.*技能.*扩展.*MCP/);
 	assert.match(rendered, /subagent\s+×1/);
 	assert.match(rendered, /启用\s+1[\s\S]*tdd/);
@@ -3483,6 +3486,12 @@ test("资源面板：Alt+R 按当前分支重取快照，扩展只列运行时�
 	assert.match(switched, /bash\s+×1/);
 	assert.doesNotMatch(switched, /subagent\s+×1|lookup/);
 	assert.match(switched, /MCP\s+0/);
+
+	const longTool = `long_${"x".repeat(79)}_tail`;
+	sessionManager.appendMessage(result(longTool, "l"));
+	await shortcut.handler(ctx);
+	assert.equal(placement.width, 114, "长内容受共享内宽 110 上限约束");
+	assert.match(strip(component.render(placement.width).join("\n")), new RegExp(`${longTool}\\s+×1`));
 });
 
 test("资源面板：真实 Pi 离线区分 Codemode 中的 MCP 工具和同前缀普通工具", async () => {

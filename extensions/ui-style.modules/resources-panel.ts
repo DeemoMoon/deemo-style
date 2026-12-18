@@ -3,13 +3,15 @@ import { isAbsolute } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { openOverlay } from "./overlay.ts";
+import { readSkillPrompt } from "./skill-status.ts";
 import { buildResourcesPanelModel, renderResourcesPanelLines, type McpToolSource } from "./resources-panel-view.ts";
 
 type RegisteredTool = ReturnType<ExtensionAPI["getAllTools"]>[number];
 
 const TITLE = "工具 / 技能 / 扩展 / MCP";
-const MAX_INNER = 74;
-const MIN_INNER = 40;
+const BASE_MAX_INNER = 74;
+const BASE_MIN_INNER = 40;
+const WIDTH_SCALE = 1.5;
 const fallbackTheme = { fg: (_token: string, text: string): string => text } as unknown as Theme;
 
 function registeredTools(pi: ExtensionAPI): readonly RegisteredTool[] {
@@ -76,30 +78,22 @@ function branchEntries(ctx: ExtensionContext): readonly unknown[] | undefined {
 	}
 }
 
-function systemPrompt(ctx: ExtensionContext): string | undefined {
-	try {
-		const prompt = ctx.getSystemPrompt();
-		return typeof prompt === "string" ? prompt : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
 async function showResourcesPanel(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
 	if (ctx.mode !== "tui") return;
 	const theme = ctx.ui.theme ?? fallbackTheme;
 	const tools = registeredTools(pi);
 	const model = buildResourcesPanelModel({
 		entries: branchEntries(ctx),
-		systemPrompt: systemPrompt(ctx),
+		systemPrompt: readSkillPrompt(ctx),
 		extensions: verifiedExtensionNames(pi, tools),
 		mcpSources: registeredMcpSources(tools),
 	});
 	const render = (width: number) => renderResourcesPanelLines(model, width, theme);
-	const widest = render(MAX_INNER).reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
-	const inner = Math.min(MAX_INNER, Math.max(MIN_INNER, widest));
+	const widest = render(BASE_MAX_INNER).reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
+	const baseInner = Math.min(BASE_MAX_INNER, Math.max(BASE_MIN_INNER, widest));
+	const requestedInner = Math.round(baseInner * WIDTH_SCALE);
 
-	await openOverlay(ctx, { title: TITLE, lines: render(inner), rebuild: render, innerWidth: inner });
+	await openOverlay(ctx, { title: TITLE, lines: render(requestedInner), rebuild: render, innerWidth: requestedInner });
 }
 
 export function setupResourcesPanel(pi: ExtensionAPI): void {

@@ -25,7 +25,7 @@ export const FEATURES = {
 	infoBar: true,
 	/** 输入框下方状态栏。 */
 	statusline: true,
-	/** 状态栏第二行（原第三行已并入）目录后面追加技能计数 `Skill(已载/启用/总)`（不再逐名铺开）。 */
+	/** 状态栏第二行右侧显示技能计数 `Skill(已载/启用)`（不再逐名铺开）。 */
 	statuslineSkills: true,
 	/** 启动页资源清单。 */
 	startupHeader: true,

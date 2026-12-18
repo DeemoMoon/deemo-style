@@ -166,10 +166,10 @@ import {
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import { tokensOf, parseRequestSnapshot, calibrateSnapshot } from "../extensions/ui-style.modules/context-snapshot.ts";
 import {
-	buildSkillStatuses,
-	countSkillStates,
-	extractLoadedSkillNames,
+	advertisedSkillNames,
+	enabledUnloadedSkills,
 	formatSkillCounts,
+	loadedSkillName,
 } from "../extensions/ui-style.modules/skill-status.ts";
 
 /** 只做“不改变文本”的 theme 替身，方便断言纯文本行为。 */
@@ -2308,100 +2308,42 @@ test("A1 回归：第二个模块实例 patch 同一槽位时，original 必须�
 	assert.deepEqual(calls, ["pi"], "unpatch 后必须回到 pi 的原方法");
 });
 
-test("countSkillStates：已载/启用（不含已载）/总数（含未启用）分别计数", () => {
-	const statuses = [
-		{ name: "a", state: "loaded" },
-		{ name: "b", state: "enabled" },
-		{ name: "c", state: "disabled" },
-		{ name: "d", state: "enabled" },
-	];
-	// loaded=1；enabled 只数「启用未载」= 2；total 含 disabled = 4（已载不算进启用）。
-	assert.deepEqual(countSkillStates(statuses), { loaded: 1, enabled: 2, total: 4 });
-
-	// 空清单：三个都是 0（真零要不要隐藏由 formatSkillCounts 决定，不在这层）。
-	assert.deepEqual(countSkillStates([]), { loaded: 0, enabled: 0, total: 0 });
-
-	// 全是 loaded：enabled 为 0，total 跟上。
+test("advertisedSkillNames：只取系统提示技能段、去重并解码名称", () => {
+	const skill = (name: string) => `<skill><name>${name}</name><description>demo</description><location>/x</location></skill>`;
 	assert.deepEqual(
-		countSkillStates([
-			{ name: "x", state: "loaded" },
-			{ name: "y", state: "loaded" },
-		]),
-		{ loaded: 2, enabled: 0, total: 2 },
+		advertisedSkillNames(`${skill("outside")}<available_skills>${skill("a&amp;b")}${skill("a&amp;b")}${skill("c")}</available_skills>`),
+		new Set(["a&b", "c"]),
 	);
+	assert.deepEqual(advertisedSkillNames("没有技能"), new Set());
+	assert.equal(advertisedSkillNames(undefined), undefined);
 });
 
-test("formatSkillCounts：Skill(已载/启用/总)，只给 loaded 上绿；未知写 -、真零隐藏", () => {
+test("formatSkillCounts：Skill(已载/启用)，已载绿、未知 -、真零隐藏，不抬高启用", () => {
 	const GREEN = "\x1b[38;2;58;176;140m";
-
-	// 三个数都知道：只有 loaded 那一位带绿，其余不包 SGR。
-	const known = formatSkillCounts({ loaded: 1, enabled: 2, total: 3 });
-	assert.equal(known, `Skill(${GREEN}1\x1b[39m/2/3)`);
-
-	// loaded=0：不上绿（0 不是“有东西进了上下文”）。
-	assert.equal(formatSkillCounts({ loaded: 0, enabled: 3, total: 3 }), "Skill(0/3/3)");
-
-	// 扫描未回：enabledWithLoaded/total 写成 -；loaded 仍带绿。
-	assert.equal(formatSkillCounts({ loaded: 2 }), `Skill(${GREEN}2\x1b[39m/-/-)`);
-	// 未回且 loaded=0：显示 0/-/-（未知 != 零，不能隐藏）。
-	assert.equal(formatSkillCounts({ loaded: 0 }), "Skill(0/-/-)");
-
-	// 损坏的计数（启用/总数小于已载）也守住单调：内部 clamp，不输出 2/1/0。
-	assert.equal(
-		formatSkillCounts({ loaded: 2, enabled: 1, total: 0 }),
-		`Skill(${GREEN}2\x1b[39m/2/2)`,
-	);
-
-	// 真零：整段空串，由调用方决定连分隔符一起不拼。
-	assert.equal(formatSkillCounts({ loaded: 0, enabled: 0, total: 0 }), "");
+	assert.equal(formatSkillCounts({ loaded: 2, enabled: 1 }), `Skill(${GREEN}2\x1b[39m/1)`);
+	assert.equal(formatSkillCounts({ loaded: 0, enabled: 3 }), "Skill(0/3)");
+	assert.equal(formatSkillCounts({ loaded: 2, enabled: 0 }), `Skill(${GREEN}2\x1b[39m/0)`);
+	assert.equal(formatSkillCounts({ loaded: 2, enabled: undefined }), `Skill(${GREEN}2\x1b[39m/-)`);
+	assert.equal(formatSkillCounts({ loaded: 0, enabled: undefined }), "Skill(0/-)");
+	assert.equal(formatSkillCounts({ loaded: 0, enabled: 0 }), "");
 });
 
-test("buildSkillStatuses：清单未到 / 三态合并 / 清单外仍加载，三条规则都住在纯函数里", () => {
-	// 1) 清单还没扫到：至少把已确定「完全加载」的技能先显示出来。
-	assert.deepEqual(buildSkillStatuses(undefined, new Set(["docx"])), [
-		{ name: "docx", state: "loaded" },
-	]);
-	assert.deepEqual(buildSkillStatuses([], new Set(["docx"])), [{ name: "docx", state: "loaded" }]);
-
-	// 2) 三态：加载过就是 loaded（优先于 enabled），否则按 enabled 分。
-	// 3) 清单里没有却加载过的技能补在末尾。
-	assert.deepEqual(
-		buildSkillStatuses(
-			[
-				{ name: "docx", enabled: true },
-				{ name: "old", enabled: false },
-				{ name: "xlsx", enabled: true },
-			],
-			new Set(["docx", "ghost"]),
-		),
-		[
-			{ name: "docx", state: "loaded" },
-			{ name: "old", state: "disabled" },
-			{ name: "xlsx", state: "enabled" },
-			{ name: "ghost", state: "loaded" },
-		],
-	);
+test("enabledUnloadedSkills：已载优先，切分支时仍可复用原技能清单", () => {
+	const names = new Set(["a", "b"]);
+	assert.deepEqual(enabledUnloadedSkills(names, new Set(["a", "manual"])), ["b"]);
+	assert.deepEqual(enabledUnloadedSkills(names, new Set()), ["a", "b"]);
+	assert.equal(enabledUnloadedSkills(undefined, new Set(["a"])), undefined);
 });
 
-test("extractLoadedSkillNames：从 <skill> 块（字符串/块数组）里认出已完全加载的技能", () => {
-	const block =
-		'<skill name="pdf-processing" location="/x/SKILL.md">\nReferences are relative to /x.\n\n正文\n</skill>';
-	assert.deepEqual(extractLoadedSkillNames(block), ["pdf-processing"]);
-
-	// 内容为文本块数组（用户消息的常见形态）。
-	assert.deepEqual(
-		extractLoadedSkillNames([{ type: "text", text: block }, { type: "image", data: "..." }]),
-		["pdf-processing"],
-	);
-
-	// 一条消息里多个技能块 + 尾巴的用户请求。
-	const two = `${block}\n\n${block.replaceAll("pdf-processing", "excel-processing")}`;
-	assert.deepEqual(extractLoadedSkillNames(two), ["pdf-processing", "excel-processing"]);
-
-	// 普通用户消息 / 空内容不误报。
-	assert.deepEqual(extractLoadedSkillNames("帮我改个 bug"), []);
-	assert.deepEqual(extractLoadedSkillNames(undefined), []);
-	assert.deepEqual(extractLoadedSkillNames([{ type: "text", text: "hi" }]), []);
+test("loadedSkillName：只从当前分支用户消息的 Pi 正文块认出技能", () => {
+	const block = '<skill name="pdf-processing" location="/x/SKILL.md">\nReferences are relative to /x.\n\n正文\n</skill>';
+	const entry = (content: unknown, role = "user") => ({ type: "message", message: { role, content } });
+	assert.equal(loadedSkillName(entry(block)), "pdf-processing");
+	assert.equal(loadedSkillName(entry([{ type: "text", text: block }, { type: "image", data: "..." }])), "pdf-processing");
+	assert.equal(loadedSkillName(entry(`${block}\n\n请用这个技能`)), "pdf-processing");
+	assert.equal(loadedSkillName(entry(`示例：\n${block}`)), undefined);
+	assert.equal(loadedSkillName(entry(block, "assistant")), undefined);
+	assert.equal(loadedSkillName({ type: "compaction", summary: block }), undefined);
 });
 
 test("collectUsageByKind：只汇总 type:usage、按 kind 分组并按费用排序", () => {

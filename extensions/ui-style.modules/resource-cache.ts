@@ -1,5 +1,5 @@
 /**
- * 资源缓存：启动页扫描结果按 cwd 真 LRU + in-flight 去重；状态栏复用技能清单。
+ * 资源缓存：启动页扫描结果按 cwd 真 LRU + in-flight 去重。
  */
 
 import { collectStartupData, pathKey } from "./resource-scan.ts";
@@ -66,12 +66,6 @@ export async function getStartupData(
 		},
 	);
 	return promise;
-}
-
-/** 状态栏技能三态用：扫描到的名字和启用状态；已载由会话消息判断。 */
-export async function collectSkillEntries(cwd: string): Promise<{ name: string; enabled: boolean }[]> {
-	const data = await getStartupData(cwd);
-	return data.skills.map(({ name, enabled }) => ({ name, enabled }));
 }
 
 /** 读缓存里的启动页数据（不发新扫描）；没有就返回 undefined。 */

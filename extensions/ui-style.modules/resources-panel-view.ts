@@ -1,8 +1,9 @@
 /** Alt+R 的分支用量与当前资源：只消费宿主可核实的证据。 */
 import { createHash } from "node:crypto";
-import { parseSkillBlock, type Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { isRecord } from "./pi-shapes.ts";
+import { advertisedSkillNames, enabledUnloadedSkills, loadedSkillName } from "./skill-status.ts";
 import { oneLine } from "./text-preview.ts";
 import { fg24, PALETTE_OK } from "./theme.ts";
 
@@ -34,25 +35,6 @@ interface ResourcePanelModel {
 }
 
 const byName = (a: string, b: string): number => a.localeCompare(b);
-const xmlNames: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-
-function enabledSkills(prompt: string): Set<string> {
-	const names = new Set<string>();
-	for (const section of prompt.matchAll(/<available_skills>([\s\S]*?)<\/available_skills>/g)) {
-		for (const entry of (section[1] ?? "").matchAll(/<skill>\s*<name>([^<>]+)<\/name>\s*<description>[\s\S]+?<\/description>\s*<location>[^<>]+<\/location>\s*<\/skill>/g)) {
-			const name = oneLine((entry[1] ?? "").replace(/&(amp|lt|gt|quot|apos);/g, (entity, key: string) => xmlNames[key] ?? entity));
-			if (name) names.add(name);
-		}
-	}
-	return names;
-}
-
-function userSkill(text: unknown): string | undefined {
-	const content = typeof text === "string" ? text : Array.isArray(text)
-		? text.flatMap((part) => isRecord(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : []).join("\n")
-		: "";
-	return parseSkillBlock(content)?.name;
-}
 
 function codemodeChildren(message: Record<string, unknown>): Iterable<string> {
 	const parent = message.toolCallId;
@@ -113,22 +95,19 @@ export function buildResourcesPanelModel({ entries, systemPrompt, extensions, mc
 	for (const entry of entries ?? []) {
 		if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
 		const message = entry.message;
-		if (message.role === "user") {
-			const name = oneLine(userSkill(message.content) ?? "");
-			if (name) loaded.add(name);
-		}
+		const skill = loadedSkillName(entry);
+		if (skill) loaded.add(skill);
 		if (message.role !== "toolResult" || typeof message.toolName !== "string"
 			|| typeof message.toolCallId !== "string" || !message.toolCallId) continue;
 		countCall(message.toolName, message.details);
 		if (message.toolName === "codemode") for (const name of codemodeChildren(message)) countCall(name);
 	}
-	const enabled = systemPrompt === undefined ? undefined : enabledSkills(systemPrompt);
-	for (const name of loaded) enabled?.delete(name);
+	const enabled = enabledUnloadedSkills(advertisedSkillNames(systemPrompt), loaded);
 	return {
 		tools: entries && sortedCalls(tools),
 		mcp: entries && [...mcp].sort(([a], [b]) => byName(a, b)).map(([server, counts]) => ({ server, tools: sortedCalls(counts) })),
 		loaded: entries && [...loaded].sort(byName),
-		enabled: enabled && [...enabled].sort(byName),
+		enabled: enabled?.sort(byName),
 		extensions: [...new Set(extensions.map(oneLine).filter(Boolean))].sort(byName),
 	};
 }
