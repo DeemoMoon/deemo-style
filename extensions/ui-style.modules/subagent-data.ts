@@ -214,7 +214,7 @@ export function resultMark(result: SubagentResultLike): StatusMark {
 
 export function statusMarkGlyph(mark: StatusMark, now = Date.now(), startedAt?: number): string {
 	if (mark.kind === "queued") return sandFlowFrame(now, startedAt);
-	if (mark.kind === "cancelled") return "⊘";
+	if (mark.kind === "cancelled") return "⊗";
 	if (mark.kind === "running") return starPulseFrame(now, startedAt);
 	return mark.kind === "ok" ? "✔" : "✘";
 }

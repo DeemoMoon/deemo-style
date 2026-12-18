@@ -3783,7 +3783,7 @@ test("subagent 单代理：失败/取消/超时显示原因，旧版或未知 de
 
 	const cancelledRaw = final(subagentResult({ status: "cancelled", reason: "已取消", output: undefined }));
 	const cancelled = cancelledRaw.map(strip).join("\n");
-	assert.match(cancelled, /⊘/);
+	assert.match(cancelled, /⊗/);
 	assert.match(cancelled, /已取消/);
 	assert.doesNotMatch(cancelled, /✘/);
 
@@ -4938,7 +4938,7 @@ test("Codemode：折叠取尾窗、展开保留全部子调用，未知进度退
 	assert.match(expanded, /SCRIPT-TARGET/);
 	const order = ["Read", "Bash", "Grep", "Edit", "Write", "Ls"].map((name) => expanded.indexOf(name));
 	assert.ok(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1])), `展开保留原顺序：${order}`);
-	assert.ok(tool.render(100).join("\n").includes(sgr(PALETTE_MUTED) + "⊘"), "取消状态保留独立颜色");
+	assert.ok(tool.render(100).join("\n").includes(sgr(PALETTE_MUTED) + "⊗"), "取消状态保留独立颜色");
 	assert.doesNotMatch(expanded, /▍/);
 	for (const isExpanded of [false, true]) {
 		tool.setExpanded(isExpanded);
@@ -5014,8 +5014,8 @@ test("Search：零结果、失败和取消只在标题报状态，展开补充�
 		assert.ok(plain.find((row) => row.includes("Search"))?.includes(label));
 		assert.doesNotMatch(plain.join("\n"), /查看结果|timeout-detail|skipped-detail|filter-detail|call-error-detail|FALLBACK/);
 		assert.ok(folded.some((row) => row.includes(sgr(PALETTE_BAD) + "✘")));
-		assert.ok(folded.some((row) => row.includes(sgr(PALETTE_SEARCH_INACTIVE) + "–")));
-		assert.ok(folded.some((row) => row.includes(sgr(PALETTE_SEARCH_INACTIVE) + "⊘")));
+		assert.ok(folded.some((row) => row.includes(sgr(PALETTE_SEARCH_INACTIVE) + "↷")));
+		assert.ok(folded.some((row) => row.includes(sgr(PALETTE_SEARCH_INACTIVE) + "⊗")));
 		tool.setExpanded(true);
 		const expanded = tool.render(80).map(strip).join("\n");
 		assert.match(expanded, /timeout-detail[\s\S]*skipped-detail[\s\S]*filter-detail/);
@@ -5136,7 +5136,7 @@ test("Fetch：失败、取消和零交付不提供结果入口，窄屏与未知
 			assert.ok(rows.find((row) => row.includes("Fetch"))?.includes(label));
 			assert.doesNotMatch(rows.join("\n"), /查看结果|FALLBACK-FETCH/);
 			if (label === "已取消") {
-				assert.ok(tool.render(80).some((row) => row.includes(sgr(PALETTE_SEARCH_INACTIVE) + "⊘")));
+				assert.ok(tool.render(80).some((row) => row.includes(sgr(PALETTE_SEARCH_INACTIVE) + "⊗")));
 			} else {
 				assert.ok(tool.render(80).some((row) => row.includes(sgr(PALETTE_BAD) + "✘")));
 			}

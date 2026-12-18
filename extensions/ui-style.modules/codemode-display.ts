@@ -14,7 +14,7 @@ const CALL_STATUS = {
 	running: { mark: "", color: PALETTE_WARN },
 	ok: { mark: "✔", color: PALETTE_OK },
 	error: { mark: "✘", color: PALETTE_BAD },
-	cancelled: { mark: "⊘", color: PALETTE_MUTED },
+	cancelled: { mark: "⊗", color: PALETTE_MUTED },
 } as const;
 
 type CallStatus = keyof typeof CALL_STATUS;

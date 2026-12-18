@@ -20,8 +20,8 @@ const STATUS_STYLE: Record<StatusTone, { mark: string; color: Rgb }> = {
 	running: { mark: "⠋", color: PALETTE_TOOL_REGISTERED },
 	completed: { mark: "✔", color: PALETTE_OK },
 	failed: { mark: "✘", color: PALETTE_BAD },
-	skipped: { mark: "–", color: PALETTE_SEARCH_INACTIVE },
-	cancelled: { mark: "⊘", color: PALETTE_SEARCH_INACTIVE },
+	skipped: { mark: "↷", color: PALETTE_SEARCH_INACTIVE },
+	cancelled: { mark: "⊗", color: PALETTE_SEARCH_INACTIVE },
 };
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
