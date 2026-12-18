@@ -58,6 +58,10 @@ import {
 	SAND_FLOW_FRAMES,
 	SAND_FLOW_INTERVALS_MS,
 	SAND_FLOW_PERIOD_MS,
+	loopFrame,
+	LOOP_FRAMES,
+	LOOP_FRAME_MS,
+	LOOP_PERIOD_MS,
 } from "../extensions/ui-style.modules/motion.ts";
 import {
 	formatDuration,
@@ -490,6 +494,19 @@ test("sandFlowFrame：按 v1.py 的 42 帧和停留时间循环", () => {
 	assert.equal(sandFlowFrame(110), "⠂");
 	assert.equal(sandFlowFrame(3_550), "⠁");
 	assert.equal(sandFlowFrame(1_000 + 110, 1_000), "⠂");
+});
+
+test("loopFrame：按 ↺ ↻ ⟳ ⟲ 四帧循环", () => {
+	assert.deepEqual([...LOOP_FRAMES], ["↺", "↻", "⟳", "⟲"]);
+	assert.equal(LOOP_FRAME_MS, 200);
+	assert.equal(LOOP_PERIOD_MS, 800);
+	assert.equal(loopFrame(0), "↺");
+	assert.equal(loopFrame(199), "↺");
+	assert.equal(loopFrame(200), "↻");
+	assert.equal(loopFrame(400), "⟳");
+	assert.equal(loopFrame(600), "⟲");
+	assert.equal(loopFrame(800), "↺");
+	assert.equal(loopFrame(1_200 + 200, 1_200), "↻");
 });
 
 test("shimmerText：宽度不变、颜色随时间变化、无起点时退化成单色", () => {
@@ -2174,10 +2191,10 @@ test("子代理：新版单代理 details 校验、状态行、底行与候选�
 			role: "reviewer", status: "running", phase: "child",
 			current: { tool: "read", target: "src/index.ts" },
 			recent: { tool: "grep", target: "src", status: "failed" },
-		}).map((row) => `${row.mark} ${row.text}`),
-		["… 当前：Read · src/index.ts", "✘ 最近：Grep · src"],
+		}, 0).map((row) => `${row.mark} ${row.text}`),
+		["↺ 当前：Read · src/index.ts", "✘ 最近：Grep · src"],
 	);
-	assert.deepEqual(progressRows({ role: "reviewer", status: "running", phase: "child" }).map((row) => row.text), ["等待子 Pi"]);
+	assert.deepEqual(progressRows({ role: "reviewer", status: "running", phase: "child" }, 0).map((row) => row.text), ["等待子 Pi"]);
 
 	const usage = {
 		input: 1200, output: 340, cacheRead: 800, cacheWrite: 0, totalTokens: 2340, cacheHitRate: 0.4,

@@ -9,7 +9,7 @@
  * 这个文件里的数分三类，别混：
  *   - **节拍** `ANIMATION_TICK_MS`：唯一旋钮，决定多久叫醒一次所有动画；
  *   - **缓存粒度** `SIGNATURE_TICK_MS` / `SIGNATURE_TICK_FAST_MS`：恒为节拍或其一半；
- *   - **观感参数**（扫光周期、思考快照节拍、月相/呼吸/沙漏）：动画长什么样。
+ *   - **观感参数**（扫光周期、思考快照节拍、月相/呼吸/耗时旋转图标）：动画长什么样。
  *
  * 约定（两处都别破）：
  *   - 不新开定时器：扫光靠已有的 render 帧现算；
@@ -26,7 +26,7 @@ import {
 } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 
-// ---- 统一动画节拍（呼吸文案 / 信息条 / 沙漏包络共用） ---------------------
+// ---- 统一动画节拍（呼吸文案 / 信息条 / 耗时旋转图标共用） ---------------------
 //
 // 以前每块自己 setInterval（呼吸 60ms、信息条 120ms、spinner 180ms），
 // 每次打点都是一次 requestRender → 整屏重渲染（pi 的 ScrollView 无视口裁剪）。
@@ -75,8 +75,20 @@ export const THINKING_REFRESH_MS = 150;
 export const WORKING_INTERVAL_MS = 180;
 /** 输入框「工作中」呼吸文案的周期（毫秒）。 */
 export const BREATH_PERIOD_MS = 3400;
-/** 信息条沙漏图标的换帧间隔（4 帧轮转）。 */
-export const HOURGLASS_FRAME_MS = 1200;
+/** 信息条耗时旋转图标的换帧间隔（4 帧轮转）。 */
+export const TIME_SPINNER_FRAME_MS = 1200;
+
+/** 子代理运行中进度行的循环箭头（4 帧轮转）。 */
+export const LOOP_FRAMES = ["↺", "↻", "⟳", "⟲"] as const;
+export const LOOP_FRAME_MS = 200;
+export const LOOP_PERIOD_MS = LOOP_FRAMES.length * LOOP_FRAME_MS;
+
+/** 按经过时间取循环箭头当前帧；无起点时按当前时间循环。 */
+export function loopFrame(now = Date.now(), startedAt?: number): string {
+	const elapsed = startedAt === undefined ? now : now - startedAt;
+	const phase = ((elapsed % LOOP_PERIOD_MS) + LOOP_PERIOD_MS) % LOOP_PERIOD_MS;
+	return LOOP_FRAMES[Math.floor(phase / LOOP_FRAME_MS) % LOOP_FRAMES.length]!;
+}
 
 /** 星脉冲状态标记的帧序列与停留时间（来自 /home/sunqiulei/v1.py 的 star_pulse）。 */
 export const STAR_PULSE_FRAMES = ["✶", "✷", "✸", "✹", "✺", "✹", "✸", "✷"] as const;

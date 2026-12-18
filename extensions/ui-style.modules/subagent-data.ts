@@ -18,7 +18,7 @@ import {
 import type { Rgb } from "./theme.ts";
 import { liveClockText, blockTitle } from "./block-clock.ts";
 import type { BlockClock } from "./block-clock.ts";
-import { sandFlowFrame, starPulseFrame } from "./motion.ts";
+import { loopFrame, sandFlowFrame, starPulseFrame } from "./motion.ts";
 import { formatTokens } from "./text.ts";
 import { hitRateText } from "./context-bar.ts";
 import { isRecord } from "./pi-shapes.ts";
@@ -263,12 +263,13 @@ function activityLabel(activity: SubagentActivityLike): string {
 export function progressRows(progress: SubagentProgressLike, now = Date.now()): SubagentStatusRow[] {
 	const warn: Rgb = PALETTE_WARN;
 	if (progress.phase === "queued") return [{ mark: sandFlowFrame(now), color: PALETTE_TOOL_REGISTERED, text: "排队中" }];
-	if (progress.phase === "preparing") return [{ mark: "…", color: warn, text: "准备子 Pi" }];
-	if (progress.phase === "creating-worktree") return [{ mark: "…", color: warn, text: "创建 worktree" }];
-	if (progress.phase === "creating-candidate") return [{ mark: "…", color: warn, text: "生成候选提交" }];
+	const loop = loopFrame(now);
+	if (progress.phase === "preparing") return [{ mark: loop, color: warn, text: "准备子 Pi" }];
+	if (progress.phase === "creating-worktree") return [{ mark: loop, color: warn, text: "创建 worktree" }];
+	if (progress.phase === "creating-candidate") return [{ mark: loop, color: warn, text: "生成候选提交" }];
 	const rows: SubagentStatusRow[] = [];
-	if (progress.current) rows.push({ mark: "…", color: warn, text: `当前：${activityLabel(progress.current)}` });
-	else rows.push({ mark: "…", color: warn, text: "等待子 Pi" });
+	if (progress.current) rows.push({ mark: loop, color: warn, text: `当前：${activityLabel(progress.current)}` });
+	else rows.push({ mark: loop, color: warn, text: "等待子 Pi" });
 	if (progress.recent) {
 		rows.push(progress.recent.status === "completed"
 			? { mark: "✔", color: PALETTE_OK, text: `最近：${activityLabel(progress.recent)}` }

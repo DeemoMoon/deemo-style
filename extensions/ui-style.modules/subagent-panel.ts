@@ -100,7 +100,7 @@ class RunningView extends CachedView {
 	}
 
 	protected override cacheKey(now: number): string {
-		return `${this.progress.phase === "queued" ? this.tick(now) : 0}\u0000${JSON.stringify(this.progress)}`;
+		return `${this.tick(now)}\u0000${JSON.stringify(this.progress)}`;
 	}
 
 	protected renderLines(width: number): string[] {

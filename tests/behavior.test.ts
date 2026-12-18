@@ -22,7 +22,7 @@ const extension = await jiti.import(fileURLToPath(new URL("../extensions/ui-styl
 	default: true,
 });
 
-const { SHIMMER_PERIOD_MS, SAND_FLOW_FRAMES } = await jiti.import("../extensions/ui-style.modules/motion.ts");
+const { SHIMMER_PERIOD_MS, SAND_FLOW_FRAMES, LOOP_FRAMES } = await jiti.import("../extensions/ui-style.modules/motion.ts");
 const {
 	PALETTE_MUTED,
 	PALETTE_THINK,
@@ -1278,7 +1278,7 @@ test("工作中：月相转圈 + 亮黄↔暗紫滚动呼吸文案", async () =>
 	}
 });
 
-test("信息条图标：沙漏 4 帧轮转（不上色）+ 速度档字形，宽度不抖", async () => {
+test("信息条图标：耗时旋转图标 4 帧轮转（不上色）+ 速度档字形，宽度不抖", async () => {
 	let widget;
 	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const sessionManager = {
@@ -1333,7 +1333,7 @@ test("信息条图标：沙漏 4 帧轮转（不上色）+ 速度档字形，宽
 			Date.now = () => start + dt;
 			const line = widget.render(80)[0] ?? "";
 			const plain = line.replace(/\x1b\[[0-9;]*m/g, "");
-			// 沙漏是「私有区字形 + 空格 + 耗时」里的那个私有区字形（倒数第二段）
+			// 耗时旋转图标是「字形 + 空格 + 耗时」里的倒数第二段
 			const tail = plain.trimEnd().split(" ");
 			const glyph = tail[tail.length - 2] ?? "";
 			glyphs.push(glyph);
@@ -1344,21 +1344,21 @@ test("信息条图标：沙漏 4 帧轮转（不上色）+ 速度档字形，宽
 			for (const match of line.matchAll(/\x1b\[38;2;\d+;\d+;\d+m/g)) colors.push(match[0]);
 		}
 
-		// 1) 出现 4 种不同的沙漏字形，且顺序是给定的轮转
+		// 1) 出现 4 种不同的耗时旋转字形，且顺序是给定的轮转
 		const order = [...new Set(glyphs)];
-		assert.deepEqual(order, ["󰔟", "󱦟", "󰚭", "󰞌"]);
+		assert.deepEqual(order, ["◴", "◷", "◶", "◵"]);
 
 		// 2) 整行宽度全程不变（字形都是 1 列，不会左右抖）
 		assert.equal(new Set(widths).size, 1, `宽度抖动: ${[...new Set(widths)].join(",")}`);
 
-		// 3) 沙漏不再单独上色：整行只有分隔点的 muted 色和速度图标的档位色。
+		// 3) 耗时旋转图标不再单独上色：整行只有分隔点的 muted 色和速度图标的档位色。
 		assert.deepEqual(
 			[...new Set(colors)].sort(),
 			[
 				theme.fg("muted", "").match(/\x1b\[38;2;\d+;\d+;\d+m/)?.[0] ?? "",
 				"\x1b[38;2;240;148;93m",
 			].sort(),
-			`整行不应出现沙漏专属颜色，实际 ${[...new Set(colors)].join(" | ")}`,
+			`整行不应出现耗时图标专属颜色，实际 ${[...new Set(colors)].join(" | ")}`,
 		);
 
 		// 4) 速度图标：本测试里没有真实速度 → 固定落在最低档（慢 = 警告橙），
@@ -1374,11 +1374,11 @@ test("信息条图标：沙漏 4 帧轮转（不上色）+ 速度档字形，宽
 		// 速度图标后面的空格要在染色范围内（PUA 可能被终端按 2 列渲染）
 		const one = rawLines[0] ?? "";
 		assert.match(one, /[\u{F0F86}\u{F0F85}\u{F04C5}] \x1b\[39m/u, "速度图标后的空格应仍在染色范围内");
-		// 沙漏：字形 + 空格，前面不该紧跟颜色序列
+		// 耗时旋转图标：字形 + 空格，前面不该紧跟颜色序列
 		assert.doesNotMatch(
 			one,
-			/\x1b\[38;2;[^m]*m[\u{F051F}\u{F199F}\u{F06AD}\u{F078C}]/u,
-			`沙漏不该再上色：${JSON.stringify(one)}`,
+			/\x1b\[38;2;[^m]*m[◴◷◶◵]/u,
+			`耗时旋转图标不该再上色：${JSON.stringify(one)}`,
 		);
 	} finally {
 		Date.now = realNow;
@@ -3649,13 +3649,13 @@ test("subagent 单代理：排队/准备/子任务活动与 usage 原位更新",
 	assert.doesNotMatch(queued, /󰖵|0 tok/);
 
 	update(subagentProgress({ phase: "preparing" }));
-	assert.match(strip(snapshot().join("\n")), /… 准备子 Pi/);
+	assert.match(strip(snapshot().join("\n")), /[↺↻⟳⟲] 准备子 Pi/);
 	update(subagentProgress({ phase: "creating-worktree", role: "implementer" }));
-	assert.match(strip(snapshot().join("\n")), /… 创建 worktree/);
+	assert.match(strip(snapshot().join("\n")), /[↺↻⟳⟲] 创建 worktree/);
 	update(subagentProgress({ phase: "creating-candidate", role: "implementer" }));
-	assert.match(strip(snapshot().join("\n")), /… 生成候选提交/);
+	assert.match(strip(snapshot().join("\n")), /[↺↻⟳⟲] 生成候选提交/);
 	update(subagentProgress({ phase: "child" }));
-	assert.match(strip(snapshot().join("\n")), /… 等待子 Pi/);
+	assert.match(strip(snapshot().join("\n")), /[↺↻⟳⟲] 等待子 Pi/);
 
 	update(subagentProgress({
 		phase: "child",
@@ -3665,10 +3665,10 @@ test("subagent 单代理：排队/准备/子任务活动与 usage 原位更新",
 	}));
 	const childRaw = snapshot();
 	const child = childRaw.map(strip).join("\n");
-	assert.match(child, /… 当前：Read · src\/index\.ts/);
+	assert.match(child, /[↺↻⟳⟲] 当前：Read · src\/index\.ts/);
 	assert.match(child, /✔ 最近：Grep · src/);
 	assert.match(child, /1\.2k · .*340 · provider\/model · medium · 40\.0%/);
-	assert.ok(childRaw.some((row) => row.includes(sgr(PALETTE_WARN) + "…")), "运行中用警告色");
+	assert.ok(childRaw.some((row) => LOOP_FRAMES.some((frame) => row.includes(sgr(PALETTE_WARN) + frame))), "运行中用警告色");
 	assert.ok(childRaw.some((row) => row.includes(sgr(PALETTE_OK) + "✔")), "完成操作成功色");
 
 	update(subagentProgress({
@@ -3678,7 +3678,7 @@ test("subagent 单代理：排队/准备/子任务活动与 usage 原位更新",
 		usage: subagentUsage(),
 	}));
 	const moved = strip(snapshot().join("\n"));
-	assert.match(moved, /… 当前：Edit · src\/config\.ts/);
+	assert.match(moved, /[↺↻⟳⟲] 当前：Edit · src\/config\.ts/);
 	assert.match(moved, /✘ 最近：Write · tmp\/a\.ts/);
 	assert.equal(moved.match(/Read · src\/index\.ts/gu), null, "旧当前操作应被原位替换");
 	assert.ok(snapshot().some((row) => row.includes(sgr(PALETTE_BAD) + "✘")), "失败操作用错误色");

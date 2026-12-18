@@ -34,7 +34,7 @@ import {
 } from "./text.ts";
 import {
 	ANIMATION_TICK_MS,
-	HOURGLASS_FRAME_MS,
+	TIME_SPINNER_FRAME_MS,
 	subscribeAnimationTick,
 } from "./motion.ts";
 import type { InfoMessageLike, UsageLike } from "./pi-shapes.ts";
@@ -55,7 +55,7 @@ import {
 const WIDGET_KEY = "input-info-bar";
 
 /**
- * 信息条的刷新节拍：不自己开定时器，跟工作文案呼吸、沙漏轮转共用
+ * 信息条的刷新节拍：不自己开定时器，跟工作文案呼吸、耗时旋转图标轮转共用
  * 统一节拍（ANIMATION_TICK_MS，见 motion.ts）。
  *
  * 以前这里是 120ms 的独立 interval，加上呼吸 60ms、spinner 180ms，
@@ -69,7 +69,6 @@ const RENDER_THROTTLE_MS = 100;
 const INFO_ICON_IN = "\uf176";
 const INFO_ICON_OUT = "\uf175";
 const INFO_ICON_LATENCY = "\uDB80\uDD52"; // U+F0152
-const INFO_ICON_TIME = "\udb81\udd1f"; // U+F051F
 
 /**
  * 速度图标：按 tok/s 分三档（字形 + 固定颜色）。
@@ -96,22 +95,16 @@ const SPEED_TIERS: readonly SpeedTier[] = [
 ];
 
 /**
- * 计时图标：4 个沙漏形态轮转（󰔟 → 󱦟 → 󰚭 → 󰞌），固定颜色。
+ * 耗时图标：4 个四分之一圆形态轮转（◴ → ◷ → ◶ → ◵），固定颜色。
  *
- * 曾经做过“亮度包络”（换字点压暗）想掩盖字形硬跳，实际观感更像闪烁，
- * 已经去掉；现在只是单纯的 4 帧轮转（间隔见 motion.ts 的 HOURGLASS_FRAME_MS，
- * 一轮 = 4 × 1200 = 4.8s）。**也不上色**（跟整行默认前景色一致）。
+ * 间隔见 motion.ts 的 TIME_SPINNER_FRAME_MS，一轮 = 4 × 1200 = 4.8s；
+ * **不上色**（跟整行默认前景色一致）。
  */
-const HOURGLASS_FRAMES = [
-	INFO_ICON_TIME, // U+F051F nf-md-timer_sand
-	"\udb86\udd9f", // U+F199F
-	"\udb81\udead", // U+F06AD nf-md-timer_sand_empty
-	"\udb81\udf8c", // U+F078C nf-md-timer_sand_full
-] as const;
-/** 当前该画的沙漏字形（纯函数：只吃 elapsed，不持有状态/定时器）。 */
-function hourglassGlyph(elapsedMs: number): string {
-	const index = Math.floor(elapsedMs / HOURGLASS_FRAME_MS) % HOURGLASS_FRAMES.length;
-	return HOURGLASS_FRAMES[index] ?? HOURGLASS_FRAMES[0]!;
+const TIME_SPINNER_FRAMES = ["◴", "◷", "◶", "◵"] as const;
+/** 当前该画的耗时旋转字形（纯函数：只吃 elapsed，不持有状态/定时器）。 */
+function timeSpinnerGlyph(elapsedMs: number): string {
+	const index = Math.floor(elapsedMs / TIME_SPINNER_FRAME_MS) % TIME_SPINNER_FRAMES.length;
+	return TIME_SPINNER_FRAMES[index] ?? TIME_SPINNER_FRAMES[0]!;
 }
 
 const SPEED_UNIT = "tok/s";
@@ -220,7 +213,7 @@ class InfoBarWidget implements Component {
 		const outputTotal = this.turn.output + this.liveOutput();
 		const hasOutput = this.turn.hasUsage || outputTotal > 0;
 
-		// 只有 agent 正在跑或正在流式输出时，沙漏/速度图标才动；空闲时静止。
+		// 只有 agent 正在跑或正在流式输出时，耗时旋转图标/速度图标才动；空闲时静止。
 		const animating = this.task.running || this.tps.startedAt !== undefined;
 		const animationStart = this.task.startedAt ?? this.tps.startedAt;
 		const elapsed =
@@ -232,16 +225,16 @@ class InfoBarWidget implements Component {
 		// 空格也染上色，第 2 个填充格就不会露出默认前景色（宽度不变）。
 		const speedPart = `${marker.color}${marker.glyph} ${RESET_FG}`;
 		// 空闲时停在第一帧；跑起来就轮转（颜色始终固定，不闪）。
-		const hourglass = animating ? hourglassGlyph(elapsed) : HOURGLASS_FRAMES[0]!;
+		const timeSpinner = animating ? timeSpinnerGlyph(elapsed) : TIME_SPINNER_FRAMES[0]!;
 
-		// 整条信息默认用终端正常前景色；只有速度图标按档位带色（沙漏不上色）。
+		// 整条信息默认用终端正常前景色；只有速度图标按档位带色（耗时图标不上色）。
 		const parts = [
 			`${INFO_ICON_IN} ${this.inputText()} ${TOKEN_UNIT}`,
 			`${INFO_ICON_OUT} ${hasOutput ? formatTokens(outputTotal) : "--"} ${TOKEN_UNIT}`,
 			`${speedPart}${this.currentSpeed(speed)} ${SPEED_UNIT}`,
 			`${INFO_ICON_LATENCY} ${this.ttftText()}`,
-			// 沙漏不上色（默认前景色）；后面那个空格也不用再染色
-			`${hourglass} ${this.currentElapsed()}`,
+			// 耗时图标不上色（默认前景色）；后面那个空格也不用再染色
+			`${timeSpinner} ${this.currentElapsed()}`,
 		];
 
 		// 上下信息条的分隔点与下方状态栏共用 muted，避免同样的 `•` 因继承
@@ -299,7 +292,7 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 		if (unsubscribeTick) return;
 		unsubscribeTick = subscribeAnimationTick("input-info-bar", () => {
 			// 显示值没变就不请求整屏重渲染（pi 的 ScrollView 无视口裁剪，一次就是一帧）。
-			// 时间槽按统一节拍（100ms）而不是 1s：沙漏/秒表（以及编辑器的工作文案呼吸）都要求 ~10fps，
+			// 时间槽按统一节拍（100ms）而不是 1s：耗时旋转图标/秒表（以及编辑器的工作文案呼吸）都要求 ~10fps，
 			// 用整秒会让动画在无 token 增长时掉到 1fps。
 			const elapsed = (task.running ? Date.now() : (task.endedAt ?? 0)) - (task.startedAt ?? 0);
 			const snapshot = `${Math.round(tps.outputTokens)}|${Math.floor(elapsed / ANIMATION_TICK_MS)}`;

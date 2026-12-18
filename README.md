@@ -38,7 +38,7 @@ pi -e /path/to/deemo-style
 `deemo-style/index.ts`，`extensions/ui-style.modules/` 映射为 `deemo-style/ui-style.modules/`：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 282 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 283 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 deemo-style/.deployed-from-ui-style
 # 然后在 pi 里 /reload
@@ -294,7 +294,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         282 个用例（pure 142 + behavior 140）+ static-check.mjs + run.sh
+tests/                         283 个用例（pure 143 + behavior 140）+ static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载
