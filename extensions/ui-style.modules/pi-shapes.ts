@@ -104,32 +104,3 @@ export function expandKey(): string {
 export function hiddenLinesHint(remaining: number, hint?: KeyHintFn): string {
 	return `… 还有 ${remaining} 行（${resolveKeyHint(hint)("app.tools.expand", "展开")}）`;
 }
-
-/** 工具全量清单里我们用到的字段（`pi.getAllTools()` / projection 的工具声明）。 */
-export interface ToolLike {
-	name: string;
-	description?: string;
-	parameters?: unknown;
-	outputSchema?: unknown;
-	sourceInfo?: { source?: string; path?: string };
-	namespace?: unknown;
-}
-
-/** 工具声明进请求时的字符量（与 char/4 口径配合）。 */
-export function toolDeclChars(tool: ToolLike): number {
-	return JSON.stringify({
-		description: tool.description ?? "",
-		parameters: tool.parameters ?? null,
-		outputSchema: tool.outputSchema ?? null,
-	}).length;
-}
-
-/** 是否是 MCP 工具（pi 的 MCP 扩展统一用 `mcp__<server>__<tool>` 命名）。 */
-export function isMcpTool(tool: ToolLike): boolean {
-	return (tool.name ?? "").startsWith("mcp__");
-}
-
-/** `mcp__<server>__<tool>` → server 名。 */
-export function mcpServerName(toolName: string): string {
-	return toolName.split("__")[1] ?? toolName;
-}

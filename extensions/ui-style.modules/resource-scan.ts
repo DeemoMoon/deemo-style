@@ -1,7 +1,7 @@
 /**
- * 资源扫描：启动页与信息面板共用的「发现」层。
+ * 资源扫描：启动页与状态栏共用的「发现」层。
  *
- * 只做**发现**（异步读盘、解析 settings、扫技能树/扩展目录/mcp.json），不碰渲染，
+ * 只做**发现**（异步读盘、解析 settings、扫技能树与扩展目录），不碰渲染，
  * 也不持有**资源缓存**（那在 `resource-cache.ts`）。本文件里唯一的 Map 是
  * `wildcardCache`：把 settings 里的通配符编译成正则后记住，属于模式匹配的一部分，
  * 不是扫描结果缓存。
@@ -26,8 +26,6 @@ interface SkillEntry {
 	name: string;
 	file: string;
 	enabled: boolean;
-	/** frontmatter 里 description 的字符数（资源面板显示「启用技能」的体量用）。 */
-	descriptionChars: number;
 }
 
 interface ExtensionEntry {
@@ -466,40 +464,25 @@ function unquote(value: string): string {
 }
 
 /** 读取 SKILL.md frontmatter 里的 name 与 disable-model-invocation。 */
-async function parseSkill(file: string): Promise<{ name: string; modelInvocation: boolean; descriptionChars: number }> {
+async function parseSkill(file: string): Promise<{ name: string; modelInvocation: boolean }> {
 	const content = (await readTextFile(file)) ?? "";
 
 	const frontmatter = /^\s*---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);
 	const block = frontmatter?.[1] ?? "";
 	const nameMatch = /^name\s*:\s*(.+?)\s*$/im.exec(block);
 	const name = nameMatch ? unquote(nameMatch[1].trim()) : basename(dirname(file));
-	// description 既可能是单行，也可能是 YAML 块（`|` / `>`）：后者把后续缩进行并进来。
-	const descriptionMatch = /^description\s*:\s*(.*)$/im.exec(block);
-	let descriptionText = descriptionMatch ? unquote(descriptionMatch[1].trim()) : "";
-	if (descriptionMatch && /^[|>][+-]?\s*$/.test(descriptionText)) {
-		const lines = block.split(/\r?\n/);
-		const start = lines.findIndex((line) => /^description\s*:/i.test(line));
-		const collected: string[] = [];
-		for (let i = start + 1; i < lines.length; i += 1) {
-			const line = lines[i] ?? "";
-			if (/^\S/.test(line)) break;
-			collected.push(line.trim());
-		}
-		descriptionText = collected.filter(Boolean).join(" ");
-	}
-	const descriptionChars = descriptionText.length;
 	const disabled =
 		/^(?:disable-model-invocation|disableModelInvocation)\s*:\s*(?:true|yes|on)\s*$/im.test(
 			block,
 		);
 
-	return { name, modelInvocation: !disabled, descriptionChars };
+	return { name, modelInvocation: !disabled };
 }
 
 async function collectSkills(cwd: string, settings: SettingsPair): Promise<SkillEntry[]> {
 	const files = await collectSkillFiles(cwd, settings);
 	const skills = await mapLimit(files, 8, async (file) => {
-		const { name, modelInvocation, descriptionChars } = await parseSkill(file);
+		const { name, modelInvocation } = await parseSkill(file);
 		const skillDirName = basename(dirname(file));
 		const userEnabled = isEnabledByPatterns(settings.user.skills, file, agentDir(), name, [
 			skillDirName,
@@ -511,7 +494,7 @@ async function collectSkills(cwd: string, settings: SettingsPair): Promise<Skill
 			name,
 			[skillDirName],
 		);
-		return { name, file, enabled: modelInvocation && userEnabled && projectEnabled, descriptionChars };
+		return { name, file, enabled: modelInvocation && userEnabled && projectEnabled };
 	});
 	return skills.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -602,50 +585,6 @@ async function collectExtensions(
 		.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-
-// ---- MCP ------------------------------------------------------------------
-
-/** mcp.json 里的服务器条目（这里只关心名字与启用状态）。 */
-interface McpEntry {
-	name: string;
-	enabled: boolean;
-}
-
-/** 读一份 mcp.json 的 `mcpServers`（名字 → 启用状态）；读不到 / 坏 JSON → 空。 */
-async function readMcpFile(file: string): Promise<Map<string, boolean>> {
-	const servers = new Map<string, boolean>();
-	const raw = await readTextFile(file);
-	if (raw === undefined) return servers;
-	try {
-		const parsed = JSON.parse(raw) as { mcpServers?: Record<string, unknown> };
-		const entries = parsed.mcpServers;
-		if (entries === null || typeof entries !== "object" || Array.isArray(entries)) return servers;
-		for (const [name, entry] of Object.entries(entries)) {
-			const enabled = !(
-				entry !== null &&
-				typeof entry === "object" &&
-				(entry as { enabled?: unknown }).enabled === false
-			);
-			servers.set(name, enabled);
-		}
-	} catch {
-		// 坏 JSON 就当没有这个文件
-	}
-	return servers;
-}
-
-/** 用户级 + 项目级 mcp.json（项目条目按名字覆盖用户级，与 pi 的规则一致）。 */
-export async function collectMcpServers(cwd: string): Promise<McpEntry[]> {
-	const [user, project] = await Promise.all([
-		readMcpFile(join(agentDir(), "mcp.json")),
-		readMcpFile(join(cwd, ".pi", "mcp.json")),
-	]);
-	const merged = new Map(user);
-	for (const [name, enabled] of project) merged.set(name, enabled);
-	return [...merged]
-		.map(([name, enabled]) => ({ name, enabled }))
-		.sort((a, b) => a.name.localeCompare(b.name));
-}
 
 /** 收集启动页要展示的全部信息（并行扫描三个来源）。 */
 export async function collectStartupData(cwd: string): Promise<StartupData> {

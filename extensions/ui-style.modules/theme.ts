@@ -45,7 +45,7 @@ export const FEATURES = {
 	shimmerTitle: true,
 	/** 上下文占用面板（`/context` 命令）：占用网格 + 7 类汇总 + 明细。 */
 	contextPanel: true,
-	/** 技能、扩展与 MCP 面板（`alt+r`，只注册快捷键）。 */
+	/** 工具、技能、扩展与 MCP 面板（`alt+r`，只注册快捷键）。 */
 	resourcesPanel: true,
 	/** 会话信息面板（`alt+i`，只注册快捷键，不注册 /info）：模型/思考/名称 + 时间/分支/目录 + Token/缓存/费用。 */
 	sessionInfoPanel: true,

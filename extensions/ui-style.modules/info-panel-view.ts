@@ -585,8 +585,9 @@ export function framePanel(
 	const border = (text: string) => theme.fg("borderMuted", text);
 	const muted = (text: string) => theme.fg("muted", text);
 
-	const topFill = Math.max(0, total - 4 - visibleWidth(title) - 1);
-	const titleLine = `${border("╭─")} ${theme.fg("accent", `${BOLD_ON}${title}${BOLD_OFF}`)}${border(
+	const fittedTitle = truncateToWidth(title, Math.max(0, total - 5), "…");
+	const topFill = Math.max(0, total - 5 - visibleWidth(fittedTitle));
+	const titleLine = `${border("╭─")} ${theme.fg("accent", `${BOLD_ON}${fittedTitle}${BOLD_OFF}`)}${border(
 		` ${"─".repeat(topFill)}╮`,
 	)}`;
 

@@ -63,9 +63,9 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `skill-status.ts` | **技能三态 + 状态栏计数**（纯逻辑 + 着色）：`disabled` 未启用 / `enabled` 启用（仅名+述）/ `loaded` 完全加载；`buildSkillStatuses()`（扫描清单 + 已载集合 → 三态，含「清单未到」与「清单外仍加载」两条兑底）/ `countSkillStates()`（三态 → `{loaded, enabled, total}`，`enabled` **不含已载**）/ `formatSkillCounts()`（`Skill(1/2/3)`，只给 loaded 上绿，未知写 `-`、真零回空串）/ `extractLoadedSkillNames()`（从 `<skill>` 块认出已载技能） |
 | `context-panel.ts` | **上下文占用面板**（`/context` 命令，只读浮层，内宽默认 90、窄终端按列宽收缩）：Pi 已用估算与最近实报输入 + 16×9 网格 + 七类汇总 + 压缩预留/剩余 + 三列明细；从 `before_provider_request` 捕获发送前快照，收到助手回复后用实报输入校准，压缩/切分支/切换会话清除旧快照 |
 | `context-panel-view.ts` | 上下文面板**纯逻辑**：格子分配（最大余数）、占窗口百分比、Top 8 + 其余、明细三列；支持估算/未知/未核实和可选 `upstream` |
-| `context-snapshot.ts` | 发送前请求快照解析（OpenAI Responses / Chat Completions / Anthropic）、Magpie 口径估算、实报输入校准与 `upstream` 单列 |
-| `resources-panel.ts` | **技能 / 扩展 / MCP 面板**（`alt+r`，只读浮层）：技能按已载/启用/未启用三组全列（已载显示正文大小、启用显示描述大小、未启用灰色无大小）、扩展与 MCP 仅在贡献工具时带工具数与声明大小；打开时取一次快照 |
-| `resources-panel-view.ts` | 资源面板**纯逻辑**：三态分组与字母序、`<skill>` 块正文体量、扩展/MCP 工具归因与声明大小、按宽度换行 |
+| `context-snapshot.ts` | 发送前请求快照解析（OpenAI Responses / Chat Completions / Anthropic；Responses 工具声明含顶层及 `additional_tools` / `tool_search_output` 输入项）、Magpie 口径估算、实报输入校准与 `upstream` 单列 |
+| `resources-panel.ts` | **工具 / 技能 / 扩展 / MCP 面板**（`alt+r`，只读浮层）：打开时取当前分支、系统提示和可核实的扩展来源；完整扩展名单不可取，不回退磁盘扫描 |
+| `resources-panel-view.ts` | 资源面板**纯逻辑**：累计分支工具结果（含可核实的 Codemode 子调用）与 MCP 归属、技能已载/启用互斥分组、次数右对齐与窄屏截断 |
 | `levels.ts` | 思考档位（顺序 / 模型能力过滤），状态栏与信息面板共用；`thinkingBorderRgb()` 给出**输入框边框**的四档颜色（off 默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红，用思考档位专用常量 `THINKING_BORDER_*`，不与状态三色共用），档位文字本身不上色 |
 | `context-bar.ts` | 上下文色条（状态栏）+ 档位阈值 / 命中率文案（`renderContextBar` / `levelOf` / `hitRateText`，子代理底行也共用）；`LEVEL_COLORS` = 成功绿/警告橙/错误红（`PALETTE_OK/WARN/BAD`），占用率 <70/<90/≥90，**整条一色不渐变**；命中率只在 ≥90% 给成功绿高亮（`hitRateAccent()`，其余中性） |
 | `context-breakdown.ts` | **上下文来源色与旧投影估算**：保留来源色和独立的投影估算用例；`/context` 只复用来源色，不用这套投影归一化结果填明细 |
@@ -81,8 +81,8 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `command-labels.ts` | **`/` 命令菜单的中文描述**：`COMMAND_LABELS`（命令名 → 中文）+ `localizeCommandItems()`（保留 `<参数提示>`，只换描述；未收录名字原样返回）+ `setupCommandLabels()`（`session_start` 时用 `ctx.ui.addAutocompleteProvider` 叠一层，只在输入命令名时替换；带空格的参数补全透传） |
 | `history-panel.ts` | **历史问答视图面板**（`alt+h` / `/history`）：取一次 `getBranch()` 快照 → 组模型 → 只读浮层；打开停末尾、`n/p` 跳轮、`a` 取消 60 轮限制；关掉即释放，无常驻部件 |
 | `reading.ts` | 阅读辅助：整轮结束后把视口带回回复开头（读 `render-stats.ts` 的行数统计） |
-| `resource-scan.ts` | **资源扫描（发现层）**：异步读盘、`settings.json` 的 skills/extensions 规则（`isEnabledByPatterns`）、各级 `AGENTS.md`/`CLAUDE.md` 发现、技能树（含 SKILL.md frontmatter）、扩展目录、用户级/项目级 `mcp.json`。只发现，不缓存、不渲染 |
-| `resource-cache.ts` | **资源缓存 + 两个对外数据源**：按 cwd 的真 LRU + in-flight 去重（`getStartupData` / `cachedStartupData` / `clearStartupCache`），以及状态栏/资源面板用的 `collectSkillEntries()` 与 `collectSessionResources()`（后者 MCP **每次现读**，因为 `/mcp` 会直接写回文件） |
+| `resource-scan.ts` | **资源扫描（发现层）**：异步读盘、`settings.json` 的 skills/extensions 规则（`isEnabledByPatterns`）、各级 `AGENTS.md`/`CLAUDE.md` 发现、技能树（含 SKILL.md frontmatter）与扩展目录。只发现，不缓存、不渲染 |
+| `resource-cache.ts` | **启动页资源缓存**：按 cwd 的真 LRU + in-flight 去重（`getStartupData` / `cachedStartupData` / `clearStartupCache`），状态栏复用 `collectSkillEntries()` |
 | `startup-view.ts` | **启动页渲染**：logo、边框、上下文/技能/扩展三段清单（堆叠 / 内联两种布局）、`StartupHeader`。纯渲染，只吃数据 + 宽度 + 主题 |
 | `startup.ts` | 启动页**生命周期**：`session_start` 时取缓存或触发扫描、把结果喂给 header、`reload` 时清缓存。扫描/缓存/渲染分别在 `resource-scan` / `resource-cache` / `startup-view` |
 | `lifecycle.ts` | 原型补丁生命周期（加载 / session_start / session_shutdown）：安装失败时尽力清理半套槽位，保持 pi 原生行为 |

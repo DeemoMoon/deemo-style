@@ -3000,16 +3000,17 @@ test("启动资源：扫描技能；force 会重扫技能", async () => {
 	writeFileSync(join(dir, ".agents", "skills", "bar", "SKILL.md"), "# bar\n");
 
 	// 扫描应看到 foo + bar
-	const scanned = await startup.collectSessionResources(dir, [], { force: true });
-	assert.ok(scanned.skills.includes("foo") && scanned.skills.includes("bar"), scanned.skills.join(","));
+	const skillNames = async (force = false) => (await startup.getStartupData(dir, { force })).skills.map((skill) => skill.name);
+	const scanned = await skillNames(true);
+	assert.ok(scanned.includes("foo") && scanned.includes("bar"), scanned.join(","));
 
 	// 新增技能后，不带 force 仍读缓存；带 force 才重扫
 	mkdirSync(join(dir, ".agents", "skills", "baz"), { recursive: true });
 	writeFileSync(join(dir, ".agents", "skills", "baz", "SKILL.md"), "# baz\n");
-	const cached = await startup.collectSessionResources(dir, []);
-	assert.ok(!cached.skills.includes("baz"), `不该读到新技能：${cached.skills.join(",")}`);
-	const forced = await startup.collectSessionResources(dir, [], { force: true });
-	assert.ok(forced.skills.includes("baz"), `force 后应读到新技能：${forced.skills.join(",")}`);
+	const cached = await skillNames();
+	assert.ok(!cached.includes("baz"), `不该读到新技能：${cached.join(",")}`);
+	const forced = await skillNames(true);
+	assert.ok(forced.includes("baz"), `force 后应读到新技能：${forced.join(",")}`);
 });
 
 test("启动资源缓存：并发只扫一次、命中复用同一份、force 真重扫、clear 后不再返回旧数据", async () => {
@@ -3262,15 +3263,26 @@ test("上下文面板：实报输入支持 0/未知/窄屏，真实 Pi 快照按
 	await localCommands.get("context").handler("", ctx);
 	const narrow = strip(component.render(29).join("\n"));
 	assert.match(narrow, /9,007,199,254,740,991 tok/);
+
+	await emit("before_provider_request", { payload: {
+		previous_response_id: "resp-old",
+		input: [{ type: "additional_tools", role: "developer", tools: [{ type: "function", name: "read" }] }],
+	} });
+	await emit("message_end", { message: { ...m, usage: { input: 12_345 } } });
+	const continued = await render();
+	assert.match(continued, /未核实/);
+	assert.match(continued, /最近实报输入 12,345 tok/);
+	assert.doesNotMatch(continued, /\bread\b/);
 });
 
-test("上下文面板：真实 Pi 离线请求以发送前快照分类，后置改写不影响快照来源", async () => {
+async function checkOfflineContextSnapshot(incrementalTools) {
 	const cwd = mkdtempSync(join(tmpdir(), "deemo-context-test-"));
 	const settings = piMain.SettingsManager.inMemory({});
 	const model = {
 		id: "offline-context", name: "Offline", provider: "openai", api: "openai-responses",
 		baseUrl: "https://example.invalid/v1", input: ["text"], reasoning: false,
 		contextWindow: 200_000, maxTokens: 16_000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		...(incrementalTools ? { compat: { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true } } : {}),
 	};
 	const { setupContextPanel } = await jiti.import("../extensions/ui-style.modules/context-panel.ts");
 	let command, commandContext, component;
@@ -3284,10 +3296,15 @@ test("上下文面板：真实 Pi 离线请求以发送前快照分类，后置�
 			},
 			(api) => api.on("before_provider_request", ({ payload }) => ({
 				...payload,
-				tools: payload.tools.filter((tool) => tool.name !== "write"),
-				input: payload.input.map((item) => item.role === "system" || item.role === "developer"
-					? { ...item, content: "Replacing the system prompt before transport" }
-					: item),
+				tools: payload.tools?.filter((tool) => tool.name !== "write"),
+				input: payload.input.map((item) => {
+					if (item.type === "additional_tools") {
+						return { ...item, tools: item.tools.filter((tool) => tool.name !== "write") };
+					}
+					return item.role === "system" || item.role === "developer"
+						? { ...item, content: "Replacing the system prompt before transport" }
+						: item;
+				}),
 			})),
 		],
 	});
@@ -3317,12 +3334,18 @@ test("上下文面板：真实 Pi 离线请求以发送前快照分类，后置�
 		} });
 		await session.prompt("first offline context request");
 		await session.prompt("second offline context request");
+		assert.equal(payloads.length, 2);
+		if (incrementalTools) {
+			assert.equal(payloads[1].tools, undefined, "增量模式不发顶层 tools");
+			assert.ok(payloads[1].input.some((item) => item.type === "additional_tools" && item.tools.some((tool) => tool.name === "read")));
+		}
 		assert.ok(command && commandContext);
 		await command.handler("", commandContext);
 		const text = strip(component.render(92).join("\n"));
 		assert.match(text, /发送前快照估算，按实报输入校准/);
 		assert.match(text, /\bread\b/);
 		assert.match(text, /\bwrite\b/);
+		assert.doesNotMatch(text, /\bpowershell\b/u);
 		assert.match(text, /用户消息/);
 		assert.match(text, /Pi 内置系统提示词/);
 		assert.doesNotMatch(text, /Replacing the system prompt before transport/);
@@ -3341,6 +3364,14 @@ test("上下文面板：真实 Pi 离线请求以发送前快照分类，后置�
 	} finally {
 		session.dispose();
 	}
+}
+
+test("上下文面板：真实 Pi 离线请求以发送前快照分类，后置改写不影响快照来源", async () => {
+	await checkOfflineContextSnapshot(false);
+});
+
+test("上下文面板：真实 Pi Responses 增量声明中的未调用工具显示在工具明细", async () => {
+	await checkOfflineContextSnapshot(true);
 });
 
 test("上下文面板：无请求证据时仍能查看用量且各宽度合法", async () => {
@@ -3398,48 +3429,155 @@ test("上下文面板：无请求证据时仍能查看用量且各宽度合法",
 	}
 });
 
-test("资源面板：alt+r 打开后各宽度渲染合法，计数与技能名出现", async () => {
-	const { showResourcesPanel } = await import("../extensions/ui-style.modules/resources-panel.ts");
+test("资源面板：Alt+R 按当前分支重取快照，扩展只列运行时能核实的项目", async () => {
+	const { setupResourcesPanel } = await import("../extensions/ui-style.modules/resources-panel.ts");
 	const cwd = mkdtempSync(join(tmpdir(), "ui-style-res-"));
-	mkdirSync(join(cwd, ".pi", "skills", "aaa-on"), { recursive: true });
-	writeFileSync(
-		join(cwd, ".pi", "skills", "aaa-on", "SKILL.md"),
-		"---\nname: aaa-on\ndescription: demo on\n---\n正文\n",
-	);
-	mkdirSync(join(cwd, ".pi", "skills", "aaa-off"), { recursive: true });
-	writeFileSync(
-		join(cwd, ".pi", "skills", "aaa-off", "SKILL.md"),
-		"---\nname: aaa-off\ndescription: demo off\ndisable-model-invocation: true\n---\n正文\n",
-	);
-
-	let component;
-	const tui = { requestRender() {}, terminal: { rows: 60 } };
+	mkdirSync(join(cwd, ".pi", "extensions"), { recursive: true });
+	writeFileSync(join(cwd, ".pi", "extensions", "disk-only.ts"), "export default () => {};");
+	let component, shortcut;
+	const tui = { requestRender() {}, terminal: { rows: 100 } };
+	const sessionManager = piMain.SessionManager.inMemory(cwd);
+	const parent = sessionManager.appendMessage({ role: "user", content: "before tools", timestamp: 1 });
+	const result = (toolName, toolCallId) => ({ role: "toolResult", toolName, toolCallId, content: [], isError: false, timestamp: 2 });
+	sessionManager.appendMessage(result("subagent", "s"));
+	const firstResult = sessionManager.getLeafId();
+	sessionManager.appendCompaction("compacted", firstResult, 90);
+	sessionManager.appendMessage({ ...result("mcp__docs__lookup", "m"), details: { server: "docs", tool: "lookup" } });
 	const ctx = {
-		mode: "tui",
-		cwd,
-		sessionManager: {
-			getCwd: () => cwd,
-			getBranch: () => [{ message: { role: "user", content: '<skill name="aaa-on" location="/x">' + "x".repeat(400) + "</skill>" } }],
-		},
+		mode: "tui", sessionManager,
+		getSystemPrompt: () => "<available_skills>\n<skill><name>tdd</name><description>Demo</description><location>/local</location></skill>\n</available_skills>",
 		ui: {
 			theme,
-			custom: (factory) => {
-				component = factory(tui, theme, {}, () => {});
-				return Promise.resolve();
-			},
+			custom: (factory) => { component = factory(tui, theme, {}, () => {}); return Promise.resolve(); },
 		},
 	};
-	const pi = { getMcpServers: () => [], getAllTools: () => [] };
-	await showResourcesPanel(pi, ctx);
+	setupResourcesPanel({
+		registerShortcut(key, def) { assert.equal(key, "alt+r"); shortcut = def; },
+		getMcpServers: () => [{ name: "connected-unused" }],
+		getCommands: () => [
+			{ source: "extension", name: "demo", sourceInfo: { path: join(cwd, "command-only", "index.ts") } },
+			{ source: "skill", name: "never-enabled", sourceInfo: { path: join(cwd, "never-enabled", "SKILL.md") } },
+		],
+		getAllTools: () => [
+			{ name: "uninvoked", sourceInfo: { path: join(cwd, "subagent", "index.ts") } },
+			{ name: "read", sourceInfo: { source: "builtin", path: "builtin:read" } },
+		],
+	});
+	await shortcut.handler(ctx);
 	assert.ok(component, "面板没挂上");
-	const text = strip(component.render(80).join("\n"));
-	assert.match(text, /技能 \d+ · 已载 1/, text);
-	assert.ok(text.includes("aaa-on"), text);
-	assert.ok(text.includes("aaa-off"), text);
-	for (const width of [40, 80, 120]) {
+	const rendered = strip(component.render(80).join("\n"));
+	assert.match(rendered, /工具.*技能.*扩展.*MCP/);
+	assert.match(rendered, /subagent\s+×1/);
+	assert.match(rendered, /启用\s+1[\s\S]*tdd/);
+	assert.match(rendered, /扩展[\s\S]*未知[\s\S]*command-only[\s\S]*subagent[\s\S]*MCP[\s\S]*docs[\s\S]*lookup\s+×1/);
+	assert.doesNotMatch(rendered, /connected-unused|never-enabled|disk-only|uninvoked|\bread\b/);
+	for (const width of [24, 40, 80]) {
 		for (const line of component.render(width)) {
 			assert.ok(visibleWidth(line) <= width, `width=${width} 超宽：${visibleWidth(line)}`);
 		}
+	}
+	sessionManager.branch(parent);
+	sessionManager.appendMessage(result("bash", "b"));
+	await shortcut.handler(ctx);
+	const switched = strip(component.render(80).join("\n"));
+	assert.match(switched, /bash\s+×1/);
+	assert.doesNotMatch(switched, /subagent\s+×1|lookup/);
+	assert.match(switched, /MCP\s+0/);
+});
+
+test("资源面板：真实 Pi 离线区分 Codemode 中的 MCP 工具和同前缀普通工具", async () => {
+	const { setupResourcesPanel } = await jiti.import("../extensions/ui-style.modules/resources-panel.ts");
+	const cwd = mkdtempSync(join(tmpdir(), "deemo-resources-pi-"));
+	const ext = join(cwd, "lookup-provider.mjs");
+	const serverPath = join(cwd, "docs-server.mjs");
+	writeFileSync(serverPath, `import { createInterface } from "node:readline";
+		for await (const line of createInterface({ input: process.stdin })) {
+			const { id, method, params } = JSON.parse(line);
+			if (id === undefined) continue;
+			const result = method === "initialize"
+				? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } }
+				: method === "tools/list"
+					? { tools: [{ name: "lookup", description: "Offline fixture", inputSchema: { type: "object" } }] }
+					: { content: [{ type: "text", text: "fixture hit" }] };
+			process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\\n");
+		}`);
+	writeFileSync(ext, `export default (pi) => {
+		pi.registerTool({
+			name: "mcp__docs__local", label: "Demo", description: "Ordinary extension tool", namespace: { name: "mcp__docs", aliases: ["docs"] },
+			parameters: { type: "object" }, execute: async () => ({ content: [{ type: "text", text: "fixture hit" }] }),
+		});
+	};`);
+	const settings = piMain.SettingsManager.inMemory({});
+	const model = {
+		id: "resources-offline", name: "Offline", provider: "openai", api: "openai-responses",
+		baseUrl: "https://example.invalid/v1", input: ["text"], reasoning: false,
+		contextWindow: 200_000, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	};
+	let shortcut, ctx, component;
+	const loader = new piMain.DefaultResourceLoader({
+		cwd, agentDir: cwd, settingsManager: settings, noExtensions: true,
+		additionalExtensionPaths: [ext, "builtin:mcp"],
+		extensionFactories: [
+			{ name: "mcp", builtin: true, factory: piMain.createMcpExtension({
+				loadConfig: () => ({ servers: [], errors: [] }), logPath: join(cwd, "mcp.log"),
+			}) },
+			piMain.createCodemodeExtension({ models: false }),
+			(api) => {
+				api.registerMcpServer("docs", { command: process.execPath, args: [serverPath], exposure: "direct" });
+				setupResourcesPanel({ getAllTools: () => api.getAllTools(), getCommands: () => api.getCommands(),
+					registerShortcut(_key, def) { shortcut = def; } });
+				api.on("session_start", (_event, context) => { ctx = context; });
+			},
+		],
+	});
+	await loader.reload();
+	const { session } = await piMain.createAgentSession({
+		cwd, agentDir: cwd, settingsManager: settings, resourceLoader: loader,
+		sessionManager: piMain.SessionManager.inMemory(cwd), model, tools: ["codemode", "mcp__docs__lookup", "mcp__docs__local"],
+	});
+	try {
+		session.modelRuntime.setRuntimeApiKey("openai", "test-local-only");
+		let calls = 0;
+		session.agent.streamFunction = () => {
+			const first = calls++ === 0;
+			const message = { role: "assistant", api: model.api, model: model.id, provider: model.provider, timestamp: Date.now(),
+				stopReason: first ? "toolUse" : "stop", usage: {
+					input: 4, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 6,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+				content: first ? [{ type: "toolCall", id: "cm", name: "codemode",
+					arguments: { code: "await tools.mcp__docs__lookup({}); await tools.mcp__docs__lookup({}); await tools.mcp__docs__local({});" } }]
+					: [{ type: "text", text: "done" }],
+			};
+			return {
+				async *[Symbol.asyncIterator]() { yield { type: "done", reason: message.stopReason, message }; },
+				async result() { return message; },
+			};
+		};
+		await session.bindExtensions({ mode: "tui", uiContext: {
+			theme, custom: async (factory) => { component = factory({ requestRender() {}, terminal: { rows: 100 } }, theme, {}, () => {}); },
+		} });
+		const deadline = Date.now() + 5_000;
+		while (!session.getAllTools().some((tool) => tool.name === "mcp__docs__lookup") && Date.now() < deadline) {
+			await new Promise((resolve) => setTimeout(resolve, 15));
+		}
+		assert.equal(session.getAllTools().find((tool) => tool.name === "mcp__docs__lookup")?.sourceInfo.path, "builtin:mcp");
+		session.setActiveToolsByName(["codemode", "mcp__docs__lookup", "mcp__docs__local"]);
+		await session.prompt("offline resource counts");
+		assert.equal(calls, 2);
+		const toolResult = session.sessionManager.getBranch().find((entry) => entry.type === "message" && entry.message.role === "toolResult");
+		assert.ok(toolResult && !toolResult.message.isError, JSON.stringify(toolResult?.message.content));
+		assert.deepEqual(toolResult.message.nestedCalls?.calls.map(({ id, name, status }) => [id, name, status]),
+			[["cm/1", "mcp__docs__lookup", "ok"], ["cm/2", "mcp__docs__lookup", "ok"], ["cm/3", "mcp__docs__local", "ok"]]);
+		await shortcut.handler(ctx);
+		const text = strip(component.render(80).join("\n"));
+		assert.match(text, /codemode\s+×1/);
+		assert.match(text, /工具 2[\s\S]*mcp__docs__local\s+×1[\s\S]*技能/);
+		assert.match(text, /扩展[\s\S]*lookup-provider[\s\S]*MCP[\s\S]*docs[\s\S]*lookup\s+×2/);
+		assert.doesNotMatch(text, /mcp__docs__lookup|fixture hit/);
+	} finally {
+		await session.extensionRunner.emit({ type: "session_shutdown" });
+		session.dispose();
 	}
 });
 
@@ -5500,11 +5638,11 @@ test("启动资源：目录形式的扩展名不带尾巴斜杠（subagent/index
 
 	// 注意：扫描同时会读到真实的 ~/.pi/agent/extensions（那份里也有 subagent），
 	// 所以不断言精确列表，只断言"目录形式的扩展名不带斜杠"。
-	const scanned = await startup.collectSessionResources(dir, [], { force: true });
-	assert.ok(scanned.extensions.includes("subagent"), `应看到 subagent：${scanned.extensions.join(", ")}`);
+	const scanned = (await startup.getStartupData(dir, { force: true })).extensions.map((ext) => ext.name);
+	assert.ok(scanned.includes("subagent"), `应看到 subagent：${scanned.join(", ")}`);
 	assert.ok(
-		scanned.extensions.every((name) => !name.endsWith("/") && !name.includes("/")),
-		`扩展名应只是 basename，不带 /：${scanned.extensions.join(", ")}`,
+		scanned.every((name) => !name.endsWith("/") && !name.includes("/")),
+		`扩展名应只是 basename，不带 /：${scanned.join(", ")}`,
 	);
 });
 

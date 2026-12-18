@@ -2475,109 +2475,95 @@ test("contentWidthOf：宽 - 缩进/连接符 - hang/extra（统一口径）", (
 	assert.equal(contentWidthOf(1, { extra: 99 }), 1, "最小为 1");
 });
 
-test("resources panel：三态分组、已载正文大小、启用描述大小、清单外加载补录", async () => {
-	const { buildResourcesPanelModel, collectLoadedSkillChars } = await import(
-		"../extensions/ui-style.modules/resources-panel-view.ts"
-	);
-	const skills = [
-		{ name: "tdd", enabled: true, descriptionChars: 200 },
-		{ name: "grilling", enabled: true, descriptionChars: 400 },
-		{ name: "ask-matt", enabled: false, descriptionChars: 120 },
-	];
-	const grillingBlock = '<skill name="grilling" location="/x">' + "x".repeat(4792) + "</skill>";
-	const loadedChars = collectLoadedSkillChars([
-		{ message: { role: "user", content: grillingBlock } },
-		{ message: { role: "user", content: [{ type: "text", text: '<skill name="ghost" location="/y">' + "y".repeat(1196) + "</skill>" }] } },
-		{ message: { role: "assistant", content: '<skill name="ignored">x</skill>' } },
-	]);
+test("资源面板：技能只列系统提示启用或分支已载的项目，已载优先", async () => {
+	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import("../extensions/ui-style.modules/resources-panel-view.ts");
+	const skill = (name: string) => `<skill name="${name}" location="/skills/${name}/SKILL.md">\n正文\n</skill>`;
+	const user = (content: unknown) => ({ type: "message", message: { role: "user", content } });
 	const model = buildResourcesPanelModel({
-		skills,
-		loadedChars,
-		extensionNames: [],
-		mcpNames: [],
-		tools: [],
-		toolsKnown: false,
+		entries: [
+			user(skill("manual-only")),
+			user([{ type: "text", text: skill("grilling") }]),
+			user(`示例代码\n${skill("not-injected")}`),
+			{ type: "compaction", summary: skill("not-injected") },
+		],
+		systemPrompt: ["<available_skills>", ...["grilling", "tdd"].map((name) =>
+			`<skill><name>${name}</name><description>Demo skill</description><location>/p</location></skill>`), "</available_skills>"].join("\n"),
+		extensions: [],
 	});
-	assert.deepEqual(model.counts, { total: 4, loaded: 2, enabled: 1, disabled: 1 });
-	assert.deepEqual(model.loaded.map((row) => row.name), ["ghost", "grilling"]);
-	assert.equal(
-		model.loaded.find((row) => row.name === "grilling")?.sizeTokens,
-		Math.round(grillingBlock.length / 4),
-		"整块字符 ÷ 4",
-	);
-	assert.equal(model.enabled[0]?.sizeTokens, 50, "启用按描述字符 ÷ 4");
-	assert.equal(model.disabled[0]?.sizeTokens, undefined, "未启用不显示大小");
+	const raw = renderResourcesPanelLines(model, 74, plainTheme);
+	const loaded = raw.filter((line) => /grilling|manual-only/.test(line));
+	assert.equal(loaded.length, 2);
+	assert.ok(loaded.every((line) => line.includes(sgr(PALETTE_OK))));
+	assert.match(raw.join("\n"), /已载\s+2[\s\S]*启用\s+1[\s\S]*tdd/);
+	assert.doesNotMatch(raw.find((line) => line.includes("tdd"))!, /\x1b\[/);
+	assert.doesNotMatch(raw.join("\n"), /not-injected|未启用|\btok\b/);
 });
 
-test("resources panel：扩展/MCP 仅在贡献工具时带工具数与大小；无 MCP 显示 --", async () => {
-	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import(
-		"../extensions/ui-style.modules/resources-panel-view.ts"
-	);
-	const tool = (name: string, source?: { source: string; path: string }) => ({
-		name,
-		description: "d",
-		parameters: {},
-		sourceInfo: source,
+test("资源面板：有结果的调用按分支统计，Codemode 子调用去重，MCP 不重复归工具", async () => {
+	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import("../extensions/ui-style.modules/resources-panel-view.ts");
+	const result = (toolName: string, toolCallId: string, extra = {}) => ({
+		type: "message", message: { role: "toolResult", toolName, toolCallId, ...extra },
 	});
-	const base = {
-		skills: [],
-		loadedChars: new Map<string, number>(),
-		extensionNames: ["ui-style", "magpie"],
-		mcpNames: ["github"],
-		toolsKnown: true,
-	};
-	const withTools = buildResourcesPanelModel({
-		...base,
-		tools: [
-			tool("ui-style__thing", { source: "extension", path: "/x/ui-style.ts" }),
-			tool("mcp__github__search"),
-			tool("mcp__github__issue"),
-			tool("bash", { source: "builtin", path: "builtin:bash" }),
+	const model = buildResourcesPanelModel({
+		entries: [
+			result("read", "r", { isError: true }),
+			{ type: "compaction" },
+			{ type: "message", message: { role: "assistant", content: [{ type: "toolCall", id: "w", name: "write" }] } },
+			result("codemode", "c", {
+				nestedCalls: { calls: [
+					{ id: "c/1", name: "read", status: "ok" },
+					{ id: "c/2", name: "mcp__docs__lookup", status: "error" },
+					{ id: "c/3", name: "grep", status: "unfinished" },
+				], complete: false },
+				details: { calls: [
+					{ id: "c/1", name: "read", status: "ok" },
+					{ id: "c/2", name: "mcp__docs__lookup", status: "error" },
+					{ id: "c/4", name: "mcp__docs__lookup", status: "cancelled" },
+					{ id: "c/?", name: "invented", status: "error" },
+					{ id: "c/models.classify/1", name: "models.classify", status: "ok" },
+				] },
+			}),
+			result("subagent", "s", { details: { calls: [{ id: "s/1", name: "bash", status: "ok" }] } }),
+			result("mcp__docs__lookup", "m"),
+			result("mcp__docs__ordinary", "u", { details: { server: "docs", tool: "ordinary" } }),
+			result("mcp__old_docs__find", "h", { details: { server: "old-docs", tool: "find" } }),
+			result("mcp__fake__search", "f", { details: { server: "docs", tool: "lookup" } }),
 		],
+		systemPrompt: "",
+		extensions: ["subagent"],
+		mcpSources: new Map([["mcp__docs__lookup", { server: "docs", member: "lookup" }], ["mcp__docs__ordinary", null]]),
 	});
-	assert.deepEqual(withTools.extensions, [
-		{ name: "magpie" },
-		{ name: "ui-style", toolCount: 1, sizeTokens: withTools.extensions[1]?.sizeTokens },
-	]);
-	assert.equal(withTools.mcp[0]?.toolCount, 2);
-	const text = renderResourcesPanelLines(withTools, 74, plainTheme).join("\n");
-	assert.match(text, /ui-style · 1 工具 · /);
-	assert.match(text, /github · 2 工具 · /);
-	assert.match(text, /MCP 1/);
-
-	const noTools = buildResourcesPanelModel({ ...base, toolsKnown: false, tools: [], mcpNames: [] });
-	const noToolsText = renderResourcesPanelLines(noTools, 74, plainTheme).join("\n");
-	assert.doesNotMatch(noToolsText, /· 0 工具/, "拿不到工具清单时只列名字，不编造 0");
-	assert.match(noToolsText, /MCP 0\s+--/);
+	const text = renderResourcesPanelLines(model, 74, plainTheme).join("\n");
+	const [tools, rest] = text.split("技能");
+	assert.match(tools!, /read\s+×2/);
+	assert.match(tools!, /codemode\s+×1/);
+	assert.match(tools!, /subagent\s+×1/);
+	assert.match(tools!, /mcp__docs__ordinary\s+×1/);
+	assert.match(tools!, /mcp__fake__search\s+×1/);
+	assert.doesNotMatch(tools!, /lookup|mcp__old_docs__find/);
+	assert.match(rest!, /扩展[\s\S]*完整名单未知[\s\S]*subagent[\s\S]*MCP 2[\s\S]*docs[\s\S]*lookup\s+×3[\s\S]*old-docs[\s\S]*find\s+×1/);
+	assert.doesNotMatch(text, /write|grep|invented|models\.classify|bash/);
 });
 
-test("resources panel：渲染不超宽、已载取成功色、未启用取唯一灰", async () => {
-	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import(
-		"../extensions/ui-style.modules/resources-panel-view.ts"
-	);
+test("资源面板：窄宽保留调用次数，缺证据不冒充空清单", async () => {
+	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import("../extensions/ui-style.modules/resources-panel-view.ts");
+	const unknown = buildResourcesPanelModel({ entries: undefined, systemPrompt: undefined, extensions: [] });
+	const text = renderResourcesPanelLines(unknown, 40, plainTheme).join("\n");
+	assert.match(text, /工具\s+--/);
+	assert.match(text, /已载\s+--/);
+	assert.match(text, /启用\s+--/);
+	assert.match(text, /扩展\s+未知/);
+	assert.match(text, /MCP\s+--/);
 	const model = buildResourcesPanelModel({
-		skills: [
-			{ name: "a-very-long-skill-name-for-wrapping", enabled: true, descriptionChars: 4000 },
-			{ name: "disabled-skill", enabled: false },
-		],
-		loadedChars: new Map([["loaded-skill", 4800]]),
-		extensionNames: [],
-		mcpNames: [],
-		tools: [],
-		toolsKnown: false,
+		entries: [{ type: "message", message: { role: "toolResult", toolCallId: "r", toolName: `mcp__docs__${"超长工具".repeat(30)}` } }],
+		systemPrompt: "",
+		extensions: ["超长扩展".repeat(30)],
 	});
-	for (const width of [40, 54, 74]) {
+	for (const width of [1, 18, 40, 74]) {
 		const lines = renderResourcesPanelLines(model, width, plainTheme);
-		for (const line of lines) {
-			assert.ok(visibleWidth(line) <= width, `超宽 ${visibleWidth(line)} > ${width}: ${line}`);
-		}
+		assert.ok(lines.every((line) => visibleWidth(line) <= width));
+		if (width > 1) assert.match(stripAnsi(lines.join("\n")), /…\s+×1/);
 	}
-	const raw = renderResourcesPanelLines(model, 74, plainTheme).join("\n");
-	// 已载 = 状态成功色；未启用 = 唯一灰（都从统一色板取，不写字面色）。
-	assert.ok(raw.includes(sgr(PALETTE_OK)), "已载应为成功色 PALETTE_OK");
-	assert.ok(raw.includes(sgr(PALETTE_MUTED)), "未启用应为唯一灰 PALETTE_MUTED");
-	assert.ok(!raw.includes("\x1b[38;2;95;191;127m"), "已载不再用旧工具绿 ACCENT_GREEN");
-	assert.ok(!raw.includes("\x1b[38;2;128;128;128m"), "未启用不再用旧灰 MUTED");
 });
 
 test("context snapshot：Magpie 字符口径、快照分类、实报校准与 upstream", async () => {
@@ -2660,6 +2646,40 @@ test("context snapshot：Magpie 字符口径、快照分类、实报校准与 up
 	assert.match(JSON.stringify(anthropic.categories.find((category) => category.key === "files")), /\/p\/X/);
 	assert.match(JSON.stringify(anthropic.categories.find((category) => category.key === "files")), /图片 ×1/);
 	assert.match(JSON.stringify(anthropic.categories.find((category) => category.key === "tools")), /read/);
+});
+
+test("context snapshot：Responses 顶层和增量工具声明都计入，同名合并而不丢重复占用", () => {
+	const parameters = { type: "object" };
+	const snapshot = parseRequestSnapshot({
+		tools: [{ type: "function", name: "read", description: "aaaa", parameters }],
+		input: [
+			{ type: "additional_tools", role: "developer", tools: [
+				{ type: "function", name: "read", description: "bbbbbbbb", parameters },
+				{ type: "custom", name: "codemode", description: "Run code", format: { type: "text" } },
+			] },
+			{ type: "tool_search_output", call_id: "load-1", execution: "client", status: "completed", tools: [
+				{ type: "function", name: "mcp_lookup", description: "Look up", parameters, defer_loading: true },
+			] },
+			{ type: "unrecognized", tools: [{ type: "function", name: "powershell", parameters }] },
+			{ role: "developer", content: "<tools>\n- mcp_lookup: Find data\n</tools>\nUse it once" },
+			{ type: "custom_tool_call", call_id: "call-1", name: "codemode", input: "return 0" },
+			{ type: "custom_tool_call_output", call_id: "call-1", output: "done" },
+		],
+	}, {
+		api: "openai-responses",
+		toolSnippets: { powershell: "Use it once" },
+		toolGuidelines: { mcp_lookup: ["Use it once"] },
+	});
+	assert.ok(snapshot);
+	const tools = snapshot.categories.find((category) => category.key === "tools");
+	assert.deepEqual(Object.fromEntries(tools!.items.map(({ label, tokens }) => [label, tokens])), {
+		read: 15,
+		codemode: 8,
+		mcp_lookup: 16,
+	});
+	assert.equal(tools?.tokens, 39);
+	const results = snapshot.categories.find((category) => category.key === "toolResults");
+	assert.deepEqual(results?.items.map(({ label, tokens }) => [label, tokens]), [["codemode 调用", 4], ["codemode 结果", 1]]);
 });
 
 test("context snapshot：未知模型图片与加密推理标未知，不伪装为零", () => {

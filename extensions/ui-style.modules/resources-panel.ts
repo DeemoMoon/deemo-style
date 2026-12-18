@@ -1,107 +1,110 @@
-/**
- * 技能 / 扩展 / MCP 面板（`alt+r`）：取一次快照 → 组装模型 → 只读浮层。
- *
- * 数据源：按 cwd 的技能扫描（与启动页/状态栏共享缓存）、当前分支的 `<skill>` 块
- * （已载技能与正文体量）、工具全量清单（按来源归因扩展 / MCP）。面板只读、
- * 可滚动，打开时取一次快照，不做常驻刷新。
- */
-
+/** 工具 / 技能 / 扩展 / MCP 面板：打开时从当前分支和运行时各取一次快照。 */
+import { isAbsolute } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import type { ToolLike } from "./pi-shapes.ts";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { collectSessionResources, collectSkillEntries } from "./resource-cache.ts";
 import { openOverlay } from "./overlay.ts";
-import {
-	buildResourcesPanelModel,
-	collectLoadedSkillChars,
-	renderResourcesPanelLines,
-} from "./resources-panel-view.ts";
+import { buildResourcesPanelModel, renderResourcesPanelLines, type McpToolSource } from "./resources-panel-view.ts";
 
-/** 资源面板的最大内宽（内容自适应，不超过它）。 */
+type RegisteredTool = ReturnType<ExtensionAPI["getAllTools"]>[number];
+
+const TITLE = "工具 / 技能 / 扩展 / MCP";
 const MAX_INNER = 74;
 const MIN_INNER = 40;
-
 const fallbackTheme = { fg: (_token: string, text: string): string => text } as unknown as Theme;
 
-function mcpNames(pi: ExtensionAPI): string[] {
+function registeredTools(pi: ExtensionAPI): readonly RegisteredTool[] {
 	try {
-		return (pi.getMcpServers?.() ?? []).map((server) => server.name);
+		return pi.getAllTools();
 	} catch {
 		return [];
 	}
 }
 
-/** 工具全量清单；`known=false` 表示这个 pi/测试桩没有该能力，面板只列名字。 */
-function allTools(pi: ExtensionAPI): { tools: ToolLike[]; known: boolean } {
+/** 仅接受 Pi 的 MCP 加载器注册并带服务 namespace 的工具；前缀不能证明来源。 */
+function registeredMcpSources(tools: readonly RegisteredTool[]): ReadonlyMap<string, McpToolSource | null> {
+	const sources = new Map<string, McpToolSource | null>();
+	for (const { name, sourceInfo, namespace } of tools) {
+		if (!name.startsWith("mcp__") || !sourceInfo?.path) continue;
+		if (sourceInfo.path !== "builtin:mcp") {
+			sources.set(name, null);
+			continue;
+		}
+		if (!namespace?.name.startsWith("mcp__")) continue;
+		const prefix = `${namespace.name}__`;
+		if (!name.startsWith(prefix)) continue;
+		const member = name.slice(prefix.length);
+		const server = namespace.aliases?.[0] ?? namespace.name.slice("mcp__".length);
+		if (server && member) sources.set(name, { server, member });
+	}
+	return sources;
+}
+
+/** 能确认来源的扩展子集；Pi 的公开会话上下文不暴露完整运行时名单。 */
+function verifiedExtensionNames(pi: ExtensionAPI, tools: readonly RegisteredTool[]): string[] {
+	const paths = new Set<string>();
 	try {
-		const fn = (pi as unknown as { getAllTools?: () => unknown }).getAllTools;
-		if (typeof fn !== "function") return { tools: [], known: false };
-		const value = fn.call(pi);
-		return { tools: Array.isArray(value) ? (value as ToolLike[]) : [], known: true };
+		for (const command of pi.getCommands()) {
+			if (command.source === "extension" && command.sourceInfo?.path) paths.add(command.sourceInfo.path);
+		}
+	} catch { /* 另一个证据源仍可用。 */ }
+	for (const tool of tools) {
+		const path = tool.sourceInfo?.path;
+		// 普通内置工具和 SDK 工具用合成路径。文件路径来自运行时加载的扩展。
+		if (path && (isAbsolute(path) || path.startsWith("<inline:"))) paths.add(path);
+	}
+	const byPath = [...paths].map((path) => {
+		const parts = path.split(/[\\/]/);
+		const file = parts.pop() ?? path;
+		const name = /^index\.[cm]?[jt]s$/i.test(file) ? parts.at(-1) || file : file.replace(/\.[cm]?[jt]s$/i, "");
+		return { path, name };
+	});
+	const seen = new Set<string>();
+	const ambiguous = new Set<string>();
+	for (const { name } of byPath) {
+		if (seen.has(name)) ambiguous.add(name);
+		seen.add(name);
+	}
+	return byPath.map(({ name, path }) => ambiguous.has(name) ? path : name);
+}
+
+function branchEntries(ctx: ExtensionContext): readonly unknown[] | undefined {
+	try {
+		const entries = ctx.sessionManager.getBranch();
+		return Array.isArray(entries) ? entries : undefined;
 	} catch {
-		return { tools: [], known: false };
+		return undefined;
 	}
 }
 
-function branchEntries(ctx: ExtensionContext): unknown[] {
+function systemPrompt(ctx: ExtensionContext): string | undefined {
 	try {
-		const getBranch = ctx.sessionManager?.getBranch;
-		if (typeof getBranch !== "function") return [];
-		const value = getBranch.call(ctx.sessionManager);
-		return Array.isArray(value) ? value : [];
+		const prompt = ctx.getSystemPrompt();
+		return typeof prompt === "string" ? prompt : undefined;
 	} catch {
-		return [];
+		return undefined;
 	}
 }
 
-/** 打开资源面板（`alt+r`）。 */
-export async function showResourcesPanel(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
+async function showResourcesPanel(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
 	if (ctx.mode !== "tui") return;
-	const cwd = ctx.sessionManager.getCwd() || ctx.cwd;
-	const theme = (ctx.ui as { theme?: Theme }).theme ?? fallbackTheme;
-
-	let skills: Awaited<ReturnType<typeof collectSkillEntries>> = [];
-	try {
-		skills = await collectSkillEntries(cwd);
-	} catch {
-		skills = [];
-	}
-	let extensionNames: string[] = [];
-	try {
-		extensionNames = (await collectSessionResources(cwd, mcpNames(pi))).extensions;
-	} catch {
-		extensionNames = [];
-	}
-
-	const { tools, known } = allTools(pi);
+	const theme = ctx.ui.theme ?? fallbackTheme;
+	const tools = registeredTools(pi);
 	const model = buildResourcesPanelModel({
-		skills,
-		loadedChars: collectLoadedSkillChars(branchEntries(ctx)),
-		extensionNames,
-		mcpNames: mcpNames(pi),
-		tools,
-		toolsKnown: known,
+		entries: branchEntries(ctx),
+		systemPrompt: systemPrompt(ctx),
+		extensions: verifiedExtensionNames(pi, tools),
+		mcpSources: registeredMcpSources(tools),
 	});
-
-	// 先按最大内宽排版，再按实际最长行收窄到内容宽度（不低于下限）。
-	const wideLines = renderResourcesPanelLines(model, MAX_INNER, theme);
-	const widest = wideLines.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
+	const render = (width: number) => renderResourcesPanelLines(model, width, theme);
+	const widest = render(MAX_INNER).reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
 	const inner = Math.min(MAX_INNER, Math.max(MIN_INNER, widest));
-	const lines = inner === MAX_INNER ? wideLines : renderResourcesPanelLines(model, inner, theme);
 
-	await openOverlay(ctx, {
-		title: "技能 / 扩展 / MCP",
-		lines,
-		innerWidth: inner,
-	});
+	await openOverlay(ctx, { title: TITLE, lines: render(inner), rebuild: render, innerWidth: inner });
 }
 
-/** 注册 `alt+r`（只注册快捷键，不注册命令）。 */
 export function setupResourcesPanel(pi: ExtensionAPI): void {
 	pi.registerShortcut("alt+r", {
-		description: "技能 / 扩展 / MCP 面板",
-		handler: async (ctx) => {
-			await showResourcesPanel(pi, ctx);
-		},
+		description: `${TITLE} 面板`,
+		handler: async (ctx) => { await showResourcesPanel(pi, ctx); },
 	});
 }

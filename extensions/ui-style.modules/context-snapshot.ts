@@ -301,14 +301,13 @@ function addMessageContent(builder: SnapshotBuilder, role: string, content: Retu
 	addImages(builder, content.images);
 }
 
-function addToolDefinition(builder: SnapshotBuilder, name: string, description: string, parameters: unknown): void {
+function addToolDefinition(builder: SnapshotBuilder, name: string, description: string, inputStructure: unknown): void {
 	if (!name) return;
-	const tokens = tokensOf(name) + tokensOf(description) + (parameters === undefined ? 0 : tokensOf(JSON.stringify(parameters)));
+	const tokens = tokensOf(name) + tokensOf(description) + (inputStructure === undefined ? 0 : tokensOf(JSON.stringify(inputStructure)));
 	builder.add("tools", name, tokens);
 }
 
-function parseTools(builder: SnapshotBuilder, tools: unknown): Set<string> {
-	const names = new Set<string>();
+function parseTools(builder: SnapshotBuilder, tools: unknown, names = new Set<string>()): Set<string> {
 	if (!Array.isArray(tools)) return names;
 	for (const entry of tools) {
 		if (!isRecord(entry)) continue;
@@ -316,8 +315,9 @@ function parseTools(builder: SnapshotBuilder, tools: unknown): Set<string> {
 		const name = asString(fn.name) || asString(entry.name);
 		if (!name) continue;
 		const description = asString(fn.description) || asString(entry.description);
-		const parameters = fn.parameters ?? fn.input_schema ?? entry.parameters ?? entry.input_schema;
-		addToolDefinition(builder, name, description, parameters);
+		const inputStructure = fn.parameters ?? fn.input_schema ?? entry.parameters ?? entry.input_schema
+			?? (fn.type === "custom" ? fn.format : undefined);
+		addToolDefinition(builder, name, description, inputStructure);
 		names.add(name);
 	}
 	return names;
@@ -439,6 +439,7 @@ function parseResponsesPayload(builder: SnapshotBuilder, payload: JsonRecord, op
 	if (payload.input === undefined) return false;
 	const systemTexts: string[] = [];
 	if (typeof payload.instructions === "string") systemTexts.push(payload.instructions);
+	const toolNames = parseTools(builder, payload.tools);
 	const calls: ToolCalls = new Map();
 	const input = payload.input;
 	const items = typeof input === "string" ? [{ role: "user", content: input }] : Array.isArray(input) ? input : [];
@@ -446,6 +447,11 @@ function parseResponsesPayload(builder: SnapshotBuilder, payload: JsonRecord, op
 		if (!isRecord(raw)) continue;
 		const type = asString(raw.type);
 		const role = asString(raw.role);
+		if (type === "additional_tools" || type === "tool_search_output") {
+			// Pi 可将声明只放在输入条目里。同名重复计占用，名称集合用于归属工具说明。
+			parseTools(builder, raw.tools, toolNames);
+			continue;
+		}
 		if (type === "function_call" || type === "custom_tool_call") {
 			const argsText = typeof raw.arguments === "string" ? raw.arguments : asString(raw.input) || JSON.stringify(raw.arguments ?? {});
 			addToolCall(builder, calls, asString(raw.call_id) || asString(raw.id), asString(raw.name), argsText);
@@ -469,7 +475,6 @@ function parseResponsesPayload(builder: SnapshotBuilder, payload: JsonRecord, op
 		}
 		addMessageContent(builder, role || "other", contentText(raw.content));
 	}
-	const toolNames = parseTools(builder, payload.tools);
 	parseSystem(builder, systemTexts, options, toolNames);
 	return true;
 }

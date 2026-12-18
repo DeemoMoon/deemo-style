@@ -1,265 +1,170 @@
-/**
- * 技能 / 扩展 / MCP 面板（`alt+r`）的纯逻辑与渲染。
- *
- * 数据来自三处：按 cwd 的技能扫描（名字、是否启用、描述体量）、当前分支里的
- * `<skill>` 块（已载技能及其正文体量）、以及工具全量清单（按来源归因扩展 / MCP）。
- * 这里只做「模型 → 行」，不碰 pi 运行时，方便单测。
- */
-
+/** Alt+R 的分支用量与当前资源：只消费宿主可核实的证据。 */
+import { createHash } from "node:crypto";
+import { parseSkillBlock, type Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import type { Theme } from "@earendil-works/pi-coding-agent";
-import { fg24, PALETTE_MUTED, PALETTE_OK } from "./theme.ts";
-import { tokText } from "./text.ts";
-import { isMcpTool, mcpServerName, toolDeclChars, type ToolLike } from "./pi-shapes.ts";
+import { isRecord } from "./pi-shapes.ts";
+import { oneLine } from "./text-preview.ts";
+import { fg24, PALETTE_OK } from "./theme.ts";
 
-export type ResourceSkillState = "loaded" | "enabled" | "disabled";
+interface ResourcePanelInput {
+	entries: readonly unknown[] | undefined;
+	systemPrompt: string | undefined;
+	/** 仅列能从当前运行时核实的扩展，不能当作完整名单。 */
+	extensions: readonly string[];
+	/** `null` 表示当前注册来源不是 Pi 的 MCP 加载器；缺项才用历史结果证据。 */
+	mcpSources?: ReadonlyMap<string, McpToolSource | null>;
+}
 
-/** 一条技能的输入：扫描清单条目（`descriptionChars` 缺省按 0）。 */
-export interface ResourceSkillInput {
+export interface McpToolSource {
+	server: string;
+	member: string;
+}
+
+interface CallCount {
 	name: string;
-	enabled: boolean;
-	descriptionChars?: number;
-}
-
-
-export interface ResourcePanelInput {
-	skills: readonly ResourceSkillInput[];
-	/** 已载技能的正文体量（字符）：name → `<skill>` 块长度。 */
-	loadedChars: ReadonlyMap<string, number>;
-	/** 已启用的扩展名（扫描口径）。 */
-	extensionNames: readonly string[];
-	/** 已连接的 MCP server 名。 */
-	mcpNames: readonly string[];
-	/** 工具全量清单；调用方拿不到时传空数组并把 `toolsKnown` 置 false。 */
-	tools: readonly ToolLike[];
-	toolsKnown: boolean;
-}
-
-export interface ResourceSkillRow {
-	name: string;
-	/** 估算 token；`undefined` = 不显示大小（未启用，正文没进上下文）。 */
-	sizeTokens?: number;
-}
-
-export interface ResourceExtraRow {
-	name: string;
-	toolCount?: number;
-	sizeTokens?: number;
-}
-
-export interface ResourcePanelModel {
-	counts: { total: number; loaded: number; enabled: number; disabled: number };
-	loaded: ResourceSkillRow[];
-	enabled: ResourceSkillRow[];
-	disabled: ResourceSkillRow[];
-	extensions: ResourceExtraRow[];
-	mcp: ResourceExtraRow[];
-}
-
-const charsToTokens = (chars: number): number => Math.round(chars / 4);
-
-/** 从分支条目里收集「已载技能 → `<skill>` 块字符数」。 */
-export function collectLoadedSkillChars(entries: readonly unknown[]): Map<string, number> {
-	const map = new Map<string, number>();
-	const blockRe = /<skill\s+name="([^"]+)"[^>]*>[\s\S]*?<\/skill>/g;
-	for (const entry of entries) {
-		const message = (entry as { message?: { role?: string; content?: unknown } }).message;
-		if (!message || message.role !== "user") continue;
-		const texts: string[] = [];
-		if (typeof message.content === "string") texts.push(message.content);
-		else if (Array.isArray(message.content)) {
-			for (const block of message.content) {
-				const text = (block as { text?: unknown }).text;
-				if (typeof text === "string") texts.push(text);
-			}
-		}
-		for (const text of texts) {
-			blockRe.lastIndex = 0;
-			let match: RegExpExecArray | null;
-			while ((match = blockRe.exec(text)) !== null) {
-				const name = match[1];
-				if (!name) continue;
-				map.set(name, (map.get(name) ?? 0) + match[0].length);
-			}
-		}
-	}
-	return map;
-}
-
-interface ToolAgg {
 	count: number;
-	chars: number;
 }
 
-const pathBasename = (path: string): string => {
-	const file = path.split(/[\\/]/).pop() ?? path;
-	return file.replace(/\.(?:ts|js|mts|cts)$/, "");
-};
-/** 扩展名在扫描里是 basename（含 `.ts`）；比较时两边都归一化掉扩展名。 */
-const normalizeExt = (name: string): string => name.replace(/\.(?:ts|js|mts|cts)$/, "");
+interface ResourcePanelModel {
+	tools?: CallCount[];
+	mcp?: { server: string; tools: CallCount[] }[];
+	loaded?: string[];
+	enabled?: string[];
+	extensions: string[];
+}
 
-function aggregateTools(tools: readonly ToolLike[]): {
-	byExtension: Map<string, ToolAgg>;
-	byServer: Map<string, ToolAgg>;
-} {
-	const byExtension = new Map<string, ToolAgg>();
-	const byServer = new Map<string, ToolAgg>();
-	for (const tool of tools) {
-		const chars = toolDeclChars(tool);
-		const name = tool.name ?? "";
-		if (isMcpTool(tool)) {
-			const server = mcpServerName(name);
-			const agg = byServer.get(server) ?? { count: 0, chars: 0 };
-			agg.count += 1;
-			agg.chars += chars;
-			byServer.set(server, agg);
-			continue;
+const byName = (a: string, b: string): number => a.localeCompare(b);
+const xmlNames: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+function enabledSkills(prompt: string): Set<string> {
+	const names = new Set<string>();
+	for (const section of prompt.matchAll(/<available_skills>([\s\S]*?)<\/available_skills>/g)) {
+		for (const entry of (section[1] ?? "").matchAll(/<skill>\s*<name>([^<>]+)<\/name>\s*<description>[\s\S]+?<\/description>\s*<location>[^<>]+<\/location>\s*<\/skill>/g)) {
+			const name = oneLine((entry[1] ?? "").replace(/&(amp|lt|gt|quot|apos);/g, (entity, key: string) => xmlNames[key] ?? entity));
+			if (name) names.add(name);
 		}
-		const source = tool.sourceInfo;
-		if (source?.source !== "extension") continue;
-		const ext = normalizeExt(pathBasename(source.path ?? ""));
-		if (!ext) continue;
-		const agg = byExtension.get(ext) ?? { count: 0, chars: 0 };
-		agg.count += 1;
-		agg.chars += chars;
-		byExtension.set(ext, agg);
 	}
-	return { byExtension, byServer };
+	return names;
 }
 
-/** 组装面板模型：技能三组全列、扩展与 MCP 汇总。 */
-export function buildResourcesPanelModel(input: ResourcePanelInput): ResourcePanelModel {
-	const loadedChars = input.loadedChars;
-	const seen = new Set<string>();
-	const loaded: ResourceSkillRow[] = [];
-	const enabled: ResourceSkillRow[] = [];
-	const disabled: ResourceSkillRow[] = [];
+function userSkill(text: unknown): string | undefined {
+	const content = typeof text === "string" ? text : Array.isArray(text)
+		? text.flatMap((part) => isRecord(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : []).join("\n")
+		: "";
+	return parseSkillBlock(content)?.name;
+}
 
-	const byName = [...input.skills].sort((a, b) => a.name.localeCompare(b.name));
-	for (const skill of byName) {
-		seen.add(skill.name);
-		if (loadedChars.has(skill.name)) {
-			loaded.push({ name: skill.name, sizeTokens: charsToTokens(loadedChars.get(skill.name) ?? 0) });
-		} else if (skill.enabled) {
-			enabled.push({ name: skill.name, sizeTokens: charsToTokens(skill.descriptionChars ?? 0) });
+function codemodeChildren(message: Record<string, unknown>): Iterable<string> {
+	const parent = message.toolCallId;
+	if (typeof parent !== "string" || !parent) return [];
+	const counted = new Map<string, string>();
+	// 宿主记录为主；Codemode 结果可补有真实子工具 ID 的条目。进度占位和 models.* 不是子工具结果。
+	for (const record of [message.nestedCalls, message.details]) {
+		if (!isRecord(record) || !Array.isArray(record.calls)) continue;
+		for (const call of record.calls) {
+			if (!isRecord(call) || typeof call.id !== "string" || typeof call.name !== "string"
+				|| !call.id.startsWith(`${parent}/`) || !/^\d+$/.test(call.id.slice(parent.length + 1))
+				|| (call.status !== "ok" && call.status !== "error" && call.status !== "cancelled")
+				|| counted.has(call.id)) continue;
+			counted.set(call.id, call.name);
+		}
+	}
+	return counted.values();
+}
+
+function sortedCalls(counts: ReadonlyMap<string, number>): CallCount[] {
+	return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || byName(a.name, b.name));
+}
+
+/** 历史顶层 MCP 结果保留原服务/工具名，必须与 Pi 实际生成的调用名相符。 */
+function recordedMcpSource(name: string, details: unknown): McpToolSource | undefined {
+	if (!isRecord(details) || typeof details.server !== "string" || typeof details.tool !== "string"
+		|| !details.server.trim() || !details.tool.trim()) return undefined;
+	const { server, tool } = details;
+	const prefix = `mcp__${server}__`.replace(/[^A-Za-z0-9_]/g, "_");
+	const plain = prefix + tool.replace(/[^A-Za-z0-9_]/g, "_");
+	if (plain !== name) {
+		if (name.length > 64 || !/^mcp__[A-Za-z0-9_]+_[a-f0-9]{8}$/.test(name)) return undefined;
+		// Pi 在超长或重名冲突时用前 55 列和由原名生成的 8 位哈希。
+		const hash = createHash("sha256").update(`${server}\0${tool}`).digest("hex").slice(0, 8);
+		if (name !== `${plain.slice(0, 55)}_${hash}`) return undefined;
+	}
+	return { server, member: name.startsWith(prefix) ? name.slice(prefix.length) : tool };
+}
+
+export function buildResourcesPanelModel({ entries, systemPrompt, extensions, mcpSources }: ResourcePanelInput): ResourcePanelModel {
+	const tools = new Map<string, number>();
+	const mcp = new Map<string, Map<string, number>>();
+	const loaded = new Set<string>();
+	const countCall = (rawName: string, details?: unknown): void => {
+		const name = oneLine(rawName);
+		if (!name) return;
+		const registeredSource = mcpSources?.get(rawName);
+		const source = registeredSource === undefined ? recordedMcpSource(rawName, details) : registeredSource;
+		if (source) {
+			const { server, member } = source;
+			const counts = mcp.get(server) ?? new Map<string, number>();
+			counts.set(member, (counts.get(member) ?? 0) + 1);
+			mcp.set(server, counts);
 		} else {
-			disabled.push({ name: skill.name });
+			tools.set(name, (tools.get(name) ?? 0) + 1);
 		}
+	};
+	for (const entry of entries ?? []) {
+		if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
+		const message = entry.message;
+		if (message.role === "user") {
+			const name = oneLine(userSkill(message.content) ?? "");
+			if (name) loaded.add(name);
+		}
+		if (message.role !== "toolResult" || typeof message.toolName !== "string"
+			|| typeof message.toolCallId !== "string" || !message.toolCallId) continue;
+		countCall(message.toolName, message.details);
+		if (message.toolName === "codemode") for (const name of codemodeChildren(message)) countCall(name);
 	}
-	// 清单外却被 `/skill:name` 显式加载过的技能：补在已载组末尾，体量按块长算。
-	for (const name of [...loadedChars.keys()].sort((a, b) => a.localeCompare(b))) {
-		if (seen.has(name)) continue;
-		loaded.push({ name, sizeTokens: charsToTokens(loadedChars.get(name) ?? 0) });
-	}
-	const { byExtension, byServer } = aggregateTools(input.tools);
-	const extensions: ResourceExtraRow[] = [...input.extensionNames]
-		.sort((a, b) => a.localeCompare(b))
-		.map((name) => {
-			const agg = byExtension.get(normalizeExt(name));
-			if (!input.toolsKnown || agg === undefined || agg.count === 0) return { name };
-			return { name, toolCount: agg.count, sizeTokens: charsToTokens(agg.chars) };
-		});
-
-	const serverNames = new Set<string>([...input.mcpNames, ...byServer.keys()]);
-	const mcp: ResourceExtraRow[] = [...serverNames].sort((a, b) => a.localeCompare(b)).map((name) => {
-		if (!input.toolsKnown) return { name };
-		const agg = byServer.get(name);
-		return {
-			name,
-			toolCount: agg?.count ?? 0,
-			sizeTokens: charsToTokens(agg?.chars ?? 0),
-		};
-	});
-
-	const sortRows = (rows: ResourceSkillRow[]) => rows.sort((a, b) => a.name.localeCompare(b.name));
-	sortRows(loaded);
-	sortRows(enabled);
-	sortRows(disabled);
-
+	const enabled = systemPrompt === undefined ? undefined : enabledSkills(systemPrompt);
+	for (const name of loaded) enabled?.delete(name);
 	return {
-		counts: {
-			total: loaded.length + enabled.length + disabled.length,
-			loaded: loaded.length,
-			enabled: enabled.length,
-			disabled: disabled.length,
-		},
-		loaded,
-		enabled,
-		disabled,
-		extensions,
-		mcp,
+		tools: entries && sortedCalls(tools),
+		mcp: entries && [...mcp].sort(([a], [b]) => byName(a, b)).map(([server, counts]) => ({ server, tools: sortedCalls(counts) })),
+		loaded: entries && [...loaded].sort(byName),
+		enabled: enabled && [...enabled].sort(byName),
+		extensions: [...new Set(extensions.map(oneLine).filter(Boolean))].sort(byName),
 	};
 }
 
-/** 把一组文本项按宽度换行：首行带前缀，续行用等宽缩进。 */
-function wrapItems(items: readonly string[], firstIndent: string, contIndent: string, width: number): string[] {
-	const lines: string[] = [];
-	let current = firstIndent;
-	let empty = true;
-	const maxWidth = Math.max(visibleWidth(firstIndent) + 2, width);
-	for (const rawItem of items) {
-		const indent = empty ? firstIndent : contIndent;
-		const avail = Math.max(1, maxWidth - visibleWidth(indent) - 2);
-		const item = visibleWidth(rawItem) > avail ? truncateToWidth(rawItem, avail, "…") : rawItem;
-		const candidate = empty ? `${current}${item}` : `${current}  ${item}`;
-		if (!empty && visibleWidth(candidate) > maxWidth) {
-			lines.push(current);
-			current = `${contIndent}${item}`;
-		} else {
-			current = candidate;
-		}
-		empty = false;
+function callLines(calls: readonly CallCount[], indent: string, width: number): string[] {
+	if (!calls.length) return [];
+	let nameWidth = 0;
+	let countWidth = 0;
+	for (const { name, count } of calls) {
+		nameWidth = Math.max(nameWidth, visibleWidth(name));
+		countWidth = Math.max(countWidth, String(count).length + 1);
 	}
-	lines.push(empty ? `${firstIndent}--` : current);
-	return lines;
+	const names = Math.min(nameWidth, width - indent.length - countWidth - 2);
+	return calls.map(({ name, count }) => {
+		const suffix = `×${count}`.padStart(countWidth);
+		if (names < 1) return truncateToWidth(suffix.trimStart(), width, "…");
+		const fitted = truncateToWidth(name, names, "…");
+		return `${indent}${fitted}${" ".repeat(names - visibleWidth(fitted) + 2)}${suffix}`;
+	});
 }
 
-/** 渲染成行（不含浮层边框）。 */
 export function renderResourcesPanelLines(model: ResourcePanelModel, width: number, theme: Theme): string[] {
-	const lines: string[] = [];
-	const { counts } = model;
-	lines.push(
-		`技能 ${counts.total} · 已载 ${counts.loaded} · 启用 ${counts.enabled} · 未启用 ${counts.disabled}`,
-	);
-
-	const groupLine = (label: string, rows: readonly ResourceSkillRow[], colorize: (text: string) => string) => {
-		if (rows.length === 0) return;
-		// 标签按显示宽度补齐（中文 2 列），三组的前缀才能落在同一列。
-		const pad = " ".repeat(Math.max(0, 6 - visibleWidth(label)));
-		const first = `  ${label}${pad}  `;
-		const items = rows.map((row) => {
-			const text = row.sizeTokens === undefined ? row.name : `${row.name} ${tokText(row.sizeTokens)}`;
-			return colorize(text);
-		});
-		lines.push(...wrapItems(items, first, " ".repeat(visibleWidth(first)), width));
-	};
-	groupLine("已载", model.loaded, (text) => fg24(PALETTE_OK, text));
-	groupLine("启用", model.enabled, (text) => text);
-	groupLine("未启用", model.disabled, (text) => fg24(PALETTE_MUTED, text));
-
-	const extItems = model.extensions.map((row) =>
-		row.toolCount && row.toolCount > 0
-			? `${row.name} · ${row.toolCount} 工具 · ${tokText(row.sizeTokens ?? 0)}`
-			: row.name,
-	);
-	const extPad = " ".repeat(Math.max(0, 7 - `扩展 ${model.extensions.length}`.length));
-	lines.push(...wrapItems(extItems, `扩展 ${model.extensions.length}${extPad}`, " ".repeat(11), width));
-	const mcpItems =
-		model.mcp.length === 0
-			? ["--"]
-			: model.mcp.map((row) =>
-					row.toolCount === undefined
-						? row.name
-						: `${row.name} · ${row.toolCount} 工具 · ${tokText(row.sizeTokens ?? 0)}`,
-				);
-	const mcpPad = " ".repeat(Math.max(0, 7 - `MCP ${model.mcp.length}`.length));
-	lines.push(...wrapItems(mcpItems, `MCP ${model.mcp.length}${mcpPad}`, " ".repeat(11), width));
-
-	// 每一项之间空一行，且第一行前、最后一行后各空一行（用户要求）。
-	const spaced: string[] = [""];
-	for (const line of lines) {
-		const fitted = visibleWidth(line) > width ? truncateToWidth(line, width, "…") : line;
-		spaced.push(fitted, "");
-	}
-	return spaced;
+	const { tools, mcp, loaded, enabled, extensions } = model;
+	const count = (list: readonly unknown[] | undefined) => list?.length ?? "--";
+	const lines = [
+		`工具 ${count(tools)}`,
+		...callLines(tools ?? [], "  ", width),
+		"技能",
+		`  已载 ${count(loaded)}`,
+		...(loaded ?? []).map((name) => fg24(PALETTE_OK, `    ${name}`)),
+		`  启用 ${count(enabled)}`,
+		...(enabled ?? []).map((name) => `    ${name}`),
+		extensions.length ? "扩展" : "扩展 未知",
+		...(extensions.length ? [`  ${theme.fg("muted", "完整名单未知")} · 已核实 ${extensions.length}`, ...extensions.map((name) => `  ${name}`)] : []),
+		`MCP ${count(mcp)}`,
+		...(mcp ?? []).flatMap(({ server, tools }) => [`  ${server}`, ...callLines(tools, "    ", width)]),
+	];
+	return ["", ...lines.flatMap((line) => [truncateToWidth(line, width, "…"), ""])];
 }
