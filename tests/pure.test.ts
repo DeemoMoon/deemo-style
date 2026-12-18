@@ -50,6 +50,10 @@ import {
 	shimmerPosition,
 	SHIMMER_PERIOD_MS,
 	shimmerText,
+	starPulseFrame,
+	STAR_PULSE_FRAMES,
+	STAR_PULSE_INTERVALS_MS,
+	STAR_PULSE_PERIOD_MS,
 } from "../extensions/ui-style.modules/motion.ts";
 import {
 	formatDuration,
@@ -445,6 +449,23 @@ test("shimmerFrame：相位粒度 = 节拍 ÷2（50ms），无起点时为 0", a
 	assert.equal(shimmerFrame(1000, 1049), 0);
 	assert.equal(shimmerFrame(1000, 1050), 1);
 	assert.equal(shimmerFrame(1000, 1999), Math.floor(999 / SIGNATURE_TICK_FAST_MS));
+});
+
+test("starPulseFrame：按 v1.py 的帧序列和停留时间循环", () => {
+	assert.deepEqual([...STAR_PULSE_FRAMES], ["✶", "✷", "✸", "✹", "✺", "✹", "✸", "✷"]);
+	assert.deepEqual([...STAR_PULSE_INTERVALS_MS], [220, 90, 70, 90, 250, 90, 70, 90]);
+	assert.equal(STAR_PULSE_PERIOD_MS, 970);
+	assert.equal(starPulseFrame(0), "✶");
+	assert.equal(starPulseFrame(219), "✶");
+	assert.equal(starPulseFrame(220), "✷");
+	assert.equal(starPulseFrame(310), "✸");
+	assert.equal(starPulseFrame(380), "✹");
+	assert.equal(starPulseFrame(470), "✺");
+	assert.equal(starPulseFrame(720), "✹");
+	assert.equal(starPulseFrame(810), "✸");
+	assert.equal(starPulseFrame(900), "✷");
+	assert.equal(starPulseFrame(970), "✶");
+	assert.equal(starPulseFrame(1_000 + 220, 1_000), "✷");
 });
 
 test("shimmerText：宽度不变、颜色随时间变化、无起点时退化成单色", () => {
@@ -3319,8 +3340,8 @@ test("子代理：标题用注册工具色、任务行用警告色、成功/失�
 	const dim = (rgb: typeof PALETTE_OK) => mixRgb(rgb, [0, 0, 0], 0.25);
 	assert.ok(statusMarkText({ kind: "ok" }).includes(sgr(PALETTE_OK) + "✔"));
 	assert.ok(statusMarkText({ kind: "fail" }).includes(sgr(PALETTE_BAD) + "✘"));
-	assert.ok(statusMarkText({ kind: "running" }).includes(sgr(dim(PALETTE_WARN))));
-	assert.ok(!statusMarkText({ kind: "running" }).includes(sgr(dim(PALETTE_TOOL_REGISTERED))));
+	assert.ok(statusMarkText({ kind: "running" }, 0, 0).includes(sgr(dim(PALETTE_WARN)) + "✶"));
+	assert.ok(!statusMarkText({ kind: "running" }, 0, 0).includes(sgr(dim(PALETTE_TOOL_REGISTERED))));
 });
 
 test("历史问答视图：助手图标用主色，用户消息仍为用户色，不再用旧天蓝", async () => {

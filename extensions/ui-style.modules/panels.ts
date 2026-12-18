@@ -6,7 +6,7 @@ import { cleanedTailText, createToolPanel, type ToolPanelOptions, type ToolPanel
 import { ICON_BASH, ICON_EDIT, ICON_READ, ICON_SEARCH, ICON_WEB, ICON_WRITE } from "./theme.ts";
 import { normalizeNewlines } from "./text-preview.ts";
 import { toolDisplayName } from "./tool-target.ts";
-import { createCodemodePresentation } from "./codemode-display.ts";
+import { codemodeRunningPlaceholder, createCodemodePresentation } from "./codemode-display.ts";
 import { createWebFetchPresentation } from "./web-fetch-display.ts";
 import { createWebSearchPresentation } from "./web-search-display.ts";
 
@@ -95,7 +95,7 @@ function webOptions(field: "query" | "url", emptyLabel: string): ToolPanelOption
 /** 表键就是工具名；内置/注册工具的颜色仍由 tool-target.ts 决定。 */
 const PANEL_SPECS: Record<string, Omit<ToolPanelSpec, "toolName" | "label"> & { options?: ToolPanelOptions }> = {
 	bash: { icon: ICON_BASH },
-	codemode: { icon: ICON_BASH, options: { createPresentation: createCodemodePresentation } },
+	codemode: { icon: ICON_BASH, options: { createPresentation: createCodemodePresentation, runningPlaceholder: codemodeRunningPlaceholder } },
 	read: { icon: ICON_READ },
 	write: { icon: ICON_WRITE, options: writeOptions },
 	edit: { icon: ICON_EDIT, options: editOptions },

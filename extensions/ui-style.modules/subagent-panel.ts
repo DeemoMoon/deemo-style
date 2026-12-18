@@ -68,21 +68,21 @@ class LineView extends CachedView {
 
 /** 调用区标题 + 完整黄色任务行；标题状态从 renderResult 缓存的 state 惰性读取。 */
 class HeaderView extends CachedView {
-	private readonly title: () => string;
+	private readonly title: (now: number) => string;
 	private readonly task: () => string | undefined;
 
-	constructor(title: () => string, task: () => string | undefined) {
+	constructor(title: (now: number) => string, task: () => string | undefined) {
 		super();
 		this.title = title;
 		this.task = task;
 	}
 
-	protected override cacheKey(): string {
-		return `${this.title()}\u0000${this.task() ?? ""}`;
+	protected override cacheKey(now: number): string {
+		return `${this.title(now)}\u0000${this.task() ?? ""}`;
 	}
 
 	protected renderLines(width: number): string[] {
-		const lines = [truncateToWidth(this.title(), Math.max(1, width), "…")];
+		const lines = [truncateToWidth(this.title(this.renderNow), Math.max(1, width), "…")];
 		const task = this.task();
 		return task === undefined ? lines : [...lines, ...taskLines(task, width)];
 	}
@@ -209,9 +209,9 @@ export function subagentPanel(): {
 			const role = roleFromArgs(args);
 			const task = taskFromArgs(args);
 			return new HeaderView(
-				() => {
+				(now) => {
 					const mark = state.mark ?? { kind: context.isPartial ? "running" : "ok" };
-					return subagentTitle(role, mark, state, mark.kind === "running");
+					return subagentTitle(role, mark, state, mark.kind === "running", now);
 				},
 				() => task,
 			);

@@ -18,6 +18,7 @@ import {
 import type { Rgb } from "./theme.ts";
 import { liveClockText, blockTitle } from "./block-clock.ts";
 import type { BlockClock } from "./block-clock.ts";
+import { starPulseFrame } from "./motion.ts";
 import { formatTokens } from "./text.ts";
 import { hitRateText } from "./context-bar.ts";
 import { isRecord } from "./pi-shapes.ts";
@@ -32,8 +33,6 @@ export const ICON_SUBAGENT = "\uF4BE";
 export const ICON_TOKEN_IN = "\uF176";
 export const ICON_TOKEN_OUT = "\uF175";
 export const ICON_TIMER = ICON_CLOCK;
-/** 运行中的状态标记（U+F0211）。 */
-export const ICON_STATUS_RUNNING = "\uDB80\uDE11";
 
 /** 子代理标题色（注册工具族色）。 */
 export const ACCENT_SUBAGENT: Rgb = PALETTE_TOOL_REGISTERED;
@@ -213,15 +212,15 @@ export function resultMark(result: SubagentResultLike): StatusMark {
 	return { kind: "fail" };
 }
 
-export function statusMarkGlyph(mark: StatusMark): string {
+export function statusMarkGlyph(mark: StatusMark, now = Date.now(), startedAt?: number): string {
 	if (mark.kind === "queued") return "○";
 	if (mark.kind === "cancelled") return "⊘";
-	if (mark.kind === "running") return ICON_STATUS_RUNNING;
+	if (mark.kind === "running") return starPulseFrame(now, startedAt);
 	return mark.kind === "ok" ? "✔" : "✘";
 }
 
-export function statusMarkText(mark: StatusMark): string {
-	return ` · ${sgr(MARK_COLORS[mark.kind])}${statusMarkGlyph(mark)}${RESET_FG}`;
+export function statusMarkText(mark: StatusMark, now = Date.now(), startedAt?: number): string {
+	return ` · ${sgr(MARK_COLORS[mark.kind])}${statusMarkGlyph(mark, now, startedAt)}${RESET_FG}`;
 }
 
 function timerSuffix(clock: BlockClock): string {
@@ -233,7 +232,7 @@ export function subagentTitlePlain(role: string, clock: BlockClock): string {
 	return `${ICON_SUBAGENT} 子代理${role ? ` · ${role}` : ""}${timerSuffix(clock)}`;
 }
 
-export function subagentTitle(role: string, mark: StatusMark, clock: BlockClock, running: boolean): string {
+export function subagentTitle(role: string, mark: StatusMark, clock: BlockClock, running: boolean, now = Date.now()): string {
 	const plain = subagentTitlePlain(role, clock);
 	if (running && mark.kind === "running") {
 		return blockTitle({
@@ -241,10 +240,10 @@ export function subagentTitle(role: string, mark: StatusMark, clock: BlockClock,
 			accent: ACCENT_SUBAGENT,
 			running: true,
 			startedAt: clock.startedAt,
-			extras: [statusMarkGlyph(mark)],
+			extras: [statusMarkGlyph(mark, now, clock.startedAt)],
 		});
 	}
-	return `${blockTitle({ label: plain, accent: ACCENT_SUBAGENT, running: false })}${statusMarkText(mark)}`;
+	return `${blockTitle({ label: plain, accent: ACCENT_SUBAGENT, running: false })}${statusMarkText(mark, now, clock.startedAt)}`;
 }
 
 // ---- 运行中状态行 -----------------------------------------------------------

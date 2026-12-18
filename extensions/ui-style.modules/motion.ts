@@ -78,6 +78,23 @@ export const BREATH_PERIOD_MS = 3400;
 /** 信息条沙漏图标的换帧间隔（4 帧轮转）。 */
 export const HOURGLASS_FRAME_MS = 1200;
 
+/** 星脉冲状态标记的帧序列与停留时间（来自 /home/sunqiulei/v1.py 的 star_pulse）。 */
+export const STAR_PULSE_FRAMES = ["✶", "✷", "✸", "✹", "✺", "✹", "✸", "✷"] as const;
+export const STAR_PULSE_INTERVALS_MS = [220, 90, 70, 90, 250, 90, 70, 90] as const;
+export const STAR_PULSE_PERIOD_MS = STAR_PULSE_INTERVALS_MS.reduce((sum, ms) => sum + ms, 0);
+
+/** 按经过时间取 star_pulse 当前帧；无起点时按当前时间循环。 */
+export function starPulseFrame(now = Date.now(), startedAt?: number): string {
+	const elapsed = startedAt === undefined ? now : now - startedAt;
+	const phase = ((elapsed % STAR_PULSE_PERIOD_MS) + STAR_PULSE_PERIOD_MS) % STAR_PULSE_PERIOD_MS;
+	let end = 0;
+	for (let i = 0; i < STAR_PULSE_FRAMES.length; i += 1) {
+		end += STAR_PULSE_INTERVALS_MS[i]!;
+		if (phase < end) return STAR_PULSE_FRAMES[i]!;
+	}
+	return STAR_PULSE_FRAMES[0]!;
+}
+
 // ---- 标题扫光 --------------------------------------------------------------
 //
 // 相位是「时间戳 + 字符位置」的纯函数，在每次 render 时现算，靠 pi 本来就有的帧

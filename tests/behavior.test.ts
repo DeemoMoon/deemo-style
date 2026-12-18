@@ -3815,7 +3815,7 @@ test("subagent 单代理：失败/取消/超时显示原因，旧版或未知 de
 
 test("subagent 单代理：任务完整换行、运行中标题高光覆盖状态标记、无重复标题/任务", async () => {
 	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
-	const { TASK_TEXT_RGB, TASK_WRAP_OPEN, TASK_WRAP_CLOSE, ICON_STATUS_RUNNING } = await import("../extensions/ui-style.modules/subagent-data.ts");
+	const { TASK_TEXT_RGB, TASK_WRAP_OPEN, TASK_WRAP_CLOSE } = await import("../extensions/ui-style.modules/subagent-data.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer(fn) { resolver = fn; } });
 	const panel = resolver("subagent", () => undefined);
@@ -3849,8 +3849,9 @@ test("subagent 单代理：任务完整换行、运行中标题高光覆盖状�
 	assert.equal(
 		(body.match(/38;2;/g) ?? []).length,
 		Array.from(strip(body)).length,
-		`运行中标题每个可见字符都应参与高光（含 ${ICON_STATUS_RUNNING}）`,
+		"运行中标题每个可见字符都应参与高光（含 star_pulse 状态标记）",
 	);
+	assert.match(plain, /[✶✷✸✹✺]/);
 	assert.match(plain, /当前：Read · src\/index\.ts/);
 });
 
@@ -4863,7 +4864,10 @@ test("Codemode：运行中显示子调用状态，脚本完成后结果接管", 
 		resolvePanel("codemode", () => definition), { requestRender() {} }, "/tmp");
 	tool.setArgsComplete();
 	tool.markExecutionStarted();
-	assert.match(strip(tool.render(100).join("\n")), /执行中…/);
+	const initialRaw = tool.render(100).join("\n");
+	assert.match(strip(initialRaw), /[✶✷✸✹✺] 执行中/);
+	assert.ok(["✶", "✷", "✸", "✹", "✺"].some((frame) => initialRaw.includes(sgr(PALETTE_WARN) + frame)), "顶层占位星标用警告色");
+	assert.doesNotMatch(strip(initialRaw), /执行中…/);
 
 	let nestedStarted;
 	const started = new Promise((resolve) => { nestedStarted = resolve; });
@@ -4882,8 +4886,8 @@ test("Codemode：运行中显示子调用状态，脚本完成后结果接管", 
 	assert.equal(nested.name, "bash");
 	const running = tool.render(100).map(strip).join("\n");
 	assert.match(running, /Codemode/);
-	assert.match(running, /… Bash · \{"command":"pnpm test"\}/);
-	assert.doesNotMatch(running, /执行中…/);
+	assert.match(running, /[✶✷✸✹✺] Bash · \{"command":"pnpm test"\}/);
+	assert.doesNotMatch(running, /执行中/);
 
 	releaseNested({
 		toolCall: { id: "nested" }, isError: false,
@@ -4893,7 +4897,7 @@ test("Codemode：运行中显示子调用状态，脚本完成后结果接管", 
 	tool.updateResult({ ...final, isError: false });
 	const completed = tool.render(100).map(strip).join("\n");
 	assert.match(completed, /SCRIPT-DONE/);
-	assert.doesNotMatch(completed, /执行中…|… Bash|✔ Bash/);
+	assert.doesNotMatch(completed, /执行中|[✶✷✸✹✺] Bash|✔ Bash/);
 });
 
 test("Codemode：折叠取尾窗、展开保留全部子调用，未知进度退回文本", () => {
@@ -4915,9 +4919,9 @@ test("Codemode：折叠取尾窗、展开保留全部子调用，未知进度退
 	const folded = tool.render(100).map(strip).join("\n");
 	assert.match(folded, /Codemode/);
 	assert.doesNotMatch(folded, /SCRIPT-TARGET|read|bash/);
-	assert.match(folded, /… Grep[\s\S]*✘ Edit[\s\S]*✔ Write[\s\S]*… Ls/);
+	assert.match(folded, /[✶✷✸✹✺] Grep[\s\S]*✘ Edit[\s\S]*✔ Write[\s\S]*[✶✷✸✹✺] Ls/);
 	const foldedColored = tool.render(100).join("\n");
-	assert.ok(foldedColored.includes(sgr(PALETTE_WARN) + "…"), "运行状态用警告色");
+	assert.ok(["✶", "✷", "✸", "✹", "✺"].some((frame) => foldedColored.includes(sgr(PALETTE_WARN) + frame)), "运行状态用警告色");
 	assert.ok(foldedColored.includes(sgr(PALETTE_BAD) + "✘"), "失败状态用错误色");
 	assert.ok(foldedColored.includes(sgr(PALETTE_OK) + "✔"), "成功状态用成功色");
 	assert.ok(foldedColored.includes("▍"), "运行中折叠态保留光标");
@@ -4925,7 +4929,7 @@ test("Codemode：折叠取尾窗、展开保留全部子调用，未知进度退
 	const updated = calls.map((call) => call.name === "grep" ? { ...call, status: "ok" } : call);
 	update(updated);
 	const after = strip(tool.render(100).join("\n"));
-	assert.match(after, /✔ Grep[\s\S]*✘ Edit[\s\S]*✔ Write[\s\S]*… Ls/);
+	assert.match(after, /✔ Grep[\s\S]*✘ Edit[\s\S]*✔ Write[\s\S]*[✶✷✸✹✺] Ls/);
 	assert.equal(after.match(/Grep/gu)?.length, 1, "状态更新原位替换，不重复旧行");
 
 	tool.setExpanded(true);
@@ -4947,13 +4951,13 @@ test("Codemode：折叠取尾窗、展开保留全部子调用，未知进度退
 	update([{ name: "bash", args: "{}", status: "unknown" }], [{ type: "text", text: "LEGACY-PROGRESS" }]);
 	const fallback = strip(tool.render(100).join("\n"));
 	assert.match(fallback, /LEGACY-PROGRESS/);
-	assert.doesNotMatch(fallback, /… Bash|✔ Bash|✘ Bash|执行中…/);
+	assert.doesNotMatch(fallback, /[✶✷✸✹✺] Bash|✔ Bash|✘ Bash|执行中/);
 	update([], []);
-	assert.match(strip(tool.render(100).join("\n")), /执行中…/);
+	assert.match(strip(tool.render(100).join("\n")), /[✶✷✸✹✺] 执行中/);
 	tool.updateResult({ content: [{ type: "text", text: "LEGACY-OLD" }], details: undefined, isError: false }, true);
 	const legacy = strip(tool.render(100).join("\n"));
 	assert.match(legacy, /LEGACY-OLD/);
-	assert.doesNotMatch(legacy, /执行中…/);
+	assert.doesNotMatch(legacy, /执行中/);
 });
 
 test("Search：逐引擎状态原位更新，运行符号和已知耗时跟随节拍", () => {

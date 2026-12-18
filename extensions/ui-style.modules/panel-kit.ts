@@ -56,6 +56,8 @@ export interface ToolPanelOptions {
 	emptyLabel?: string;
 	/** 空行不占折叠窗口；展开时保留段落。 */
 	skipEmptyLines?: boolean;
+	/** 运行中尚无 partial/preview 时的单行占位（可含动画）；仅指定工具使用。 */
+	runningPlaceholder?: (now: number, theme: Theme) => string;
 	/** 只换展开外壳，目标和正文仍由同一个来源提供。 */
 	expandedBox?: true;
 	colorize?: (line: string) => string;
@@ -136,15 +138,21 @@ export function createToolPanel(spec: ToolPanelSpec, options: ToolPanelOptions =
 			if (!state.callOwnsBody) return header;
 
 			const preview = state.source?.preview(args, context);
+			const placeholder = options.runningPlaceholder;
 			const textBody = new ToolBodyView(
-				() => {
+				(now) => {
 					if (state.partial) return { text: state.partial, isError: context.isError };
 					if (preview?.text.trim()) return { ...preview, colorize: options.colorize };
+					if (placeholder) return {
+						text: placeholder(now, theme),
+						lineStyle: (line, _index, isTarget) => isTarget ? theme.fg("text", line) : line,
+					};
 					return { text: "执行中…" };
 				},
 				theme,
 				{
 					...bodyOptions(targetOf(args), true, context.expanded),
+					animated: placeholder !== undefined && context.isPartial,
 					version: () => state.partialRevision ?? 0,
 				},
 			);

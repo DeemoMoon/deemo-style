@@ -6,11 +6,12 @@ import { ToolBodyView } from "./panel-views.ts";
 import {
 	PALETTE_BAD, PALETTE_MUTED, PALETTE_OK, PALETTE_WARN, RESET_FG, sgr,
 } from "./theme.ts";
+import { starPulseFrame } from "./motion.ts";
 import { oneLine } from "./text-preview.ts";
 import { toolDisplayName, toolTarget } from "./tool-target.ts";
 
 const CALL_STATUS = {
-	running: { mark: "…", color: PALETTE_WARN },
+	running: { mark: "", color: PALETTE_WARN },
 	ok: { mark: "✔", color: PALETTE_OK },
 	error: { mark: "✘", color: PALETTE_BAD },
 	cancelled: { mark: "⊘", color: PALETTE_MUTED },
@@ -31,11 +32,17 @@ function nestedCalls(details: unknown): NestedCall[] | undefined {
 	return calls;
 }
 
-function callLine(call: NestedCall, theme: Theme): string {
+function callLine(call: NestedCall, theme: Theme, now: number): string {
 	const { mark, color } = CALL_STATUS[call.status];
+	const glyph = call.status === "running" ? starPulseFrame(now) : mark;
 	const name = oneLine(toolDisplayName(call.name));
 	const args = oneLine(call.args);
-	return `${sgr(color)}${mark}${RESET_FG} ${theme.fg("text", name)}${args ? theme.fg("muted", ` · ${args}`) : ""}`;
+	return `${sgr(color)}${glyph}${RESET_FG} ${theme.fg("text", name)}${args ? theme.fg("muted", ` · ${args}`) : ""}`;
+}
+
+/** Codemode 顶层运行占位：星脉冲标记 +「执行中」，不使用省略号。 */
+export function codemodeRunningPlaceholder(now: number, theme: Theme): string {
+	return `${sgr(PALETTE_WARN)}${starPulseFrame(now)}${RESET_FG} ${theme.fg("text", "执行中")}`;
 }
 
 export const createCodemodePresentation: NonNullable<ToolPanelOptions["createPresentation"]> = () => {
@@ -43,10 +50,10 @@ export const createCodemodePresentation: NonNullable<ToolPanelOptions["createPre
 		if (!frame.isPartial) return undefined;
 		const calls = nestedCalls(result.details);
 		if (!calls) return undefined;
-		const text = calls.map((call) => callLine(call, theme)).join("\n");
+		const hasRunning = calls.some((call) => call.status === "running");
 		const body = new ToolBodyView(
-			() => ({
-				text,
+			(now) => ({
+				text: calls.map((call) => callLine(call, theme, now)).join("\n"),
 				lineStyle: (line, _index, isTarget) => isTarget ? theme.fg("text", line) : line,
 			}),
 			theme,
@@ -54,6 +61,7 @@ export const createCodemodePresentation: NonNullable<ToolPanelOptions["createPre
 				target: toolTarget("codemode", context.args),
 				running: true,
 				expanded: frame.expanded,
+				animated: hasRunning,
 			},
 		);
 		return { body };
