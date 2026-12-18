@@ -61,8 +61,6 @@ export const THINKING_REFRESH_MS = 150;
 export const WORKING_INTERVAL_MS = 180;
 /** 输入框「工作中」呼吸文案的周期（毫秒）。 */
 export const BREATH_PERIOD_MS = 3400;
-/** 信息条耗时旋转图标的换帧间隔（4 帧轮转）。 */
-export const TIME_SPINNER_FRAME_MS = 1200;
 
 /** 相对起点（缺失时用零点）的周期内位置，负时间也绕回到 [0, periodMs)。 */
 function cyclePhaseMs(now: number, startedAt: number | undefined, periodMs: number): number {
@@ -101,7 +99,7 @@ export function starPulseFrame(now = Date.now(), startedAt?: number): string {
 	return timedFrameAt(STAR_PULSE_FRAMES, STAR_PULSE_INTERVALS_MS, cyclePhaseMs(now, startedAt, STAR_PULSE_PERIOD_MS));
 }
 
-/** 沙流状态标记的帧序列与停留时间。 */
+/** 沙流图标的帧序列与停留时间，供状态标记与信息条耗时图标共用。 */
 const SAND_FLOW_FORWARD = Array.from("⠁⠂⠄⡀⠈⡈⡐⡠⣀⣁⣂⣄⣌⣔⣤⣥⣦⣮⣶⣷⣿");
 export const SAND_FLOW_FRAMES = [
 	...SAND_FLOW_FORWARD,

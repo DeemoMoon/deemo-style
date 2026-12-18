@@ -1278,7 +1278,7 @@ test("工作中：月相转圈 + 亮黄↔暗紫滚动呼吸文案", async () =>
 	}
 });
 
-test("信息条图标：耗时旋转图标 4 帧轮转（不上色）+ 速度档字形，宽度不抖", async () => {
+test("信息条图标：耗时沙流随任务起止，不上色、不改变速度图标或行宽", async () => {
 	let widget;
 	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const sessionManager = {
@@ -1318,22 +1318,25 @@ test("信息条图标：耗时旋转图标 4 帧轮转（不上色）+ 速度档
 		getContextUsage: () => undefined,
 	};
 	for (const h of handlers.get("session_start") ?? []) await h({ type: "session_start" }, ctx);
-	for (const h of handlers.get("agent_start") ?? []) await h({ type: "agent_start" }, ctx);
+	const renderInfo = () => widget.render(80)[0] ?? "";
+	assert.match(strip(renderInfo()), /⠁ --$/u, "空闲时用沙流首帧");
 
 	const realNow = Date.now;
 	const start = realNow();
 	try {
+		Date.now = () => start;
+		for (const h of handlers.get("agent_start") ?? []) await h({ type: "agent_start" }, ctx);
 		const glyphs = [];
 		const plains = [];
 		const rawLines = [];
 		const colors = [];
 		const widths = [];
-		// 采 8 秒（4 帧一轮，只要单帧 ≤ 2s 就能覆盖完整一轮），每 100ms 取一帧
+		// 按现有节拍采样两个周期，不要求每个短帧都能显示。
 		for (let dt = 0; dt <= 8000; dt += 100) {
 			Date.now = () => start + dt;
-			const line = widget.render(80)[0] ?? "";
-			const plain = line.replace(/\x1b\[[0-9;]*m/g, "");
-			// 耗时旋转图标是「字形 + 空格 + 耗时」里的倒数第二段
+			const line = renderInfo();
+			const plain = strip(line);
+			// 「图标 + 空格 + 耗时」中的倒数第二段是沙流帧。
 			const tail = plain.trimEnd().split(" ");
 			const glyph = tail[tail.length - 2] ?? "";
 			glyphs.push(glyph);
@@ -1344,14 +1347,13 @@ test("信息条图标：耗时旋转图标 4 帧轮转（不上色）+ 速度档
 			for (const match of line.matchAll(/\x1b\[38;2;\d+;\d+;\d+m/g)) colors.push(match[0]);
 		}
 
-		// 1) 出现 4 种不同的耗时旋转字形，且顺序是给定的轮转
-		const order = [...new Set(glyphs)];
-		assert.deepEqual(order, ["◴", "◷", "◶", "◵"]);
+		// 起步、满帧、退回和跨周期，期望字形不从被测动画函数计算。
+		assert.deepEqual([0, 1, 2, 18, 34, 36].map((i) => glyphs[i]), ["⠁", "⠁", "⠂", "⣿", "⠂", "⠁"]);
 
 		// 2) 整行宽度全程不变（字形都是 1 列，不会左右抖）
 		assert.equal(new Set(widths).size, 1, `宽度抖动: ${[...new Set(widths)].join(",")}`);
 
-		// 3) 耗时旋转图标不再单独上色：整行只有分隔点的 muted 色和速度图标的档位色。
+		// 3) 沙流不单独上色：整行只有分隔点的 muted 色和速度图标的档位色。
 		assert.deepEqual(
 			[...new Set(colors)].sort(),
 			[
@@ -1361,7 +1363,7 @@ test("信息条图标：耗时旋转图标 4 帧轮转（不上色）+ 速度档
 			`整行不应出现耗时图标专属颜色，实际 ${[...new Set(colors)].join(" | ")}`,
 		);
 
-		// 4) 无速度数据时用最低档：耗时图标轮转不改变速度图标的字形或颜色。
+		// 4) 无速度数据时用最低档：沙流不改变速度图标的字形或颜色。
 		const speedGlyphs = new Set();
 		for (const text of plains) {
 			for (const glyph of ["\udb83\udf86", "\udb83\udf85", "\udb81\udcc5"]) {
@@ -1373,12 +1375,13 @@ test("信息条图标：耗时旋转图标 4 帧轮转（不上色）+ 速度档
 		// 速度图标后面的空格要在染色范围内（PUA 可能被终端按 2 列渲染）
 		const one = rawLines[0] ?? "";
 		assert.match(one, /[\u{F0F86}\u{F0F85}\u{F04C5}] \x1b\[39m/u, "速度图标后的空格应仍在染色范围内");
-		// 耗时旋转图标：字形 + 空格，前面不该紧跟颜色序列
-		assert.doesNotMatch(
-			one,
-			/\x1b\[38;2;[^m]*m[◴◷◶◵]/u,
-			`耗时旋转图标不该再上色：${JSON.stringify(one)}`,
-		);
+		assert.doesNotMatch(rawLines.join("\n"), /\x1b\[38;2;[^m]*m[\u2800-\u28ff]/u, "沙流图标不单独上色");
+
+		for (const h of handlers.get("agent_settled") ?? []) await h({ type: "agent_settled" }, ctx);
+		const settled = strip(renderInfo());
+		assert.match(settled, /⠁ \S+$/u, "任务结束后沙流回到首帧");
+		Date.now = () => start + 8_200;
+		assert.equal(strip(renderInfo()), settled, "空闲时不推进动画或耗时");
 	} finally {
 		Date.now = realNow;
 		for (const h of handlers.get("agent_settled") ?? []) await h({ type: "agent_settled" }, ctx);
@@ -3838,21 +3841,28 @@ test("subagent 单代理：任务完整换行、运行中标题高光覆盖状�
 		isError: false,
 	}, true);
 	tool.setExpanded(true);
-	const rows = tool.render(80);
-	rows.forEach(() => {});
-	const raw = tool.render(80).join("\n");
-	const plain = tool.render(80).map(strip).join("\n");
-	assert.equal(plain.match(/子代理 · reviewer/gu)?.length, 1, "标题只出现一次");
-	assert.equal(plain.match(/「在某个目录里确认一个常量的值/gu)?.length, 1, "任务只出现一次");
-	const titleRaw = rows.find((line) => strip(line).includes("子代理 · reviewer")) ?? "";
-	const body = titleRaw.replace(/^ +/, "");
-	assert.equal(
-		(body.match(/38;2;/g) ?? []).length,
-		Array.from(strip(body)).length,
-		"运行中标题每个可见字符都应参与高光（含 star_pulse 状态标记）",
-	);
-	assert.match(plain, /[✶✷✸✹✺]/);
-	assert.match(plain, /当前：Read · src\/index\.ts/);
+	const realNow = Date.now;
+	const frameTime = realNow() + 1_000;
+	try {
+		Date.now = () => frameTime;
+		const rows = tool.render(80);
+		const plain = rows.map(strip).join("\n");
+		assert.equal(plain.match(/子代理 · reviewer/gu)?.length, 1, "标题只出现一次");
+		assert.equal(plain.match(/「在某个目录里确认一个常量的值/gu)?.length, 1, "任务只出现一次");
+		const titleRaw = rows.find((line) => strip(line).includes("子代理 · reviewer")) ?? "";
+		const body = titleRaw.replace(/^ +/, "");
+		assert.match(body, /\x1b\[38;2;\d+;\d+;\d+m[✶✷✸✹✺] \x1b\[39m/u, "星形后的补位必须继承该帧的颜色");
+		assert.equal(
+			(body.match(/38;2;/g) ?? []).length,
+			Array.from(strip(body).trimEnd()).length,
+			"标题含星形逐字扫光，末尾补位不参与扫光",
+		);
+		const tight = tool.render(visibleWidth(titleRaw) - 1).find((line) => strip(line).includes("子代理 · reviewer")) ?? "";
+		assert.equal(strip(tight), strip(titleRaw).trimEnd(), "标题正好放得下时省略补位，保留星形");
+		assert.match(plain, /当前：Read · src\/index\.ts/);
+	} finally {
+		Date.now = realNow;
+	}
 });
 
 test("子代理结果弹窗：点击结果块打开只读结论，连点只开一次，滚轮不拦截", async () => {

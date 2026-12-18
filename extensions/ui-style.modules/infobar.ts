@@ -34,7 +34,7 @@ import {
 } from "./text.ts";
 import {
 	ANIMATION_TICK_MS,
-	TIME_SPINNER_FRAME_MS,
+	sandFlowFrame,
 	subscribeAnimationTick,
 } from "./motion.ts";
 import type { InfoMessageLike, UsageLike } from "./pi-shapes.ts";
@@ -80,16 +80,6 @@ const SPEED_TIERS: readonly SpeedTier[] = [
 	{ max: 150, glyph: "\udb83\udf85", rgb: PALETTE_OK }, // U+F0F85 速度表(中) = 成功绿
 	{ max: Number.POSITIVE_INFINITY, glyph: "\udb81\udcc5", rgb: PALETTE_BAD }, // U+F04C5 速度表(快) = 错误红
 ];
-
-/**
- * 耗时图标继承默认前景色，按 TIME_SPINNER_FRAME_MS 顺序轮转。
- */
-const TIME_SPINNER_FRAMES = ["◴", "◷", "◶", "◵"] as const;
-/** 当前该画的耗时旋转字形（纯函数：只吃 elapsed，不持有状态/定时器）。 */
-function timeSpinnerGlyph(elapsedMs: number): string {
-	const index = Math.floor(elapsedMs / TIME_SPINNER_FRAME_MS) % TIME_SPINNER_FRAMES.length;
-	return TIME_SPINNER_FRAMES[index] ?? TIME_SPINNER_FRAMES[0]!;
-}
 
 const SPEED_UNIT = "tok/s";
 const TOKEN_UNIT = "tok";
@@ -197,7 +187,7 @@ class InfoBarWidget implements Component {
 		const outputTotal = this.turn.output + this.liveOutput();
 		const hasOutput = this.turn.hasUsage || outputTotal > 0;
 
-		// 任务运行或流式输出时转动耗时图标；速度图标只随速度档位改变。
+		// 沙流以任务或流式输出的起点选帧；空闲时 elapsed 为 0，回到首帧。
 		const animating = this.task.running || this.tps.startedAt !== undefined;
 		const animationStart = this.task.startedAt ?? this.tps.startedAt;
 		const elapsed =
@@ -208,8 +198,6 @@ class InfoBarWidget implements Component {
 		// 图标 + 后面那个空格一同染色：PUA 字形可能被终端按 2 列渲染，
 		// 空格也染上色，第 2 个填充格就不会露出默认前景色（宽度不变）。
 		const speedPart = `${marker.color}${marker.glyph} ${RESET_FG}`;
-		// 空闲时停在第一帧；跑起来就轮转（颜色始终固定，不闪）。
-		const timeSpinner = animating ? timeSpinnerGlyph(elapsed) : TIME_SPINNER_FRAMES[0]!;
 
 		// 整条信息默认用终端正常前景色；只有速度图标按档位带色（耗时图标不上色）。
 		const parts = [
@@ -218,7 +206,7 @@ class InfoBarWidget implements Component {
 			`${speedPart}${this.currentSpeed(speed)} ${SPEED_UNIT}`,
 			`${INFO_ICON_LATENCY} ${this.ttftText()}`,
 			// 耗时图标不上色（默认前景色）；后面那个空格也不用再染色
-			`${timeSpinner} ${this.currentElapsed()}`,
+			`${sandFlowFrame(elapsed)} ${this.currentElapsed()}`,
 		];
 
 		// 信息条的分隔点与下方状态栏共用 muted，避免同样的 `•` 因继承

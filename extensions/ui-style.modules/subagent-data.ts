@@ -3,6 +3,7 @@
  * 以及标题、状态行、底行、候选信息这些纯函数。并行 / 链式布局已删除。
  */
 
+import { visibleWidth } from "@earendil-works/pi-tui";
 import {
 	ICON_CLOCK,
 	mixRgb,
@@ -232,16 +233,30 @@ export function subagentTitlePlain(role: string, clock: BlockClock): string {
 	return `${ICON_SUBAGENT} 子代理${role ? ` · ${role}` : ""}${timerSuffix(clock)}`;
 }
 
-export function subagentTitle(role: string, mark: StatusMark, clock: BlockClock, running: boolean, now = Date.now()): string {
+export function subagentTitle(
+	role: string,
+	mark: StatusMark,
+	clock: BlockClock,
+	running: boolean,
+	now = Date.now(),
+	width?: number,
+): string {
 	const plain = subagentTitlePlain(role, clock);
 	if (running && mark.kind === "running") {
-		return blockTitle({
+		const glyph = statusMarkGlyph(mark, now, clock.startedAt);
+		const title = blockTitle({
 			label: plain,
 			accent: ACCENT_SUBAGENT,
 			running: true,
 			startedAt: clock.startedAt,
-			extras: [statusMarkGlyph(mark, now, clock.startedAt)],
+			extras: [glyph],
 		});
+		// 给星形可能伸进的下一格沿用同一前景色。只用已有余宽，不能挤掉星形。
+		if (width === undefined || visibleWidth(title) >= width) return title;
+		const offset = title.lastIndexOf(`${glyph}${RESET_FG}`);
+		if (offset < 0) return title;
+		const end = offset + glyph.length;
+		return `${title.slice(0, end)} ${title.slice(end)}`;
 	}
 	return `${blockTitle({ label: plain, accent: ACCENT_SUBAGENT, running: false })}${statusMarkText(mark, now, clock.startedAt)}`;
 }
