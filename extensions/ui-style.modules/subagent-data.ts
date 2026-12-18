@@ -18,7 +18,7 @@ import {
 import type { Rgb } from "./theme.ts";
 import { liveClockText, blockTitle } from "./block-clock.ts";
 import type { BlockClock } from "./block-clock.ts";
-import { starPulseFrame } from "./motion.ts";
+import { sandFlowFrame, starPulseFrame } from "./motion.ts";
 import { formatTokens } from "./text.ts";
 import { hitRateText } from "./context-bar.ts";
 import { isRecord } from "./pi-shapes.ts";
@@ -213,7 +213,7 @@ export function resultMark(result: SubagentResultLike): StatusMark {
 }
 
 export function statusMarkGlyph(mark: StatusMark, now = Date.now(), startedAt?: number): string {
-	if (mark.kind === "queued") return "○";
+	if (mark.kind === "queued") return sandFlowFrame(now, startedAt);
 	if (mark.kind === "cancelled") return "⊘";
 	if (mark.kind === "running") return starPulseFrame(now, startedAt);
 	return mark.kind === "ok" ? "✔" : "✘";
@@ -260,9 +260,9 @@ function activityLabel(activity: SubagentActivityLike): string {
 	return target ? `${name} · ${target}` : name;
 }
 
-export function progressRows(progress: SubagentProgressLike): SubagentStatusRow[] {
+export function progressRows(progress: SubagentProgressLike, now = Date.now()): SubagentStatusRow[] {
 	const warn: Rgb = PALETTE_WARN;
-	if (progress.phase === "queued") return [{ mark: "○", color: PALETTE_TOOL_REGISTERED, text: "排队中" }];
+	if (progress.phase === "queued") return [{ mark: sandFlowFrame(now), color: PALETTE_TOOL_REGISTERED, text: "排队中" }];
 	if (progress.phase === "preparing") return [{ mark: "…", color: warn, text: "准备子 Pi" }];
 	if (progress.phase === "creating-worktree") return [{ mark: "…", color: warn, text: "创建 worktree" }];
 	if (progress.phase === "creating-candidate") return [{ mark: "…", color: warn, text: "生成候选提交" }];

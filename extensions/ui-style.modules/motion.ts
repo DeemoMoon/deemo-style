@@ -95,6 +95,34 @@ export function starPulseFrame(now = Date.now(), startedAt?: number): string {
 	return STAR_PULSE_FRAMES[0]!;
 }
 
+/** 沙流状态标记的帧序列与停留时间（来自 /home/sunqiulei/v1.py 的 sand_flow）。 */
+const SAND_FLOW_FORWARD = Array.from("⠁⠂⠄⡀⠈⡈⡐⡠⣀⣁⣂⣄⣌⣔⣤⣥⣦⣮⣶⣷⣿");
+export const SAND_FLOW_FRAMES = [
+	...SAND_FLOW_FORWARD,
+	"⣿",
+	...SAND_FLOW_FORWARD.slice(0, -1).reverse(),
+] as const;
+const SAND_FLOW_MID = Math.floor(SAND_FLOW_FRAMES.length / 2);
+export const SAND_FLOW_INTERVALS_MS = SAND_FLOW_FRAMES.map((_, index) => {
+	if (index <= 4 || index >= SAND_FLOW_FRAMES.length - 5) return 110;
+	if (index === SAND_FLOW_MID) return 220;
+	if (Math.abs(index - SAND_FLOW_MID) <= 2) return 85;
+	return 70;
+}) as readonly number[];
+export const SAND_FLOW_PERIOD_MS = SAND_FLOW_INTERVALS_MS.reduce((sum, ms) => sum + ms, 0);
+
+/** 按经过时间取 sand_flow 当前帧；无起点时按当前时间循环。 */
+export function sandFlowFrame(now = Date.now(), startedAt?: number): string {
+	const elapsed = startedAt === undefined ? now : now - startedAt;
+	const phase = ((elapsed % SAND_FLOW_PERIOD_MS) + SAND_FLOW_PERIOD_MS) % SAND_FLOW_PERIOD_MS;
+	let end = 0;
+	for (let i = 0; i < SAND_FLOW_FRAMES.length; i += 1) {
+		end += SAND_FLOW_INTERVALS_MS[i]!;
+		if (phase < end) return SAND_FLOW_FRAMES[i]!;
+	}
+	return SAND_FLOW_FRAMES[0]!;
+}
+
 // ---- 标题扫光 --------------------------------------------------------------
 //
 // 相位是「时间戳 + 字符位置」的纯函数，在每次 render 时现算，靠 pi 本来就有的帧

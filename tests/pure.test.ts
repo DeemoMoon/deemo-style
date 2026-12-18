@@ -54,6 +54,10 @@ import {
 	STAR_PULSE_FRAMES,
 	STAR_PULSE_INTERVALS_MS,
 	STAR_PULSE_PERIOD_MS,
+	sandFlowFrame,
+	SAND_FLOW_FRAMES,
+	SAND_FLOW_INTERVALS_MS,
+	SAND_FLOW_PERIOD_MS,
 } from "../extensions/ui-style.modules/motion.ts";
 import {
 	formatDuration,
@@ -466,6 +470,26 @@ test("starPulseFrame：按 v1.py 的帧序列和停留时间循环", () => {
 	assert.equal(starPulseFrame(900), "✷");
 	assert.equal(starPulseFrame(970), "✶");
 	assert.equal(starPulseFrame(1_000 + 220, 1_000), "✷");
+});
+
+test("sandFlowFrame：按 v1.py 的 42 帧和停留时间循环", () => {
+	assert.equal(SAND_FLOW_FRAMES.length, 42);
+	assert.equal(SAND_FLOW_FRAMES[0], "⠁");
+	assert.equal(SAND_FLOW_FRAMES[20], "⣿");
+	assert.equal(SAND_FLOW_FRAMES[21], "⣿");
+	assert.equal(SAND_FLOW_FRAMES[41], "⠁");
+	assert.equal(SAND_FLOW_INTERVALS_MS.length, 42);
+	assert.equal(SAND_FLOW_INTERVALS_MS[0], 110);
+	assert.equal(SAND_FLOW_INTERVALS_MS[5], 70);
+	assert.equal(SAND_FLOW_INTERVALS_MS[19], 85);
+	assert.equal(SAND_FLOW_INTERVALS_MS[21], 220);
+	assert.equal(SAND_FLOW_INTERVALS_MS[37], 110);
+	assert.equal(SAND_FLOW_PERIOD_MS, 3_550);
+	assert.equal(sandFlowFrame(0), "⠁");
+	assert.equal(sandFlowFrame(109), "⠁");
+	assert.equal(sandFlowFrame(110), "⠂");
+	assert.equal(sandFlowFrame(3_550), "⠁");
+	assert.equal(sandFlowFrame(1_000 + 110, 1_000), "⠂");
 });
 
 test("shimmerText：宽度不变、颜色随时间变化、无起点时退化成单色", () => {
@@ -2142,8 +2166,8 @@ test("子代理：新版单代理 details 校验、状态行、底行与候选�
 	assert.equal(taskFromArgs({ task: " t " }), " t ");
 	assert.equal(taskFromArgs({}), undefined);
 
-	assert.deepEqual(progressRows({ role: "scout", status: "queued", phase: "queued" }), [
-		{ mark: "○", color: PALETTE_TOOL_REGISTERED, text: "排队中" },
+	assert.deepEqual(progressRows({ role: "scout", status: "queued", phase: "queued" }, 0), [
+		{ mark: sandFlowFrame(0), color: PALETTE_TOOL_REGISTERED, text: "排队中" },
 	]);
 	assert.deepEqual(
 		progressRows({

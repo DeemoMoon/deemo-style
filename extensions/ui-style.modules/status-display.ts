@@ -1,7 +1,7 @@
 /** 结构化工具块的共享状态层：状态行、节拍、标题摘要与结果入口由这里统一。 */
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { ANIMATION_TICK_MS } from "./motion.ts";
+import { ANIMATION_TICK_MS, SAND_FLOW_FRAMES, sandFlowFrame } from "./motion.ts";
 import type { ToolPanelOptions } from "./panel-kit.ts";
 import { ToolBodyView } from "./panel-views.ts";
 import type { RenderResultOptionsLike, ToolRenderContextLike, ToolResultLike } from "./pi-shapes.ts";
@@ -16,7 +16,7 @@ import {
 export type StatusTone = "pending" | "running" | "completed" | "failed" | "skipped" | "cancelled";
 
 const STATUS_STYLE: Record<StatusTone, { mark: string; color: Rgb }> = {
-	pending: { mark: "○", color: PALETTE_TOOL_REGISTERED },
+	pending: { mark: SAND_FLOW_FRAMES[0]!, color: PALETTE_TOOL_REGISTERED },
 	running: { mark: "⠋", color: PALETTE_TOOL_REGISTERED },
 	completed: { mark: "✔", color: PALETTE_OK },
 	failed: { mark: "✘", color: PALETTE_BAD },
@@ -65,9 +65,11 @@ function statusRows(options: StatusViewOptions, now: number, width: number): str
 		...(intro === undefined ? [] : [theme.fg("text", oneLine(intro))]),
 		...items.map((item, index) => {
 			const style = STATUS_STYLE[item.tone];
-			const frame = spinning && item.tone === "running"
-				? SPINNER[Math.floor(now / ANIMATION_TICK_MS) % SPINNER.length]
-				: style.mark;
+			const frame = item.tone === "pending" && options.running
+				? sandFlowFrame(now)
+				: spinning && item.tone === "running"
+					? SPINNER[Math.floor(now / ANIMATION_TICK_MS) % SPINNER.length]
+					: style.mark;
 			const name = truncateToWidth(names[index]!, labelWidth, "…");
 			const elapsed = item.elapsedMs === undefined ? undefined
 				: item.elapsedMs + (item.observedAt === undefined ? 0 : Math.max(0, now - item.observedAt));
@@ -131,7 +133,7 @@ export function createStatusPresentation(makeReader: () => StatusReader): NonNul
 					running: false,
 					expanded: true,
 					preformatted: true,
-					animated: viewOptions.running && viewOptions.items.some((item) => item.tone === "running"),
+					animated: viewOptions.running && viewOptions.items.some((item) => item.tone === "running" || item.tone === "pending"),
 				},
 			);
 			if (input.status === "running") return { body };

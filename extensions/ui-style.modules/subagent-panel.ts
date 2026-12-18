@@ -99,12 +99,12 @@ class RunningView extends CachedView {
 		this.theme = theme;
 	}
 
-	protected override cacheKey(): string {
-		return JSON.stringify(this.progress);
+	protected override cacheKey(now: number): string {
+		return `${this.progress.phase === "queued" ? this.tick(now) : 0}\u0000${JSON.stringify(this.progress)}`;
 	}
 
 	protected renderLines(width: number): string[] {
-		const rows = progressRows(this.progress).map((row) =>
+		const rows = progressRows(this.progress, this.renderNow).map((row) =>
 			`${sgr(row.color)}${row.mark}${RESET_FG} ${this.theme.fg("text", row.text)}`,
 		);
 		const lines = connectorLines(rows, { width, useFirst: false, wrap: false });

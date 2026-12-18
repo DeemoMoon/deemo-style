@@ -22,7 +22,7 @@ const extension = await jiti.import(fileURLToPath(new URL("../extensions/ui-styl
 	default: true,
 });
 
-const { SHIMMER_PERIOD_MS } = await jiti.import("../extensions/ui-style.modules/motion.ts");
+const { SHIMMER_PERIOD_MS, SAND_FLOW_FRAMES } = await jiti.import("../extensions/ui-style.modules/motion.ts");
 const {
 	PALETTE_MUTED,
 	PALETTE_THINK,
@@ -3641,7 +3641,8 @@ test("subagent 单代理：排队/准备/子任务活动与 usage 原位更新",
 	const queuedRaw = snapshot();
 	const queued = queuedRaw.map(strip).join("\n");
 	assert.match(queued, /子代理 · reviewer/);
-	assert.match(queued, /○/);
+	assert.match(queued, /[\u2801-\u28ff]/u);
+	assert.doesNotMatch(queued, /○/);
 	assert.match(queued, /「检查这个模块的接口和错误处理」/);
 	assert.match(queued, /排队中/);
 	assert.match(queued, /provider\/model · medium/);
@@ -4976,7 +4977,7 @@ test("Search：逐引擎状态原位更新，运行符号和已知耗时跟随�
 		Date.now = () => 20_000;
 		update(engines);
 		const first = tool.render(80).map(strip).join("\n");
-		assert.match(first, /Exa +运行中.*800ms[\s\S]*○ Tavily +等待中/);
+		assert.match(first, /Exa +运行中.*800ms[\s\S]*[\u2801-\u28ff] Tavily +等待中/u);
 		assert.doesNotMatch(first, /Searching the web|查看结果/);
 		Date.now = () => 20_300;
 		const moved = tool.render(80).map(strip).join("\n");
@@ -4984,9 +4985,9 @@ test("Search：逐引擎状态原位更新，运行符号和已知耗时跟随�
 		assert.match(moved, /Exa +运行中.*1\.1s/);
 		update([engines[1], { ...engines[0], status: "completed", elapsedMs: 1100, resultCount: 0 }]);
 		const finalRows = tool.render(80);
-		assert.match(finalRows.map(strip).join("\n"), /✔ Exa +完成.*0 条[\s\S]*○ Tavily +等待中/);
+		assert.match(finalRows.map(strip).join("\n"), /✔ Exa +完成.*0 条[\s\S]*[\u2801-\u28ff] Tavily +等待中/u);
 		assert.ok(finalRows.some((row) => row.includes(sgr(PALETTE_OK) + "✔")));
-		assert.ok(finalRows.some((row) => row.includes(sgr(PALETTE_TOOL_REGISTERED) + "○")));
+		assert.ok(finalRows.some((row) => SAND_FLOW_FRAMES.some((frame) => row.includes(sgr(PALETTE_TOOL_REGISTERED) + frame))));
 	} finally {
 		Date.now = saved;
 	}
@@ -5052,10 +5053,10 @@ test("Fetch：逐 URL 状态原位更新，保持请求顺序并显示当前引�
 	assert.match(first, /Fetch/);
 	assert.match(first, /✔ https:\/\/a\.example\/1 +缓存/);
 	assert.match(first, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] https:\/\/b\.example\/2 +keenable 抓取中/);
-	assert.match(first, /○ https:\/\/c\.example\/3 +等待/);
+	assert.match(first, /[\u2801-\u28ff] https:\/\/c\.example\/3 +等待/u);
 	assert.doesNotMatch(first, /Fetching web pages|查看结果/);
 	assert.ok(tool.render(100).some((row) => row.includes(sgr(PALETTE_OK) + "✔")));
-	assert.ok(tool.render(100).some((row) => row.includes(sgr(PALETTE_TOOL_REGISTERED) + "○")));
+	assert.ok(tool.render(100).some((row) => SAND_FLOW_FRAMES.some((frame) => row.includes(sgr(PALETTE_TOOL_REGISTERED) + frame))));
 
 	// 引擎切换与状态完成都原位更新；即使快照顺序变化也不重排。
 	update([
