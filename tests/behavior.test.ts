@@ -2662,7 +2662,7 @@ async function openPanelForTest(options = {}) {
 test("会话信息面板：成功 / 警告 / 错误提示分别用 PALETTE_OK/WARN/BAD", async () => {
 	const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 
-	// 成功：切换模型成功 → 绿色 ✓ 提示
+	// 成功：切换模型成功 → 绿色 ✔ 提示
 	piStub.reset();
 	{
 		const { panel, lines } = await openPanelForTest();
@@ -3665,10 +3665,10 @@ test("subagent 单代理：排队/准备/子任务活动与 usage 原位更新",
 	const childRaw = snapshot();
 	const child = childRaw.map(strip).join("\n");
 	assert.match(child, /… 当前：Read · src\/index\.ts/);
-	assert.match(child, /✓ 最近：Grep · src/);
+	assert.match(child, /✔ 最近：Grep · src/);
 	assert.match(child, /1\.2k · .*340 · provider\/model · medium · 40\.0%/);
 	assert.ok(childRaw.some((row) => row.includes(sgr(PALETTE_WARN) + "…")), "运行中用警告色");
-	assert.ok(childRaw.some((row) => row.includes(sgr(PALETTE_OK) + "✓")), "完成操作成功色");
+	assert.ok(childRaw.some((row) => row.includes(sgr(PALETTE_OK) + "✔")), "完成操作成功色");
 
 	update(subagentProgress({
 		phase: "child",
@@ -3678,9 +3678,9 @@ test("subagent 单代理：排队/准备/子任务活动与 usage 原位更新",
 	}));
 	const moved = strip(snapshot().join("\n"));
 	assert.match(moved, /… 当前：Edit · src\/config\.ts/);
-	assert.match(moved, /✗ 最近：Write · tmp\/a\.ts/);
+	assert.match(moved, /✘ 最近：Write · tmp\/a\.ts/);
 	assert.equal(moved.match(/Read · src\/index\.ts/gu), null, "旧当前操作应被原位替换");
-	assert.ok(snapshot().some((row) => row.includes(sgr(PALETTE_BAD) + "✗")), "失败操作用错误色");
+	assert.ok(snapshot().some((row) => row.includes(sgr(PALETTE_BAD) + "✘")), "失败操作用错误色");
 
 	for (const expanded of [false, true]) {
 		tool.setExpanded(expanded);
@@ -3716,7 +3716,7 @@ test("subagent 单代理：完成后显示结论窗口、候选提交、模型�
 	});
 	const folded = tool.render(100).map(strip).join("\n");
 	assert.match(folded, /子代理 · reviewer/);
-	assert.match(folded, /✓/);
+	assert.match(folded, /✔/);
 	assert.match(folded, /「检查这个模块的接口和错误处理」/);
 	assert.match(folded, /结论：接口结构清晰。/);
 	assert.match(folded, /第四行结论。/);
@@ -3775,7 +3775,7 @@ test("subagent 单代理：失败/取消/超时显示原因，旧版或未知 de
 
 	const failedRaw = final(subagentResult({ status: "failed", reason: "子 Pi 返回错误原因", output: undefined, usage: subagentUsage() }));
 	const failed = failedRaw.map(strip).join("\n");
-	assert.match(failed, /✗/);
+	assert.match(failed, /✘/);
 	assert.match(failed, /子 Pi 返回错误原因/);
 	assert.match(failed, /provider\/model · medium · 40\.0%/);
 	assert.doesNotMatch(failed, /FALLBACK-TEXT/);
@@ -3784,11 +3784,11 @@ test("subagent 单代理：失败/取消/超时显示原因，旧版或未知 de
 	const cancelled = cancelledRaw.map(strip).join("\n");
 	assert.match(cancelled, /⊘/);
 	assert.match(cancelled, /已取消/);
-	assert.doesNotMatch(cancelled, /✗/);
+	assert.doesNotMatch(cancelled, /✘/);
 
 	const timeoutRaw = final(subagentResult({ status: "timed-out", reason: "Child Pi exceeded 90000 ms.", output: undefined }));
 	const timeout = timeoutRaw.map(strip).join("\n");
-	assert.match(timeout, /✗/);
+	assert.match(timeout, /✘/);
 	assert.match(timeout, /Child Pi exceeded 90000 ms\./);
 
 	// 合法终态 details 没有结论/原因时显示中性空态，不把 content 里的汇总元数据当结论。
@@ -4483,7 +4483,7 @@ test("兼容性自检面板：通过 overlay 基建打开、能滚动、Esc 关�
 	const text = strip(lines.join("\n"));
 	assert.ok(text.includes("兼容性自检"), `标题应在：\n${text.slice(0, 200)}`);
 	assert.ok(text.includes("pi 包导出"), "应有分组小标题");
-	assert.ok(text.includes("✓"), "至少有一项通过");
+	assert.ok(text.includes("✔"), "至少有一项通过");
 	assert.ok(lines.every((line) => !line.includes("\n")), "每行必须单行");
 
 	// 滚动不崩、仍返回合法行；再滚到底（G）与回顶（g）也不崩
@@ -4745,7 +4745,7 @@ test("Search：真实工具块从标题入口打开最终结果，点其它位�
 		const title = rows[y];
 		assert.match(title, /Search.*2\.3s.*最终交付 1 条.*查看结果/);
 		assert.equal(rows.filter((row) => row.includes("最终交付")).length, 1);
-		assert.match(rows.join("\n"), /⎿.*Pi 工具渲染[\s\S]*✓.*Exa.*6 条/);
+		assert.match(rows.join("\n"), /⎿.*Pi 工具渲染[\s\S]*✔.*Exa.*6 条/);
 		assert.doesNotMatch(rows.join("\n"), /RAW-RESULT-TEXT|PI-RESULT-TITLE/);
 
 		const click = (x) => tool.handleMouse({ type: "click", button: "left", x, y, width, height: rows.length, screenX: x, screenY: y });
@@ -4893,7 +4893,7 @@ test("Codemode：运行中显示子调用状态，脚本完成后结果接管", 
 	tool.updateResult({ ...final, isError: false });
 	const completed = tool.render(100).map(strip).join("\n");
 	assert.match(completed, /SCRIPT-DONE/);
-	assert.doesNotMatch(completed, /执行中…|… Bash|✓ Bash/);
+	assert.doesNotMatch(completed, /执行中…|… Bash|✔ Bash/);
 });
 
 test("Codemode：折叠取尾窗、展开保留全部子调用，未知进度退回文本", () => {
@@ -4915,17 +4915,17 @@ test("Codemode：折叠取尾窗、展开保留全部子调用，未知进度退
 	const folded = tool.render(100).map(strip).join("\n");
 	assert.match(folded, /Codemode/);
 	assert.doesNotMatch(folded, /SCRIPT-TARGET|read|bash/);
-	assert.match(folded, /… Grep[\s\S]*✗ Edit[\s\S]*✓ Write[\s\S]*… Ls/);
+	assert.match(folded, /… Grep[\s\S]*✘ Edit[\s\S]*✔ Write[\s\S]*… Ls/);
 	const foldedColored = tool.render(100).join("\n");
 	assert.ok(foldedColored.includes(sgr(PALETTE_WARN) + "…"), "运行状态用警告色");
-	assert.ok(foldedColored.includes(sgr(PALETTE_BAD) + "✗"), "失败状态用错误色");
-	assert.ok(foldedColored.includes(sgr(PALETTE_OK) + "✓"), "成功状态用成功色");
+	assert.ok(foldedColored.includes(sgr(PALETTE_BAD) + "✘"), "失败状态用错误色");
+	assert.ok(foldedColored.includes(sgr(PALETTE_OK) + "✔"), "成功状态用成功色");
 	assert.ok(foldedColored.includes("▍"), "运行中折叠态保留光标");
 
 	const updated = calls.map((call) => call.name === "grep" ? { ...call, status: "ok" } : call);
 	update(updated);
 	const after = strip(tool.render(100).join("\n"));
-	assert.match(after, /✓ Grep[\s\S]*✗ Edit[\s\S]*✓ Write[\s\S]*… Ls/);
+	assert.match(after, /✔ Grep[\s\S]*✘ Edit[\s\S]*✔ Write[\s\S]*… Ls/);
 	assert.equal(after.match(/Grep/gu)?.length, 1, "状态更新原位替换，不重复旧行");
 
 	tool.setExpanded(true);
@@ -4947,7 +4947,7 @@ test("Codemode：折叠取尾窗、展开保留全部子调用，未知进度退
 	update([{ name: "bash", args: "{}", status: "unknown" }], [{ type: "text", text: "LEGACY-PROGRESS" }]);
 	const fallback = strip(tool.render(100).join("\n"));
 	assert.match(fallback, /LEGACY-PROGRESS/);
-	assert.doesNotMatch(fallback, /… Bash|✓ Bash|✗ Bash|执行中…/);
+	assert.doesNotMatch(fallback, /… Bash|✔ Bash|✘ Bash|执行中…/);
 	update([], []);
 	assert.match(strip(tool.render(100).join("\n")), /执行中…/);
 	tool.updateResult({ content: [{ type: "text", text: "LEGACY-OLD" }], details: undefined, isError: false }, true);
@@ -4980,8 +4980,8 @@ test("Search：逐引擎状态原位更新，运行符号和已知耗时跟随�
 		assert.match(moved, /Exa +运行中.*1\.1s/);
 		update([engines[1], { ...engines[0], status: "completed", elapsedMs: 1100, resultCount: 0 }]);
 		const finalRows = tool.render(80);
-		assert.match(finalRows.map(strip).join("\n"), /✓ Exa +完成.*0 条[\s\S]*○ Tavily +等待中/);
-		assert.ok(finalRows.some((row) => row.includes(sgr(PALETTE_OK) + "✓")));
+		assert.match(finalRows.map(strip).join("\n"), /✔ Exa +完成.*0 条[\s\S]*○ Tavily +等待中/);
+		assert.ok(finalRows.some((row) => row.includes(sgr(PALETTE_OK) + "✔")));
 		assert.ok(finalRows.some((row) => row.includes(sgr(PALETTE_TOOL_REGISTERED) + "○")));
 	} finally {
 		Date.now = saved;
@@ -5008,7 +5008,7 @@ test("Search：零结果、失败和取消只在标题报状态，展开补充�
 		const plain = folded.map(strip);
 		assert.ok(plain.find((row) => row.includes("Search"))?.includes(label));
 		assert.doesNotMatch(plain.join("\n"), /查看结果|timeout-detail|skipped-detail|filter-detail|call-error-detail|FALLBACK/);
-		assert.ok(folded.some((row) => row.includes(sgr(PALETTE_BAD) + "✗")));
+		assert.ok(folded.some((row) => row.includes(sgr(PALETTE_BAD) + "✘")));
 		assert.ok(folded.some((row) => row.includes(sgr(PALETTE_SEARCH_INACTIVE) + "–")));
 		assert.ok(folded.some((row) => row.includes(sgr(PALETTE_SEARCH_INACTIVE) + "⊘")));
 		tool.setExpanded(true);
@@ -5046,11 +5046,11 @@ test("Fetch：逐 URL 状态原位更新，保持请求顺序并显示当前引�
 	]);
 	const first = tool.render(100).map(strip).join("\n");
 	assert.match(first, /Fetch/);
-	assert.match(first, /✓ https:\/\/a\.example\/1 +缓存/);
+	assert.match(first, /✔ https:\/\/a\.example\/1 +缓存/);
 	assert.match(first, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] https:\/\/b\.example\/2 +keenable 抓取中/);
 	assert.match(first, /○ https:\/\/c\.example\/3 +等待/);
 	assert.doesNotMatch(first, /Fetching web pages|查看结果/);
-	assert.ok(tool.render(100).some((row) => row.includes(sgr(PALETTE_OK) + "✓")));
+	assert.ok(tool.render(100).some((row) => row.includes(sgr(PALETTE_OK) + "✔")));
 	assert.ok(tool.render(100).some((row) => row.includes(sgr(PALETTE_TOOL_REGISTERED) + "○")));
 
 	// 引擎切换与状态完成都原位更新；即使快照顺序变化也不重排。
@@ -5062,7 +5062,7 @@ test("Fetch：逐 URL 状态原位更新，保持请求顺序并显示当前引�
 	const moved = tool.render(100).map(strip).join("\n");
 	assert.ok(moved.indexOf("a.example/1") < moved.indexOf("b.example/2"));
 	assert.ok(moved.indexOf("b.example/2") < moved.indexOf("c.example/3"));
-	assert.match(moved, /✓ https:\/\/b\.example\/2 +完成 · keenable/);
+	assert.match(moved, /✔ https:\/\/b\.example\/2 +完成 · keenable/);
 	assert.match(moved, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] https:\/\/c\.example\/3 +tavily 抓取中/);
 	assert.equal(moved.match(/a\.example\/1/gu)?.length, 1, "状态更新不重复旧行");
 });
@@ -5090,12 +5090,12 @@ test("Fetch：交付、失败和预算省略分开统计，展开保留逐页诊
 	const plain = folded.map(strip);
 	const title = plain.find((row) => row.includes("Fetch")) ?? "";
 	assert.match(title, /Fetch.*2\.4s.*交付 2 页.*1 页失败.*1 页省略.*查看结果/);
-	assert.match(plain.join("\n"), /✓ https:\/\/a\.example\/1 +缓存 · 6 字符/);
-	assert.match(plain.join("\n"), /✗ https:\/\/b\.example\/2 +抓取失败/);
-	assert.match(plain.join("\n"), /✓ https:\/\/c\.example\/3 +完成 · 已省略（总预算）/);
-	assert.match(plain.join("\n"), /✓ https:\/\/d\.example\/4 +完成 · tavily · 6 字符/);
+	assert.match(plain.join("\n"), /✔ https:\/\/a\.example\/1 +缓存 · 6 字符/);
+	assert.match(plain.join("\n"), /✘ https:\/\/b\.example\/2 +抓取失败/);
+	assert.match(plain.join("\n"), /✔ https:\/\/c\.example\/3 +完成 · 已省略（总预算）/);
+	assert.match(plain.join("\n"), /✔ https:\/\/d\.example\/4 +完成 · tavily · 6 字符/);
 	assert.doesNotMatch(plain.join("\n"), /HTTP-403|A TITLE|d\.example\/final|soft-fail|rate limit|RAW-FETCH-TEXT/);
-	assert.ok(folded.some((row) => row.includes(sgr(PALETTE_BAD) + "✗")));
+	assert.ok(folded.some((row) => row.includes(sgr(PALETTE_BAD) + "✘")));
 
 	tool.setExpanded(true);
 	const expanded = tool.render(100).map(strip).join("\n");
@@ -5133,7 +5133,7 @@ test("Fetch：失败、取消和零交付不提供结果入口，窄屏与未知
 			if (label === "已取消") {
 				assert.ok(tool.render(80).some((row) => row.includes(sgr(PALETTE_SEARCH_INACTIVE) + "⊘")));
 			} else {
-				assert.ok(tool.render(80).some((row) => row.includes(sgr(PALETTE_BAD) + "✗")));
+				assert.ok(tool.render(80).some((row) => row.includes(sgr(PALETTE_BAD) + "✘")));
 			}
 		}
 		tool.setExpanded(false);
@@ -5324,7 +5324,7 @@ test("web_fetch 面板：URL 与正文共用统一窗口，空内容/失败各�
 	assert.match(failed, /没有取到可用内容/);
 });
 
-test("web 失败：标题仍是 Search / Fetch（末尾 ✗），正文红，不改标题文案", () => {
+test("web 失败：标题仍是 Search / Fetch（末尾 ✘），正文红，不改标题文案", () => {
 	const panel = resolvePanel("web_search", () => undefined);
 	const tokens = [];
 	const tokenTheme = {
@@ -5342,7 +5342,7 @@ test("web 失败：标题仍是 Search / Fetch（末尾 ✗），正文红，不
 	});
 	const title = strip(panel.renderCall(ctx.args, tokenTheme, ctx).render(80)[0] ?? "");
 	assert.match(title, /Search/, `失败时标题仍是 Search：${title}`);
-	assert.match(title, /✗/u, `标题末尾应有 ✗：${title}`);
+	assert.match(title, /✘/u, `标题末尾应有 ✘：${title}`);
 	assert.ok(!title.includes("搜索失败"), `不再把标题换成「搜索失败」：${title}`);
 
 	const body = panel
@@ -5354,7 +5354,7 @@ test("web 失败：标题仍是 Search / Fetch（末尾 ✗），正文红，不
 	);
 
 	// 空正文的失败态：正文仍是错误色，但文案是中性的「(无结果)」，不写「搜索失败」
-	// （标题已经是 `Search ✗`，正文再报工具名就与「标题不换」冲突）。
+	// （标题已经是 `Search ✘`，正文再报工具名就与「标题不换」冲突）。
 	tokens.length = 0;
 	const emptyBody = panel
 		.renderResult({ content: [{ type: "text", text: "  " }] }, { expanded: false, isPartial: false }, tokenTheme, ctx)

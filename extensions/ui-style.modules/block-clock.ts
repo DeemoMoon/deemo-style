@@ -14,6 +14,7 @@ import {
 	BOLD_OFF,
 	RESET_FG,
 	ICON_CLOCK,
+	PALETTE_BAD,
 } from "./theme.ts";
 import type {
 	Rgb,
@@ -128,14 +129,25 @@ interface BlockTitleSpec {
 	/** running 时整行扫光；否则 accent 平色。 */
 	running: boolean;
 	startedAt?: number;
+	/** 错误态尾标：单独使用错误红，不改变标题类别色。 */
+	errorMark?: boolean;
 }
 export function blockTitle(spec: BlockTitleSpec): string {
 	const prefix = spec.icon ? `${spec.icon} ` : "";
 	const extras = (spec.extras ?? []).filter((x): x is string => x !== undefined && x !== "");
 	const plain = `${prefix}${spec.label}${extras.map((x) => ` · ${x}`).join("")}`;
-	return spec.running
-		? `${BOLD_ON}${shimmerText(plain, spec.accent, spec.startedAt)}${BOLD_OFF}${RESET_FG}`
-		: `${sgr(spec.accent)}${BOLD_ON}${plain}${BOLD_OFF}${RESET_FG}`;
+	if (spec.errorMark !== true) {
+		return spec.running
+			? `${BOLD_ON}${shimmerText(plain, spec.accent, spec.startedAt)}${BOLD_OFF}${RESET_FG}`
+			: `${sgr(spec.accent)}${BOLD_ON}${plain}${BOLD_OFF}${RESET_FG}`;
+	}
+	const head = `${prefix}${spec.label}`;
+	const tail = extras.map((x) => ` · ${x}`).join("");
+	const marker = `${sgr(PALETTE_BAD)} ✘${RESET_FG}`;
+	if (spec.running) {
+		return `${BOLD_ON}${shimmerText(head, spec.accent, spec.startedAt)}${BOLD_OFF}${RESET_FG}${marker}${tail ? `${sgr(spec.accent)}${BOLD_ON}${tail}${BOLD_OFF}${RESET_FG}` : ""}`;
+	}
+	return `${sgr(spec.accent)}${BOLD_ON}${head}${BOLD_OFF}${RESET_FG}${marker}${tail ? `${sgr(spec.accent)}${BOLD_ON}${tail}${BOLD_OFF}${RESET_FG}` : ""}`;
 }
 
 /**

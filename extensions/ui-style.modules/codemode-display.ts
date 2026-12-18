@@ -11,8 +11,8 @@ import { toolDisplayName, toolTarget } from "./tool-target.ts";
 
 const CALL_STATUS = {
 	running: { mark: "…", color: PALETTE_WARN },
-	ok: { mark: "✓", color: PALETTE_OK },
-	error: { mark: "✗", color: PALETTE_BAD },
+	ok: { mark: "✔", color: PALETTE_OK },
+	error: { mark: "✘", color: PALETTE_BAD },
 	cancelled: { mark: "⊘", color: PALETTE_MUTED },
 } as const;
 

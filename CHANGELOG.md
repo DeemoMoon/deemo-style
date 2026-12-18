@@ -42,7 +42,7 @@
 
 ### Codemode 子调用进度
 
-- `Codemode` 消费 Pi 推送的 `details.calls`，运行中用子调用状态行替换「执行中…」占位：运行 `…`、成功 `✓`、失败 `✗`、取消 `⊘` 使用既有状态色；状态在原位更新，保持首次出现顺序，已知工具沿用工具块显示名。
+- `Codemode` 消费 Pi 推送的 `details.calls`，运行中用子调用状态行替换「执行中…」占位：运行 `…`、成功 `✔`、失败 `✘`、取消 `⊘` 使用既有状态色；状态在原位更新，保持首次出现顺序，已知工具沿用工具块显示名。
 - 折叠态复用统一内容窗口取最近 4 个可视行，展开显示全部已知子调用；脚本完成后最终结果接管正文，旧版或无法识别的数据继续退回文本窗口。不把嵌套工具 stdout 接到外层，当时 300 个用例。
 
 ### 搜索引擎进度与结果弹窗
@@ -86,7 +86,7 @@
 - `extension.ts` 依据同一份能力计划决定是否安装 Assistant、User、Skill、Bash、Summary 与 Rounded Editor 增强；缺少 required 私有接缝时跳过该 feature，保留 pi 原生行为，不影响其它功能。
 - 原型补丁生命周期增加安装失败保护：运行时补丁异常时尽力清理半套槽位，`session_shutdown` 只清理实际安装成功的补丁。
 - Theme token 读取改为安全探测，`fgAnsi` / `bgAnsi` 分表处理，缺少其中一张时只跳过对应方向；SelectList、Loader、摘要块和 Markdown transformer 缺失时分别降级。
-- `alt+c` 兼容性自检复用安装计划，新增能力接缝与 feature 状态；`~` 表示降级，`✗` 表示阻塞，`—` 表示开关关闭。
+- `alt+c` 兼容性自检复用安装计划，新增能力接缝与 feature 状态；`~` 表示降级，`✘` 表示阻塞，`—` 表示开关关闭。
 - 新增能力计划缺失接缝测试；用例仍为 **297**。
 
 ### pi 私有运行时接缝收口（第 1 阶段）
@@ -133,14 +133,14 @@
 - 运行中的折叠尾窗不打提示的口径写进 `spec.md` 与契约三、7（思考提示限定完成态）；`thinking-preview` / `panel-kit` / `web-tool-panel` 三处行为一致：运行中无提示、完成后统一提示。
 - 隐藏行数算法从四处收敛到 `tail.ts` 的 `hiddenRowCount(text, visibleRows, width, { skipEmptyLines })`（`visualRowCount` 增加 `skipEmptyLines` 参数），尾窗 / 思考 / web 统一窗口三处调用；web「跳过段落空行」改为显式参数，新增纯函数用例钉口径。
 - `PanelHeaderView` 的 7 个位置参数改为具名 options（`PanelHeaderViewOptions`，与 `panelHeader` 同名），避免尾部 `target` 漏传静默丢目标。
-- web 失败且输出为空时正文改中性空态 `(无结果)` / `(无内容)`（仍错误色），不再在正文写「搜索失败 / 抓取失败」；标题仍 `Search` / `Fetch` + `✗`。
+- web 失败且输出为空时正文改中性空态 `(无结果)` / `(无内容)`（仍错误色），不再在正文写「搜索失败 / 抓取失败」；标题仍 `Search` / `Fetch` + `✘`。
 - 模块 README 的「共享层 15 个」补上 `theme-palette.ts` 并改为 **16 个**；ADR-0002 注明完整枚举/计数以 README 为准（principles 不变）。
 - 用例 285 → **287**（pure 144 → 146；behavior 141）。
 
 ### 单次代码复审修正（Standards + Spec）
 
 - 思考块运行中的尾窗不再打折叠提示（内容还在增长，跳动的行数每帧会闪）；提示只在结束后出现，与工具/web 尾窗同一门槛。思考正文的斜体开关（`ITALIC_ON` / `ITALIC_OFF` / `MUTED_ITALIC`）上收到主题层，不再在模块里写裸转义序列。
-- 块标题错误态的 ` ✗` 计入宽度预算：`layoutBlockHeader` 收错误态后按同一降级顺序排版，窄宽不超宽（新增 1 个宽 1~200 列的错误态用例）。
+- 块标题错误态的 ` ✘` 计入宽度预算：`layoutBlockHeader` 收错误态后按同一降级顺序排版，窄宽不超宽（新增 1 个宽 1~200 列的错误态用例）。
 - 子代理运行标记按契约改用 `PALETTE_WARN`（压暗一档），不再用注册工具色；折叠态的展开提示改走用户键位 + 中文（`（{键位} 展开）`），不再硬编码 `(Ctrl+O to expand)`。
 - 启动页空资源占位统一术语「已载」；压缩指示器的「上面/下面还有 N 行」明确为运行中自动滚动窗口、非用户可展开块，继续用中文省略号。
 - `theme-palette.ts` 的 token 清单由 `themePaletteFgTokens` / `themePaletteBgTokens` 的键派生（单一来源）；用户消息 markdown transformer 的调色板刷新只在 token 表（`fgAnsi`/`bgAnsi`）变化时执行，不再每帧重写。
@@ -151,7 +151,7 @@
 
 ### 文档最终态 + 全量验收（ticket 12）
 
-- 文档与最终行为/配色逐条对齐（以代码为真源）：契约写明唯一灰 + 身份色 + 状态三色 + 类别色 + 装饰/图表例外、块标题格式与目标规则、降级顺序（`N 行 → 耗时 → 截短目标 → 去目标`）、预览行数表（工具 / web 3、思考 4、压缩/分支摘要 4、`!` 20、技能最多 3 个 visual rows）、统一提示 `… 还有 N 行（{键位} 展开）`、错误态（类别色 + 末尾 `✗` + 正文红）与不变式「折叠/展开只改正文，不改标题」。
+- 文档与最终行为/配色逐条对齐（以代码为真源）：契约写明唯一灰 + 身份色 + 状态三色 + 类别色 + 装饰/图表例外、块标题格式与目标规则、降级顺序（`N 行 → 耗时 → 截短目标 → 去目标`）、预览行数表（工具 / web 3、思考 4、压缩/分支摘要 4、`!` 20、技能最多 3 个 visual rows）、统一提示 `… 还有 N 行（{键位} 展开）`、错误态（类别色 + 末尾 `✘` + 正文红）与不变式「折叠/展开只改正文，不改标题」。
 - 术语统一：`GLOSSARY.md` 的「目标（target）」校正为与 `tool-target.ts` 一致；文档统一用「已载」，不再出现旧说法「已加载」。
 - 修正 README / 模块 README 与代码脱节的描述：`FEATURES` 清单补齐 `themePalette` / `historyPanel` / `commandLabels`；`theme-palette.ts` 去掉「未接线」旧注记；状态栏阈值配色改正为「上下文 <70 绿 / <90 橙 / ≥90 红、命中率 ≥90% 成功绿」（旧文档误写「青/黄/红」）；输入框边框注明为思考档位专用 `THINKING_BORDER_*`（青/黄/红），不与状态三色混。
 - 最终配色一句话：唯一灰 `PALETTE_MUTED`、主色 `PALETTE_ACCENT`、用户金 `PALETTE_USER`、状态三色 `PALETTE_OK/WARN/BAD`、思考 `PALETTE_THINK`、工具两族 `PALETTE_TOOL_CORE/TOOL_REGISTERED`、摘要/技能 `PALETTE_SUMMARY`；装饰/图表（启动页 logo·珊瑚、历史胭脂红、`/context` 分类图表、扫光、呼吸）为显式例外，值不变。
@@ -190,7 +190,7 @@
   （`visualRowCount()`），一整段无换行的思考/日志不会报「还有 0 行」。运行中的尾窗不打提示
   （内容还在增长，跳动的行数每帧都会闪）。
 - 运行中文案统一中文省略号：`执行中…`、`思考中…`、`(等待中…)`、`(执行中…)`；折叠提示不再出现 `...`。
-- web 失败：标题仍是 `Search` / `Fetch`（末尾 `✗`），正文红，不再把标题换成「搜索失败 / 抓取失败」。
+- web 失败：标题仍是 `Search` / `Fetch`（末尾 `✘`），正文红，不再把标题换成「搜索失败 / 抓取失败」。
 - `!` 命令框改用 `ICON_BASH`（与 `Bash` 同族）；折叠 20 行写进契约；`!` 的边框与扫光色改用内置
   工具族色 `PALETTE_TOOL_CORE`，`!!`（不进上下文）改用唯一灰 `PALETTE_MUTED`（不再用旧 `ACCENT_GREEN`
   / `DIM_GRAY`）。其它块的换色留给 ticket 10。
@@ -234,7 +234,7 @@
   提示统一走唯一灰（`borderMuted` / `muted` / `dim` → `PALETTE_MUTED`），标题与焦点走主色
   （`accent` → `PALETTE_ACCENT`）；底部提示仍水平居中，布局与键位不变。
 - 面板内成功 / 警告 / 错误提示改用状态三色 `PALETTE_OK` / `PALETTE_WARN` / `PALETTE_BAD`：会话信息面板
-  切换模型成功（绿 `✓`）、生成中拒绝（橙 `⚠`）、切模型失败（红 `×`）。
+  切换模型成功（绿 `✔`）、生成中拒绝（橙 `⚠`）、切模型失败（红 `×`）。
 - 资源面板「已载」组改用 `PALETTE_OK`，未启用组改用唯一灰 `PALETTE_MUTED`（不再用旧工具绿 / 旧灰）。
 - `/context` 十二色图表、启动页 logo、历史分区线胭脂红、扫光高光等装饰 / 图表色确认从主题层
   「装饰 / 图表色」区取值，值保持不变（新增用例钉住「取值来源 + 值不变」）。
@@ -252,7 +252,7 @@
 - 标题过窄时按 `N 行 → 耗时 → 截短目标 → 去掉目标` 降级，1~200 列都不输出超宽行。
 - 工具标题按类别上色：内置工具（bash/powershell/read/write/edit/grep/find/ls）用
   `PALETTE_TOOL_CORE`，注册工具（codemode / web / MCP / 未知）用 `PALETTE_TOOL_REGISTERED`；
-  错误仍是「类别色 + 末尾 ✗」，文案不变。
+  错误仍是「类别色 + 末尾 ✘」，文案不变。
 - 抽出共享块标题视图 `block-header.ts`（`BlockHeaderView` / `layoutBlockHeader` /
   `blockHeaderLine`）与目标取数 `tool-target.ts`（`toolTarget` / `targetText` /
   `toolAccent` / `isCoreTool`）：工具面板经它渲染，后续思考块与技能横幅直接复用。
@@ -387,7 +387,7 @@
 ### 新增：overlay 基建 + 兼容性自检（`alt+c`）
 
 - **`overlay.ts`（overlay 面板基建）**：把「居中浮层的外框 + 滚动窗口 + 导航键 + 鼠标滚轮 + 宽度变化重排」抽成一处。外框复用 `framePanel`、视口与夹取复用 `panelViewport`/`clampScroll`；导航键做成纯函数 `overlayNavAction`（`↑↓/jk`、`PgUp/PgDn`、`Home/End`、`g/G`、`Esc/q`）。调用方只给「标题 + 行 + 可选 `rebuild(innerWidth)` + 可选 `onKey`」。
-- **`compat-check.ts`（`alt+c`）**：逐个探测扩展依赖的 pi 内部零件、能力接缝与 feature 安装计划。分组打印 `✓/~/✗/—` 状态，升级 pi 后按一次键就知道哪块增强会退回原生行为。
+- **`compat-check.ts`（`alt+c`）**：逐个探测扩展依赖的 pi 内部零件、能力接缝与 feature 安装计划。分组打印 `✔/~/✘/—` 状态，升级 pi 后按一次键就知道哪块增强会退回原生行为。
 - 说明一条边界：实例字段（`contentContainer` / `childLines.parts` / `hideThinkingBlock` / `outputPad`）在构造函数里赋值，**静态探不到**；要做只能构造真实实例并跑一次渲染，对这个"看一眼"的工具不划算，所以只覆盖静态可判的部分。
 - 新增 3 条测试：导航键映射（真实转义序列）、分组排版与汇总 + **当前 pi 上静态探测必须全绿**（升级时的回归护栏）、以及一条端到端行为测试（通过 `ctx.ui.custom` 打开 → 渲染出勾选行 → 滚动 → `Esc` 关闭）。
 - 214 用例全绿、51 模块、static-check 与 `tsc`（默认 / `--strict`）通过。
@@ -1132,7 +1132,7 @@ pi 1.6.0 起 `Component.render()` 返回 `readonly string[]`，且 `Container` �
 ### 完成后点击子代理 → 弹出"只含结论"的只读窗口
 - 新增 `subagent-result-overlay.ts`：点击已结束的子代理块，弹出一个圆角只读窗口，
   只显示**它返回给主 agent 的结论**（不含执行过程、工具调用、中间叙述）。
-  - 标题：`\uF4BE 名称 · ⏱ 耗时 · ✓`（状态标记沿用块标题那套颜色）
+  - 标题：`\uF4BE 名称 · ⏱ 耗时 · ✔`（状态标记沿用块标题那套颜色）
   - 内容按宽度折行，`↑↓ / PgUp PgDn / j k / g G` 滚动、`Esc / q` 关闭；
     行宽严格一致（边框闭环），高度稳定不随结论长短跳动。
 - 拦截方式：pi 的 `MouseRegion.handleMouse` 会**先把事件转发给子组件**，所以
@@ -1345,7 +1345,7 @@ pi 的三条压缩路径共用同一套渲染与事件，只是 `reason` 不同�
 ## [1.3.0] - 2026-11-19
 
 ### 新功能：子代理面板（subagent 工具）
-把 pi 自带 subagent 扩展的「✓✗⏳ + ─── Step ───」默认渲染收进本扩展的统一视觉
+把 pi 自带 subagent 扩展的「✔✘⏳ + ─── Step ───」默认渲染收进本扩展的统一视觉
 （Nerd Font 图标 + 着色标题 + `⎿` 滚动窗口 + BlockClock 计时），支持单个 / 并行 /
 链式三种模式。拆成三层：`subagent-data.ts`（纯函数）→ `subagent-block.ts`（块渲染）
 → `subagent-panel.ts`（窗口与入口）。

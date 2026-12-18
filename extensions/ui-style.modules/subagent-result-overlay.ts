@@ -6,7 +6,7 @@ import {
 	ICON_SUBAGENT, resultMark, resultText, statusMarkText, type SubagentResultLike,
 } from "./subagent-data.ts";
 
-/** 标题行：`󰒾 子代理 · role · ⏱ 耗时 · ✓`（状态标记沿用块标题那套颜色）。 */
+/** 标题行：`󰒾 子代理 · role · ⏱ 耗时 · ✔`（状态标记沿用块标题那套颜色）。 */
 export function childResultTitle(result: SubagentResultLike, elapsed?: string): string {
 	const timer = elapsed === undefined ? "" : `${sgr(PALETTE_MUTED)} · ${ICON_CLOCK} ${elapsed}${RESET_FG}`;
 	return (

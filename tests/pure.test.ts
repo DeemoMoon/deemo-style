@@ -717,9 +717,12 @@ test("兼容性自检：分组排版 / 汇总 / 当前 pi 上静态探测全绿"
 		{ group: "B", label: "three", ok: true },
 	];
 	const lines = formatCompatRows(rows);
+	const plainLines = lines.map(stripAnsi);
 	assert.equal(lines.filter((line) => line.includes("A")).length, 1, "分组标题只出现一次");
-	assert.ok(lines.includes("  ✓ one"));
-	assert.ok(lines.includes("  ✗ two  — 不是函数"));
+	assert.ok(plainLines.includes("  ✔ one"));
+	assert.ok(plainLines.includes("  ✘ two  — 不是函数"));
+	assert.ok(lines.some((line) => line.includes(sgr(PALETTE_OK) + "✔")));
+	assert.ok(lines.some((line) => line.includes(sgr(PALETTE_BAD) + "✘")));
 	assert.deepEqual(compatSummary(rows), { total: 3, ok: 2, failed: [rows[1]] });
 
 	// 静态探测（pi 包导出 / 原型补丁 / 实例字段）在本机安装的 pi 上必须全绿——
@@ -2127,7 +2130,7 @@ test("子代理：新版单代理 details 校验、状态行、底行与候选�
 			current: { tool: "read", target: "src/index.ts" },
 			recent: { tool: "grep", target: "src", status: "failed" },
 		}).map((row) => `${row.mark} ${row.text}`),
-		["… 当前：Read · src/index.ts", "✗ 最近：Grep · src"],
+		["… 当前：Read · src/index.ts", "✘ 最近：Grep · src"],
 	);
 	assert.deepEqual(progressRows({ role: "reviewer", status: "running", phase: "child" }).map((row) => row.text), ["等待子 Pi"]);
 
@@ -3199,21 +3202,22 @@ test("layoutBlockHeader：按行数 → 耗时 → 身份降级，1~200 列都�
 	assert.deepEqual(layoutBlockHeader(1, spec, parts), {});
 });
 
-test("blockHeaderLine：错误只追加 ✗，标题色不变（类别色）", () => {
+test("blockHeaderLine：错误只追加 ✘，标题色不变（类别色）", () => {
 	const spec = { icon: "\uF489", label: "Bash", accent: PALETTE_TOOL_CORE };
 	const plain = blockHeaderLine(spec, layoutBlockHeader(80, spec, {}), { running: false });
 	const failed = blockHeaderLine(spec, layoutBlockHeader(80, spec, {}, { error: true }), { running: false });
-	assert.ok(stripAnsi(failed).includes("Bash ✗"), `错误标记紧跟工具名：${stripAnsi(failed)}`);
-	assert.equal(stripAnsi(plain).includes("✗"), false);
+	assert.ok(stripAnsi(failed).includes("Bash ✘"), `错误标记紧跟工具名：${stripAnsi(failed)}`);
+	assert.equal(stripAnsi(plain).includes("✘"), false);
 	const fg = (line: string) => line.match(/\x1b\[38;2;(\d+;\d+;\d+)m/u)?.[1];
 	assert.equal(fg(failed), fg(plain), "错误不改标题色");
 	assert.equal(fg(failed), PALETTE_TOOL_CORE.join(";"));
+	assert.ok(failed.includes(sgr(PALETTE_BAD) + " ✘"), "错误标记用错误红");
 });
 
-test("layoutBlockHeader：错误态的 ` ✗` 计入宽度预算，窄宽也不超宽", () => {
+test("layoutBlockHeader：错误态的 ` ✘` 计入宽度预算，窄宽也不超宽", () => {
 	const spec = { icon: "\uF489", label: "Bash", accent: PALETTE_TOOL_CORE };
 	const parts = { clock: "1.2s", lines: "20 行" };
-	for (let width = visibleWidth(UI_INDENT) + visibleWidth("\uF489 Bash ✗"); width <= 200; width++) {
+	for (let width = visibleWidth(UI_INDENT) + visibleWidth("\uF489 Bash ✘"); width <= 200; width++) {
 		const layout = layoutBlockHeader(width, spec, parts, { error: true });
 		const line = stripAnsi(blockHeaderLine(spec, layout, { running: false }));
 		assert.ok(visibleWidth(UI_INDENT + line) <= width, `width=${width} 错误态超宽：${line}`);
@@ -3304,7 +3308,7 @@ test("摘要块：压缩标题用压缩色 PALETTE_COMPACTION，分支摘要仍�
 	assert.ok(!branch.includes("177;142;250"), "不再用旧的紫色 ACCENT_VIOLET");
 });
 
-test("子代理：标题用注册工具色、任务行用警告色、状态标记用状态三色（保留压暗）", async () => {
+test("子代理：标题用注册工具色、任务行用警告色、成功/失败状态用成功绿/错误红", async () => {
 	const {
 		subagentTitle, statusMarkText, TASK_TEXT_RGB, ACCENT_SUBAGENT,
 	} = await import("../extensions/ui-style.modules/subagent-data.ts");
@@ -3313,8 +3317,8 @@ test("子代理：标题用注册工具色、任务行用警告色、状态标�
 	assert.ok(title.includes(sgr(PALETTE_TOOL_REGISTERED)), `标题应用注册工具色：${JSON.stringify(title)}`);
 	assert.deepEqual(TASK_TEXT_RGB, PALETTE_WARN, "任务行 = 警告色");
 	const dim = (rgb: typeof PALETTE_OK) => mixRgb(rgb, [0, 0, 0], 0.25);
-	assert.ok(statusMarkText({ kind: "ok" }).includes(sgr(dim(PALETTE_OK))));
-	assert.ok(statusMarkText({ kind: "fail" }).includes(sgr(dim(PALETTE_BAD))));
+	assert.ok(statusMarkText({ kind: "ok" }).includes(sgr(PALETTE_OK) + "✔"));
+	assert.ok(statusMarkText({ kind: "fail" }).includes(sgr(PALETTE_BAD) + "✘"));
 	assert.ok(statusMarkText({ kind: "running" }).includes(sgr(dim(PALETTE_WARN))));
 	assert.ok(!statusMarkText({ kind: "running" }).includes(sgr(dim(PALETTE_TOOL_REGISTERED))));
 });

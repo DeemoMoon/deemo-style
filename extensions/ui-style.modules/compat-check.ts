@@ -7,7 +7,7 @@
  * 这个面板把假设逐条列出来打勾，升级后一眼看出坏在哪。
  *
  * 探测都是**静态**的（`typeof proto.method === "function"`、`typeof pi.on === "function"`），
- * 不构造实例、不改任何东西。拿不到的东西标 ✗ 并写出原因，方便对照 pi 的 CHANGELOG。
+ * 不构造实例、不改任何东西。拿不到的东西标 ✘ 并写出原因，方便对照 pi 的 CHANGELOG。
  */
 
 import * as Pi from "@earendil-works/pi-coding-agent";
@@ -30,7 +30,7 @@ import * as Tui from "@earendil-works/pi-tui";
 const Loader = Tui.Loader;
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { openOverlay } from "./overlay.ts";
-import { FEATURES } from "./theme.ts";
+import { FEATURES, PALETTE_BAD, PALETTE_OK, RESET_FG, sgr } from "./theme.ts";
 import {
 	assistantPrototype,
 	bashExecutionPrototype,
@@ -52,7 +52,7 @@ export interface CompatRow {
 	ok: boolean;
 	/** 失败时的原因（"不是函数" / "字段不存在"），成功时为空。 */
 	detail?: string;
-	/** 能力层状态；旧的静态探测行不填写，保持原有 ✓/✗ 语义。 */
+	/** 能力层状态；旧的静态探测行不填写，保持原有 ✔/✘ 语义。 */
 	status?: "ready" | "degraded" | "blocked" | "disabled" | "unknown";
 }
 
@@ -231,7 +231,7 @@ export function compatSummary(rows: readonly CompatRow[]): { total: number; ok: 
 	return { total: rows.length, ok: rows.length - failed.length, failed };
 }
 
-/** 把探测结果排成面板行：分组小标题 + `✓/✗ 名字 — 原因`。 */
+/** 把探测结果排成面板行：分组小标题 + `✔/✘ 名字 — 原因`。 */
 export function formatCompatRows(rows: readonly CompatRow[]): string[] {
 	const lines: string[] = [];
 	let group: string | undefined;
@@ -246,7 +246,7 @@ export function formatCompatRows(rows: readonly CompatRow[]): string[] {
 				? "—"
 				: entry.status === "unknown"
 					? "?"
-					: entry.ok ? "✓" : "✗";
+					: entry.ok ? `${sgr(PALETTE_OK)}✔${RESET_FG}` : `${sgr(PALETTE_BAD)}✘${RESET_FG}`;
 		const detail = entry.detail === undefined ? "" : `  — ${entry.detail}`;
 		lines.push(`  ${mark} ${entry.label}${detail}`);
 	}

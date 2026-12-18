@@ -198,8 +198,8 @@ const DIM_BLACK: Rgb = [0, 0, 0];
 const MARK_COLORS: Record<StatusKind, Rgb> = {
 	queued: mixRgb(PALETTE_TOOL_REGISTERED, DIM_BLACK, MARK_DIM),
 	running: mixRgb(PALETTE_WARN, DIM_BLACK, MARK_DIM),
-	ok: mixRgb(PALETTE_OK, DIM_BLACK, MARK_DIM),
-	fail: mixRgb(PALETTE_BAD, DIM_BLACK, MARK_DIM),
+	ok: PALETTE_OK,
+	fail: PALETTE_BAD,
 	cancelled: mixRgb(PALETTE_SEARCH_INACTIVE, DIM_BLACK, MARK_DIM),
 };
 
@@ -217,7 +217,7 @@ export function statusMarkGlyph(mark: StatusMark): string {
 	if (mark.kind === "queued") return "○";
 	if (mark.kind === "cancelled") return "⊘";
 	if (mark.kind === "running") return ICON_STATUS_RUNNING;
-	return mark.kind === "ok" ? "✓" : "✗";
+	return mark.kind === "ok" ? "✔" : "✘";
 }
 
 export function statusMarkText(mark: StatusMark): string {
@@ -272,8 +272,8 @@ export function progressRows(progress: SubagentProgressLike): SubagentStatusRow[
 	else rows.push({ mark: "…", color: warn, text: "等待子 Pi" });
 	if (progress.recent) {
 		rows.push(progress.recent.status === "completed"
-			? { mark: "✓", color: PALETTE_OK, text: `最近：${activityLabel(progress.recent)}` }
-			: { mark: "✗", color: PALETTE_BAD, text: `最近：${activityLabel(progress.recent)}` });
+			? { mark: "✔", color: PALETTE_OK, text: `最近：${activityLabel(progress.recent)}` }
+			: { mark: "✘", color: PALETTE_BAD, text: `最近：${activityLabel(progress.recent)}` });
 	}
 	return rows;
 }

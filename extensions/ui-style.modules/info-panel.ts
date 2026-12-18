@@ -515,7 +515,7 @@ class SessionInfoPanel implements Component {
 				// ctx.model 追上前用本地权威值（副作用必须留在 run 里）
 				if (ok) this.modelOverride = target;
 				return ok
-					? `${fg24(PALETTE_OK, `✓ 已切换到 ${target.id}`)}${RESET_FG}`
+					? `${fg24(PALETTE_OK, `✔ 已切换到 ${target.id}`)}${RESET_FG}`
 					: `${fg24(PALETTE_BAD, `× ${target.provider} 未配置凭据，模型未切换`)}${RESET_FG}`;
 			});
 			return;
@@ -524,7 +524,7 @@ class SessionInfoPanel implements Component {
 		// 思考分支是同步的，但 onSelect 已置 busy，经 withBusy 走一遍正好复位
 		await this.withBusy(() => {
 			this.pi.setThinkingLevel(value as Parameters<ExtensionAPI["setThinkingLevel"]>[0]);
-			return `${fg24(PALETTE_OK, `✓ 思考强度 → ${value}`)}${RESET_FG}`;
+			return `${fg24(PALETTE_OK, `✔ 思考强度 → ${value}`)}${RESET_FG}`;
 		});
 	}
 
@@ -715,7 +715,7 @@ class SessionInfoPanel implements Component {
 		this.selectAll = false;
 		await this.withBusy(() => {
 			this.pi.setSessionName(name);
-			return `${fg24(PALETTE_OK, "✓ 已更新会话名")}${RESET_FG}`;
+			return `${fg24(PALETTE_OK, "✔ 已更新会话名")}${RESET_FG}`;
 		});
 	}
 
@@ -757,7 +757,7 @@ class SessionInfoPanel implements Component {
 				);
 				if (ok) this.modelOverride = target;
 				return ok
-					? `${fg24(PALETTE_OK, `✓ 已切换到 ${target.id}`)}${RESET_FG}`
+					? `${fg24(PALETTE_OK, `✔ 已切换到 ${target.id}`)}${RESET_FG}`
 					: `${fg24(PALETTE_BAD, `× ${target.provider} 未配置凭据，模型未切换`)}${RESET_FG}`;
 			});
 			return;
@@ -773,7 +773,7 @@ class SessionInfoPanel implements Component {
 		const next = levels[(Math.max(0, current) + direction + levels.length) % levels.length]!;
 		await this.withBusy(() => {
 			this.pi.setThinkingLevel(next as Parameters<ExtensionAPI["setThinkingLevel"]>[0]);
-			return `${fg24(PALETTE_OK, `✓ 思考强度 → ${next}`)}${RESET_FG}`;
+			return `${fg24(PALETTE_OK, `✔ 思考强度 → ${next}`)}${RESET_FG}`;
 		});
 	}
 

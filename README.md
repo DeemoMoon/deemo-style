@@ -186,7 +186,7 @@ export const FEATURES = {
 - 扩展会给 pi 的 `AssistantMessageComponent` / `UserMessageComponent` / `SkillInvocationMessageComponent` /
   `BashExecutionComponent` / 两个摘要块 / `Loader` / `CustomEditor` 打原型补丁。pi 大版本升级后如果内部结构变了，
   能力计划会**按 feature 跳过不可安装的增强，并保留 pi 原生行为**；运行时补丁异常也会尽力清理半套槽位，
-  不炸 TUI。升级后先按 `alt+c` 看「兼容性自检」，`~` 表示降级，`✗` 表示阻塞，`—` 表示开关关闭。
+  不炸 TUI。升级后先按 `alt+c` 看「兼容性自检」，`~` 表示降级，`✘` 表示阻塞，`—` 表示开关关闭。
 - 信息面板的模型/思考改动**不会持久化**（pi 的扩展 API 没有 `persist`）。
 - 鼠标在 tmux / zellij 下不上报"纯移动"，但点击和滚轮正常。
 - 本扩展默认折叠思考块；pi 设置里的 `hideThinkingBlock: false` 在扩展启用期间会被默认折叠覆盖，

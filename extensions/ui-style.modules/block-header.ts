@@ -3,7 +3,7 @@
  *
  * 工具面板、思考块、技能横幅都从这里取标题（`blockTitle()` 只管上色与扫光，
  * 这里管排版与降级）。工具 target 由内容窗口渲染，不重复进入标题；任何宽度都不输出超宽行。
- * 普通错误态沿用 ` ✗`；结构化标题可带结束摘要和独立的可点击尾段，不改变类别色。
+ * 普通错误态追加错误红的 ` ✘`；结构化标题可带结束摘要和独立的可点击尾段，不改变类别色。
  */
 
 import { visibleWidth, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
@@ -42,7 +42,7 @@ export interface BlockHeaderRenderOptions {
 	/** running 时整行扫光（需要 startedAt）。 */
 	running: boolean;
 	startedAt?: number;
-	/** 错误：只在标题末尾加 ` ✗`，不改文案、不改类别色。 */
+	/** 错误：在标题追加错误红的 ` ✘`，不改文案、不改类别色。 */
 	error?: boolean;
 }
 
@@ -65,7 +65,7 @@ export function layoutBlockHeader(
 ): BlockHeaderLayout {
 	const avail = Math.max(0, width - UI_INDENT_WIDTH);
 	const errorMark = options.error === true && parts.summary === undefined;
-	const headWidth = visibleWidth(headText(spec)) + (errorMark ? visibleWidth(" ✗") : 0);
+	const headWidth = visibleWidth(headText(spec)) + (errorMark ? visibleWidth(" ✘") : 0);
 	const withError = (layout: BlockHeaderLayout): BlockHeaderLayout => errorMark ? { ...layout, errorMark: true } : layout;
 	const fits = (layout: BlockHeaderLayout): boolean =>
 		avail >=
@@ -101,13 +101,13 @@ export function blockHeaderLine(
 	layout: BlockHeaderLayout,
 	options: Pick<BlockHeaderRenderOptions, "running" | "startedAt">,
 ): string {
-	const label = layout.errorMark ? `${spec.label} ✗` : spec.label;
 	return blockTitle({
 		icon: spec.icon,
-		label,
+		label: spec.label,
 		accent: spec.accent,
 		running: options.running,
 		startedAt: options.startedAt,
+		...(layout.errorMark ? { errorMark: true } : {}),
 		extras: [
 			layout.clock === undefined ? undefined : `${ICON_CLOCK} ${layout.clock}`,
 			layout.lines,
