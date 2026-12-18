@@ -17,7 +17,6 @@ import type {
 	ReadonlyFooterDataProvider,
 	Theme,
 } from "@earendil-works/pi-coding-agent";
-import { execFile } from "node:child_process";
 import {
 	CHROME_LEFT_PAD,
 	chromeLine,
@@ -56,6 +55,7 @@ import {
 } from "./skill-status.ts";
 // 注意：缓存命中率是"越高越好"，用 hitRateText（levelOf 是"越高越糟"，别混）
 import { contextPercentRgb, hitRateText, renderContextBar } from "./context-bar.ts";
+import { GIT_STATUS_TTL_MS, GitStatusPoller } from "./git-status-poller.ts";
 
 /** 色条最少显示 25 格；极窄终端仍允许按现有文案降级。 */
 const MIN_BAR_CELLS = 25;
@@ -65,29 +65,6 @@ const MIN_BAR_CELLS = 25;
  * 左有 CHROME_LEFT_PAD=1、右有这 1 列，两边各留一列）；最后一列空白由终端 2K 清掉。
  */
 const STATUS_RIGHT_PAD = 1;
-
-/**
- * git 状态的缓存时长：避免每帧都 fork 一个 git 进程。
- * 任务期间可以频繁重绘，但缓存未过期时不再启动 git 子进程；失败时用更长的重试间隔。
- */
-const GIT_STATUS_TTL_MS = 4000;
-/** git status 失败/超时后的重试间隔（避免大仓库持续 fork+kill 循环）。 */
-const GIT_STATUS_ERROR_TTL_MS = 15_000;
-
-interface GitStatus {
-	changed: number;
-	ahead: number;
-	behind: number;
-}
-
-function parseGitStatus(output: string): GitStatus {
-	const lines = output.split(/\r?\n/);
-	const header = lines[0]?.startsWith("## ") ? lines[0].slice(3) : "";
-	const changed = lines.slice(1).filter((line) => line.trim() !== "").length;
-	const ahead = Number(/ahead (\d+)/.exec(header)?.[1] ?? 0);
-	const behind = Number(/behind (\d+)/.exec(header)?.[1] ?? 0);
-	return { changed, ahead, behind };
-}
 
 /**
  * 组装 “Ctx 文案 + ▣▣❑❑ 连排色条”，宽度恰好填满 zone 列（右边缘严格对齐）。
@@ -166,20 +143,6 @@ class StatusLineFooter implements Component {
 	/** 第二行 `Skill(已载/启用)` 的计数；undefined = 不显示。 */
 	private skillCounts: SkillCounts | undefined;
 
-	/** git 状态缓存（undefined = 还没拿到）。 */
-	private gitStatusValue: GitStatus | null | undefined;
-	private gitStatusCwd: string | undefined;
-	private gitStatusAt = 0;
-	private gitStatusPending = false;
-	/** 飞行中 git 请求的序号：只有"当前这位"回来才允许复位 pending。 */
-	private gitStatusPendingId = 0;
-	/** 请求序号自增源。 */
-	private gitStatusSeq = 0;
-	/** 上一次 git status 是否失败/超时：失败后用更长的重试间隔。 */
-	private gitStatusFailed = false;
-	/** footer 被 pi 移除后，异步 git 回调不能再写缓存或请求重绘。 */
-	private disposed = false;
-
 	// 显式字段：不用 TS“参数属性”写法（不可擦除语法，node 的 strip-only / tsc `--erasableSyntaxOnly` 都会报错）。
 	private readonly tui: TUI;
 	private readonly theme: Theme;
@@ -187,6 +150,7 @@ class StatusLineFooter implements Component {
 	private readonly ctx: ExtensionContext;
 	private readonly getThinkingLevel: () => string;
 	private readonly unsubscribeBranch: () => void;
+	private readonly gitPoller: GitStatusPoller;
 
 	constructor(
 		tui: TUI,
@@ -202,6 +166,12 @@ class StatusLineFooter implements Component {
 		this.ctx = ctx;
 		this.getThinkingLevel = getThinkingLevel;
 		this.unsubscribeBranch = unsubscribeBranch;
+		this.gitPoller = new GitStatusPoller({
+			onUpdate: () => {
+				this.revision += 1;
+				this.tui.requestRender();
+			},
+		});
 		this.refresh(false);
 	}
 
@@ -244,8 +214,7 @@ class StatusLineFooter implements Component {
 	}
 
 	dispose(): void {
-		this.disposed = true;
-		this.gitStatusPending = false;
+		this.gitPoller.dispose();
 		this.unsubscribeBranch();
 	}
 
@@ -262,18 +231,21 @@ class StatusLineFooter implements Component {
 	}
 
 	/**
-	 * 第二行：左侧会话名 • git • 目录，右侧 `Skill(已载/启用)`，与 Ctx 区域右缘对齐。
-	 * 目录过长时先收缩；放不下左侧、间距和完整技能计数时隐藏技能计数。
+	 * 第二行：左侧会话名 • git • 目录，右侧 `Skill(已载/启用)` 从上方 Ctx 文案的起始列开始。
+	 * 未显示上下文文案，或对齐后放不下完整技能计数时，给左侧保留整行。
 	 */
 	private renderInfoLine(
 		headParts: readonly string[],
 		innerWidth: number,
 		separator: string,
+		ctxColumn: number | undefined,
 	): string {
 		const skillTail = this.skillCounts === undefined ? "" : formatSkillCounts(this.skillCounts);
 		const skillWidth = visibleWidth(skillTail);
-		const showSkills = skillWidth > 0 && skillWidth + 1 < innerWidth;
-		const baseBudget = showSkills ? innerWidth - skillWidth - 1 : innerWidth;
+		const skillColumn = ctxColumn !== undefined && ctxColumn >= 2 && skillWidth > 0 && ctxColumn + skillWidth <= innerWidth
+			? ctxColumn
+			: undefined;
+		const baseBudget = skillColumn === undefined ? innerWidth : skillColumn - 1;
 
 		const head = headParts.filter((part) => part !== "").join(separator);
 		const headWidth = visibleWidth(head);
@@ -284,73 +256,7 @@ class StatusLineFooter implements Component {
 		);
 		let base = [head, cwdLine].filter((part) => part !== "").join(separator);
 		if (visibleWidth(base) > baseBudget) base = truncateBold(base, baseBudget);
-		return showSkills ? `${fitToWidth(base, baseBudget + 1)}${skillTail}` : base;
-	}
-
-	/**
-	 * 异步读取 `git status`，最多每 GIT_STATUS_TTL_MS 刷新一次；
-	 * 失败/超时后退避到 GIT_STATUS_ERROR_TTL_MS。
-	 */
-	private gitStatus(cwd: string): GitStatus | null | undefined {
-		const now = Date.now();
-		if (this.gitStatusCwd !== cwd) {
-			this.gitStatusCwd = cwd;
-			this.gitStatusValue = undefined;
-			this.gitStatusAt = 0;
-			// 退避是「上一个 cwd 的 git 坏了」的意思，换目录后不该继承。
-			// （value=undefined 已保证立刻重取，这里只是不让新目录的后续轮询
-			// 继续沿用 15s 的错误间隔。）
-			this.gitStatusFailed = false;
-			// 旧 cwd 的请求可能还在飞：它的回调会因为 cwd 不匹配而早退，
-			// 如果不在这里清掉 pending，就再也没有机会发新请求了（永久卡住）。
-			this.gitStatusPending = false;
-			this.gitStatusPendingId = 0;
-		}
-
-		const ttl = this.gitStatusFailed ? GIT_STATUS_ERROR_TTL_MS : GIT_STATUS_TTL_MS;
-		const stale = this.gitStatusValue === undefined || now - this.gitStatusAt >= ttl;
-		if (!this.gitStatusPending && stale) {
-			this.gitStatusPending = true;
-			// 序号：回调只清"自己那一份" pending，避免旧 cwd 的迟到回调把新请求的标志清掉
-			// （那会让新 cwd 下一帧重复 fork 一次 git）。
-			const requestId = ++this.gitStatusSeq;
-			this.gitStatusPendingId = requestId;
-			// 闭包捕获发起时的 cwd，回调写入前比对（见下方校验）。
-			const requestCwd = cwd;
-			execFile(
-				"git",
-				["status", "--porcelain=v1", "-b"],
-				{ cwd, encoding: "utf8", timeout: 1500, windowsHide: true },
-				(error, stdout) => {
-					// footer 已被 pi 移除（/reload、换会话、退出）：回调只清理自己，不再重绘。
-					if (this.disposed) return;
-					// 写入前校验 cwd：git 回调回来时会话可能已切目录，
-					// 过期结果直接丢弃（也不重绘，新 cwd 会重新发起请求）。
-					if (this.gitStatusCwd !== requestCwd) {
-						// 过期结果：丢掉自己的 pending（仅当仍是我们这一份），
-						// 否则新 cwd 的请求标志会被误清、下一帧重复 fork。
-						if (this.gitStatusPendingId === requestId) {
-							this.gitStatusPending = false;
-							this.gitStatusPendingId = 0;
-						}
-						return;
-					}
-					if (this.gitStatusPendingId === requestId) {
-						this.gitStatusPending = false;
-						this.gitStatusPendingId = 0;
-					}
-					this.gitStatusAt = Date.now();
-					this.gitStatusFailed = Boolean(error);
-					// 失败也会改变显示内容（原来的 "main ↑2 *" 要退回 "main"），
-					// 所以两条路径都要失效缓存并重绘一次；revision 只 bump 一次。
-					this.gitStatusValue = error ? null : parseGitStatus(stdout);
-					this.revision += 1;
-					this.tui.requestRender();
-				},
-			);
-		}
-
-		return this.gitStatusValue;
+		return skillColumn === undefined ? base : `${fitToWidth(base, skillColumn)}${skillTail}`;
 	}
 
 	/**
@@ -453,6 +359,7 @@ class StatusLineFooter implements Component {
 		const rightWidth = ctxRight !== undefined ? visibleWidth(ctxRight) : 0;
 		// 中间空白 = 总宽 − 左宽 − 右宽；右块因此贴右边缘。
 		const gap = Math.max(1, innerWidth - halfWidth - rightWidth);
+		const ctxColumn = ctxRight === undefined ? undefined : halfWidth + gap;
 		const line1 =
 			ctxRight !== undefined ? `${metaSafe}${" ".repeat(gap)}${ctxRight}` : metaSafe;
 
@@ -462,7 +369,7 @@ class StatusLineFooter implements Component {
 
 		if (branch) {
 			let git = branch;
-			const status = this.gitStatus(rawCwd);
+			const status = this.gitPoller.read(rawCwd);
 			if (status) {
 				if (status.ahead > 0) git += ` ↑${status.ahead}`;
 				if (status.behind > 0) git += ` ↓${status.behind}`;
@@ -471,7 +378,7 @@ class StatusLineFooter implements Component {
 			line2Parts.push(text(git));
 		}
 
-		const line2 = this.renderInfoLine(line2Parts, innerWidth, separator);
+		const line2 = this.renderInfoLine(line2Parts, innerWidth, separator, ctxColumn);
 
 		const lines = [line1, line2];
 
@@ -480,7 +387,7 @@ class StatusLineFooter implements Component {
 			lines.push(truncateToWidth(text(statusText), innerWidth, "..."));
 		}
 
-		// 前两行右边缘严格对齐；整行加粗；最后统一加上左边缩进。
+		// 前两行填满同一宽度；整行加粗；最后统一加上左边缩进。
 		const result = lines.map((entry, index) => {
 			const fitted = fitToWidth(entry, index < 2 ? target : innerWidth);
 			return chromeLine(fitted);
@@ -519,8 +426,8 @@ export function setupStatusline(pi: ExtensionAPI, onTui?: (tui: TUI) => void): v
 	});
 
 	pi.on("session_shutdown", () => {
-		// 释放 onBranchChange 订阅与 git 回调：否则 disposed 永远 false，旧回调仍会对
-		// 已销毁的 TUI requestRender，切会话 / reload 越积越多。
+		// 释放 onBranchChange 订阅并 dispose git 轮询器：旧回调不再写缓存或重绘，
+		// 切会话 / reload 不会越积越多。
 		footer?.dispose();
 		footer = undefined;
 	});

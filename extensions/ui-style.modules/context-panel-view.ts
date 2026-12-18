@@ -8,11 +8,9 @@
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { CONTEXT_PART_COLORS } from "./context-breakdown.ts";
+import { CONTEXT_CATEGORY_COLORS, type ContextCategoryKey } from "./context-contract.ts";
 import { PALETTE_MUTED, fg24 } from "./theme.ts";
 import { formatTokens, tokText } from "./text.ts";
-
-export type ContextCategoryKey = "system" | "files" | "tools" | "toolResults" | "skills" | "messages" | "other" | "upstream";
 
 export interface ContextItemInput {
 	label: string;
@@ -62,6 +60,7 @@ export interface ContextPanelModel {
 	reportedInputTokens?: number;
 	percent: number;
 	categories: ContextCategoryModel[];
+	upstream?: ContextCategoryModel;
 	reserveTokens: number | null;
 	reservePercent: number;
 	reserveCells: number;
@@ -74,17 +73,6 @@ export interface ContextPanelModel {
 	detailNote?: string;
 	calibrated?: boolean;
 }
-
-const CATEGORY_COLORS: Record<ContextCategoryKey, readonly [number, number, number]> = {
-	system: CONTEXT_PART_COLORS.system,
-	files: CONTEXT_PART_COLORS.project,
-	tools: CONTEXT_PART_COLORS.tools,
-	toolResults: CONTEXT_PART_COLORS.toolResult,
-	skills: CONTEXT_PART_COLORS.skills,
-	messages: CONTEXT_PART_COLORS.user,
-	other: CONTEXT_PART_COLORS.other,
-	upstream: CONTEXT_PART_COLORS.other,
-};
 
 // 网格 16 列 × 9 行：行数与右侧汇总（七类 + 可选 upstream + 预留 + 剩余）齐平。
 const GRID_COLS = 16;
@@ -112,10 +100,10 @@ export function largestRemainder(weights: readonly number[], total: number): num
 
 export function buildContextPanelModel(input: ContextPanelInput): ContextPanelModel {
 	const windowTokens = Math.max(0, input.windowTokens);
-	// 七类固定输出（即使某类为 0 也保留）；upstream 由快照层按需追加。
+	// 七类固定输出（即使某类为 0 也保留）；upstream 单独存放，不进入七类排序/网格。
 	const categories = input.categories;
 	const baseTokens = input.usedTokens;
-	const models: ContextCategoryModel[] = categories.map((category) => {
+	const toModel = (category: ContextCategoryInput): ContextCategoryModel => {
 		const tokens = category.unverified ? 0 : (category.tokens ?? Math.ceil((category.chars ?? 0) / 4));
 		return {
 			key: category.key,
@@ -128,7 +116,10 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 			unverified: category.unverified,
 			unknown: category.unknown,
 		};
-	});
+	};
+	const models = categories.filter((category) => category.key !== "upstream").map(toModel);
+	const upstreamInput = categories.find((category) => category.key === "upstream");
+	const upstream = upstreamInput ? toModel(upstreamInput) : undefined;
 	models.sort((a, b) => b.tokens - a.tokens || a.key.localeCompare(b.key));
 
 	const cellsOf = (tokens: number) => windowTokens > 0 ? Math.min(GRID_CELLS, Math.round(tokens * GRID_CELLS / windowTokens)) : 0;
@@ -156,8 +147,8 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 	for (let i = 0; i < reserveCells; i += 1) grid.push(-1);
 	while (grid.length < GRID_CELLS) grid.push(-2);
 
-	const freeTokens = baseTokens === null ? 0 : Math.max(0, windowTokens - baseTokens - (reserveTokens ?? 0));
-	models.forEach((model) => {
+	const freeTokens = baseTokens === null ? 0 : Math.max(0, windowTokens - baseTokens);
+	for (const model of [...models, ...(upstream ? [upstream] : [])]) {
 		const category = categories.find((entry) => entry.key === model.key)!;
 		const items = model.unverified ? [] : [...category.items]
 			.map((item) => ({ ...item, tokens: item.tokens ?? Math.ceil((item.chars ?? 0) / 4), chars: item.chars ?? 0 }))
@@ -187,7 +178,7 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 			});
 		}
 		model.items = converted;
-	});
+	}
 
 	return {
 		windowTokens,
@@ -195,6 +186,7 @@ export function buildContextPanelModel(input: ContextPanelInput): ContextPanelMo
 		reportedInputTokens: input.reportedInputTokens,
 		percent: windowTokens > 0 && baseTokens !== null ? (baseTokens / windowTokens) * 100 : 0,
 		categories: models,
+		upstream,
 		reserveTokens,
 		reservePercent,
 		reserveCells,
@@ -222,8 +214,8 @@ function gridLines(model: ContextPanelModel, theme: Theme): string[] {
 		if (index === -2) return theme.fg("dim", "⛶");
 		if (index === -3) return " ";
 		const key = model.categories[index]?.key;
-		if (!key) return theme.fg("dim", "⛶");
-		return fg24(CATEGORY_COLORS[key], "⛁");
+		if (!key || key === "upstream") return theme.fg("dim", "⛶");
+		return fg24(CONTEXT_CATEGORY_COLORS[key], "⛁");
 	};
 	const lines: string[] = [];
 	for (let row = 0; row < GRID_ROWS; row += 1) {
@@ -235,16 +227,20 @@ function gridLines(model: ContextPanelModel, theme: Theme): string[] {
 }
 
 function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
-	const lines = model.categories.map((category) => {
-		const swatch = fg24(CATEGORY_COLORS[category.key], "⛁");
+	const summaryText = (category: ContextCategoryModel): string => {
 		const size = category.unverified
 			? "未核实"
 			: category.unknown
 				? (category.tokens > 0 ? `≈${formatTokens(category.tokens)}+未知` : "未知")
 				: `≈${tokText(category.tokens)}`;
 		const percent = category.unverified || (category.unknown && category.tokens === 0) ? "--" : `≈${pct(category.percent)}`;
-		return `${swatch} ${padRight(category.label, 12)}${" ".repeat(Math.max(0, 10 - visibleWidth(size)))}${size}${percent.padStart(7)}`;
+		return `${padRight(category.label, 12)}${" ".repeat(Math.max(0, 10 - visibleWidth(size)))}${size}${percent.padStart(7)}`;
+	};
+	const lines = model.categories.flatMap((category) => {
+		if (category.key === "upstream") return [];
+		return [`${fg24(CONTEXT_CATEGORY_COLORS[category.key], "⛁")} ${summaryText(category)}`];
 	});
+	if (model.upstream) lines.push(`  ${summaryText(model.upstream)}`);
 	const reserveSwatch = fg24(PALETTE_MUTED, "⛀");
 	const reserveText = model.reserveTokens === null ? "--" : formatTokens(model.reserveTokens);
 	const reservePctText = model.reserveTokens === null ? "--" : pct(model.reservePercent);
@@ -258,19 +254,12 @@ function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
 	return lines;
 }
 
-/** 三列明细的单列宽（与顶部网格块同宽，保证上下列对齐）。 */
-function columnWidthOf(width: number): number {
-	return Math.max(12, Math.floor((width - 6) / 3));
-}
-
 function detailLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
-	const lines: string[] = [model.detailNote ?? "明细（≈ 为估算）"];
-	const columnWidth = columnWidthOf(width);
+	const lines: string[] = [model.detailNote ?? "明细（≈ 为粗估）"];
 	// 每个类别按位置三列排（每行三项）。**列** = 位置列；每列内部再按
 	// 名字/大小/百分比三个字段对齐：字段宽度 = 该位置列内该字段的最长值。
 	// 列内左对齐；列与列之间固定 3 空格；字段之间固定 2 空格。
-	const split = (field: { name: string; size: string; pct: string }) => field;
-	for (const category of model.categories) {
+	for (const category of [...model.categories, ...(model.upstream ? [model.upstream] : [])]) {
 		if (category.unverified) continue;
 		const categorySize = category.unknown
 			? (category.tokens > 0 ? `≈${formatTokens(category.tokens)}+未知` : "未知")
@@ -287,22 +276,53 @@ function detailLines(model: ContextPanelModel, width: number, theme: Theme): str
 		const rows: Array<Array<{ name: string; size: string; pct: string }>> = [];
 		for (let i = 0; i < fields.length; i += 3) rows.push(fields.slice(i, i + 3));
 		const widths = [0, 1, 2].map((column) => {
-			const columnFields = rows.flatMap((row) => (row[column] ? [split(row[column]!)] : []));
+			const columnFields = rows.flatMap((row) => (row[column] ? [row[column]!] : []));
 			return {
 				name: Math.max(0, ...columnFields.map((field) => visibleWidth(field.name))),
 				size: Math.max(0, ...columnFields.map((field) => visibleWidth(field.size))),
 				pct: Math.max(0, ...columnFields.map((field) => visibleWidth(field.pct))),
 			};
 		});
+		const naturalNames = widths.map((fieldWidth) => fieldWidth.name);
+		const fixedTotal = widths.reduce((sum, fieldWidth) => sum + fieldWidth.size + fieldWidth.pct + 4, 0) + 8;
+		const availableNames = width - fixedTotal;
+		const naturalTotal = naturalNames.reduce((sum, n) => sum + n, 0);
+		const minimumNames = naturalNames.map((n) => n > 0 ? 1 : 0);
+		const minimumTotal = minimumNames.reduce<number>((sum, n) => sum + n, 0);
+		let nameBudgets: number[];
+		if (naturalTotal <= availableNames) {
+			nameBudgets = naturalNames;
+		} else if (availableNames <= minimumTotal) {
+			nameBudgets = minimumNames;
+		} else {
+			const extraAvailable = availableNames - minimumTotal;
+			const wants = naturalNames.map((n, i) => Math.max(0, n - minimumNames[i]!));
+			const totalWants = wants.reduce((sum, n) => sum + n, 0) || 1;
+			nameBudgets = naturalNames.map((n, i) => minimumNames[i]! + Math.floor((extraAvailable * wants[i]!) / totalWants));
+			let leftover = availableNames - nameBudgets.reduce((sum, n) => sum + n, 0);
+			for (let i = 0; leftover > 0 && i < nameBudgets.length; i += 1) {
+				if (nameBudgets[i]! < naturalNames[i]!) {
+					nameBudgets[i]! += 1;
+					leftover -= 1;
+				}
+			}
+		}
+		const displayRows = rows.map((row) => row.map((field, column) => {
+			const budget = nameBudgets[column]!;
+			return {
+				...field,
+				name: visibleWidth(field.name) > budget ? truncateToWidth(field.name, budget, "…") : field.name,
+			};
+		}));
+		for (const [column, fieldWidth] of widths.entries()) {
+			fieldWidth.name = Math.max(0, ...displayRows.flatMap((row) => (row[column] ? [visibleWidth(row[column]!.name)] : [])));
+		}
 		const itemText = (column: number, field: { name: string; size: string; pct: string }): string => {
-			const width = widths[column]!;
-			const name = visibleWidth(field.name) > columnWidth
-				? truncateToWidth(field.name, columnWidth, "…")
-				: field.name;
-			return `${padRight(name, Math.max(width.name, visibleWidth(name)))}  ${padRight(field.size, width.size)}  ${padRight(field.pct, width.pct)}`;
+			const fieldWidth = widths[column]!;
+			return `${padRight(field.name, fieldWidth.name)}  ${padRight(field.size, fieldWidth.size)}  ${padRight(field.pct, fieldWidth.pct)}`;
 		};
-		const columnTexts = widths.map((width) => width.name + width.size + width.pct + 4);
-		for (const row of rows) {
+		const columnTexts = widths.map((fieldWidth) => fieldWidth.name + fieldWidth.size + fieldWidth.pct + 4);
+		for (const row of displayRows) {
 			const texts = row.map((field, column) => padRight(itemText(column, field), columnTexts[column]!));
 			lines.push(`  ${texts.join("   ")}`.trimEnd());
 		}

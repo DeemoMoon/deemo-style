@@ -142,6 +142,31 @@ interface PiSelectListTheme {
 	[key: `ui-style:${string}`]: unknown;
 }
 
+export interface PiSettingsSnapshot {
+	compaction?: { reserveTokens?: number; enabled?: boolean };
+}
+
+/** 读取 ctx 上的系统提示选项；旧宿主没有该函数或抛错时返回 undefined。 */
+export function systemPromptOptions(ctx: unknown): unknown {
+	try {
+		const fn = (ctx as { getSystemPromptOptions?: () => unknown } | null)?.getSystemPromptOptions;
+		return typeof fn === "function" ? fn.call(ctx) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** 读取 pi 实例的设置快照；旧宿主没有该函数或抛错时返回 undefined。 */
+export function hostSettings(pi: unknown): PiSettingsSnapshot | undefined {
+	try {
+		const fn = (pi as { getSettings?: () => unknown } | null)?.getSettings;
+		const value = typeof fn === "function" ? fn.call(pi) : undefined;
+		return typeof value === "object" && value !== null ? value as PiSettingsSnapshot : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 export function assistantPrototype(): PiAssistantRuntime {
 	return (AssistantMessageComponent?.prototype ?? {}) as unknown as PiAssistantRuntime;
 }

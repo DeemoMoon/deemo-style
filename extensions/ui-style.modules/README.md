@@ -30,11 +30,11 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `content-version.ts` | 内容版本号（缓存键用）：`textVersion()` 用 (长度 + 64 位内容哈希) 做键的**有界 LRU**，任意位置等长改写都换号、不依赖字符串对象身份、不存全文；`newContentVersion()` 为内部自增源 |
 | `content-window.ts` | 统一块内容窗口纯函数：运行尾 4；完成态隐藏时顶部提示 + 3 尾行；无隐藏不提示；展开全文；隐藏计数按 visual rows。 |
 | `tail.ts` | `CachedView`（按宽度缓存 + 统一截宽，`cacheKey(now)` 与渲染共用一帧时间）与 `WidthKeyCache`（宽度+签名→行）；窗口策略已统一留在 `content-window.ts` |
-| `path-text.ts` | 路径显示（`shortenPathLine` 等）：目录太长时从左侧砍、保住末尾项目名；原本就单独成模块 |
+| `path-text.ts` | 路径显示（`shortenPathLine` 等）：目录太长时从左侧砍、保住末尾项目名；平台大小写判断复用 `resource-patterns.ts` |
 | `prototype-patch.ts` | **补丁槽位接缝**：`patchPrototypeSlots`/`unpatchPrototypeSlots`/`prototypeOriginal`（原型方法或共享对象上的字段，如 `theme.selectList.selectedText`）与 `patchMapSlots`/`unpatchMapSlots`（Map 条目，如主题 `fgAnsi`/`bgAnsi` 的 token）。幂等、只恢复仍归我们所有的、任何路径都清账；原值对 Map 记在模块级 WeakMap（不污染 token 表）。时序仍由 `lifecycle.ts` 管 |
 | `compaction-state.ts` | **压缩原因**（`manual` / `threshold` / `overflow`）这个会话级可变状态 + 按原因区分的文案：压缩摘要块在事件里写、输入框 Loader 指示器补丁读（Loader 拿不到结构化 reason）。以前住在 `text.ts` 的「统一动画节拍」一节下面，与节拍无关 |
 | `pi-shapes.ts` | **pi 的形状镜像（适配器层）**：`ContextUsageLike` / `UsageLike` / `ThinkingContentLike` / `InfoMessageLike` / `ToolRenderContextLike` / `ToolResultLike` / `RenderResultOptionsLike` / `KeyHintFn`，以及 `isRecord`（外部展示数据校验）、`resolveKeyHint`（优先用渲染上下文给的 keyHint，没有才退回包里的实现）、`expandKey` / `hiddenLinesHint`（折叠提示的唯一句式 `… 还有 N 行（{键位} 展开）`）。只描述外部契约，**不 import 任何业务模块** |
-| `pi-host.ts` | **pi 私有运行时接缝与能力计划**：集中保存内置组件原型、私有实例字段、pi-tui 布局树、Theme token Map、Loader / Editor 内部字段的窄形状和 accessor；提供静态能力探测与 `required` / `enhanced` / `optional` 分级的 feature 安装计划；不承载 UI 业务规则，也不把私有实现伪装成稳定公有 API |
+| `pi-host.ts` | **pi 私有运行时接缝与能力计划**：集中保存内置组件原型、私有实例字段、pi-tui 布局树、Theme token Map、Loader / Editor 内部字段的窄形状和 accessor；提供静态能力探测与 `required` / `enhanced` / `optional` 分级的 feature 安装计划；`systemPromptOptions` / `hostSettings` 也在这里读取；不承载 UI 业务规则，也不把私有实现伪装成稳定公有 API |
 | `motion.ts` | **动画层**，数分三类：**节拍**（`ANIMATION_TICK_MS`，唯一旋钮 + `subscribeAnimationTick` 的单例定时器）、**缓存粒度**（`SIGNATURE_TICK_MS` = 节拍、`SIGNATURE_TICK_FAST_MS` = 节拍 ÷2，不许出现第三个数）、**观感参数**（扫光周期、思考快照节拍、月相/呼吸/星脉冲/沙流/循环箭头）。另有标题扫光族（`shimmerPosition` / `shimmerFrame` / `shimmerText` + SGR 量化缓存），相位与标记选帧是纯函数，不为单个动画新开定时器 |
 | `panels.ts` | **工具配置与注册**：本地及 web 工具、未知兜底；write 取被写入内容、edit 提供异步 diff、web 取 query/URL。这里不再决定调用区和结果区如何分工 |
 | `panel-views.ts` | **工具块正文视图**：`ToolBodyView` 负责 `⎿` 连接符、光标与样式（含目标/状态行逐行着色、预格式化行模式与节拍刷新）；`ls` 展开为包含路径和结果的圆角虚线框（500 源行 / 800 可视行预算）；`HeaderBodyView` 负责组合标题与正文 |
@@ -59,30 +59,35 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `editor.ts` | 圆角输入框 + 输入符号 + 运行状态呼吸文案：工作中、分支摘要「摘要生成中」、压缩的「压缩上下文中 / 自动压缩中 / 溢出压缩中」及自动重试「重试中」都共用亮黄 ↔ 暗紫动画（重试保留次数/倒计时，块标题仍由 `summary-blocks.ts` 按类别着色）；圆角框的 `borderColor` 由自己按档位算（`thinkingBorderRgb()`：off 默认 / low 青 / high 黄 / max 红），pi 写入的 7 档 ramp 被忽略；输入符号 `❯`/`⌘`(`/`)/`»`(`!`) 分别用用户色/主色/内置工具色（边框色与符号色互不影响，`!` 边框仍走 `bashMode`）；命令菜单选中箭头的 `selectList.selectedText` 是槽位补丁，编辑器实例替换时立即还原，`session_shutdown` 时清理 |
 | `tps-estimator.ts` | **速度估算**（纯状态机）：流式中按 `已输出字符 × tokensPerChar` 估 tok/s、provider 给了真实 output 就取大；消息结束时用真实 output 算平均速度并校准 tokens/char（样本 <40 字符或没真实 output 不动，比例夹在 [0.12, 1.4]）；首字延迟**只记第一份**；实时速度跑够 0.5s 才显示，太快（<0.2s）不给平均速度。另有 `estimateContentChars`（文本/思考/工具参数，带总量闸门） |
 | `infobar.ts` | 输入框上方信息条；速度图标 3 档字形各配一色（≤60 橙、>60 且 ≤150 绿、>150 红，单位 tok/s）；耗时图标复用沙流 `⠁…⣿…⠁`，在任务运行或流式输出时播放，空闲回到 `⠁`，不单独上色 |
-| `statusline.ts` | 输入框下方状态栏；**第一行两端对齐**：左为模型/思考/缓存，右为上下文百分比与色条；正常宽度优先留出至少 25 格色条，极窄时降级，不要求两端等宽；第二行左为会话名/git/目录，右为 `Skill(已载/启用)`（与 Ctx 区域右缘对齐，两组互斥）。档位文字不上色，命中率只在 ≥90% 高亮，上下文百分比与色条同色 |
-| `skill-status.ts` | **状态栏与资源面板的共享技能口径**：Pi 格式的当前分支正文注入算已载，系统提示列出但未载算启用；`formatSkillCounts()` 拼 `Skill(已载/启用)`，已载取绿、未知写 `-`、双零隐藏 |
-| `context-panel.ts` | **上下文占用面板**（`/context` 命令，只读浮层，内宽默认 90、窄终端按列宽收缩）：Pi 已用估算与最近实报输入 + 16×9 网格 + 七类汇总 + 压缩预留/剩余 + 三列明细；从 `before_provider_request` 捕获发送前快照，收到助手回复后用实报输入校准，压缩/切分支/切换会话清除旧快照 |
-| `context-panel-view.ts` | 上下文面板**纯逻辑**：格子分配（最大余数）、占窗口百分比、Top 8 + 其余、明细三列；支持估算/未知/未核实和可选 `upstream` |
-| `context-snapshot.ts` | 发送前请求快照解析（OpenAI Responses / Chat Completions / Anthropic；Responses 工具声明含顶层及 `additional_tools` / `tool_search_output` 输入项）、Magpie 口径估算、实报输入校准与 `upstream` 单列 |
-| `resources-panel.ts` | **工具 / 技能 / 扩展 / MCP 面板**（`alt+r`，只读浮层）：打开时取当前分支、系统提示和可核实的扩展来源；完整扩展名单不可取，不回退磁盘扫描 |
-| `resources-panel-view.ts` | 资源面板**纯逻辑**：累计分支工具结果（含可核实的 Codemode 子调用）与 MCP 归属、技能已载/启用互斥分组、次数右对齐与窄屏截断 |
+| `git-status-poller.ts` | **状态栏 git 状态轮询**：同步 `read(cwd)` 返回缓存值，过期时后台刷新；集中 TTL（4s）、失败退避（15s）、旧 cwd 迟到回调、in-flight 去重与 `dispose()`；不依赖 TUI / theme，通过注入 `exec` / `now` / `onUpdate` 测试 |
+| `statusline.ts` | 输入框下方状态栏；**第一行两端对齐**：左为模型/思考/缓存，右为上下文百分比与色条；正常宽度优先留出至少 25 格色条，极窄时降级，不要求两端等宽；第二行左为会话名/git/目录，右为 `Skill(已载/启用)`（左对齐到 Ctx 文案起始列，两组互斥）。档位文字不上色，命中率只在 ≥90% 高亮，上下文百分比与色条同色 |
+| `skill-status.ts` | **状态栏与资源面板的共享技能证据**：从 Pi 格式的分支正文认已载，从系统提示认启用清单；状态栏右侧只数未载的启用项，`formatSkillCounts()` 拼 `Skill(已载/启用)`，已载取绿、未知写 `-`、双零隐藏 |
+| `context-panel.ts` | **上下文占用面板**（`/context` 命令，只读浮层，内宽默认 90、窄终端按列宽收缩）：Pi 已用估算与最近实报输入 + 16×9 网格 + 七类汇总 + 压缩预留/剩余 + 三列明细；事件接线到 `ContextCapture`，收到助手回复后用实报输入校准，压缩/切分支/切换会话清除旧快照 |
+| `context-panel-view.ts` | 上下文面板**纯逻辑**：格子分配（最大余数）、占窗口百分比、Top 8 + 其余、明细三列；支持估算/未知/未核实和可选 `upstream`；分类 key/颜色来自 `context-contract.ts` |
+| `context-contract.ts` | **`/context` 分类契约**：`ContextCategoryKey`、七类展示顺序、中文标签（含 `upstream`）与分类颜色映射；snapshot / panel / view 共用同一出处 |
+| `context-capture.ts` | **`/context` 捕获状态机**：`beginRequest` / `observeStreamUsage` / `completeMessage` / `view` / `reset`；集中模型匹配、原始 usage 读取、实报校准、partial 快照、失败消息与旧会话隔离 |
+| `context-snapshot.ts` | 发送前请求快照解析（OpenAI Responses / Chat Completions / Anthropic；Responses 工具声明含顶层及 `additional_tools` / `tool_search_output` 输入项）、Magpie 口径估算、实报输入校准与 `upstream` 单列；分类顺序/标签来自 `context-contract.ts` |
+| `resources-panel.ts` | **工具 / 技能 / 扩展 / MCP 面板**（`alt+r`，只读浮层）：快捷键、模型与浮窗外壳；证据读取交给 `resources-evidence.ts`，完整扩展名单不可取，不回退磁盘扫描 |
+| `resources-evidence.ts` | **资源面板宿主证据 adapter**：`collectResourceEvidence(pi, ctx)` 读取分支、系统提示，核实 MCP 来源与扩展子集；宿主 API 异常时保留未知值；`McpToolSource` 类型归它所有 |
+| `resources-panel-view.ts` | 资源面板**纯逻辑**：消费 `resources-evidence` 的证据，累计分支工具结果（含可核实的 Codemode 子调用）与 MCP 归属、技能列出启用与分支已载的并集并标绿已载项；标题靠左，明细相对标题缩进两格、MCP 工具再缩进两格，按组三列定宽排版（名称与次数间 1 空格、列间固定 2 空格）、窄屏降列，工具名截断时优先保住次数 |
 | `levels.ts` | 思考档位（顺序 / 模型能力过滤），状态栏与信息面板共用；`thinkingBorderRgb()` 给出**输入框边框**的四档颜色（off 默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红，用思考档位专用常量 `THINKING_BORDER_*`，不与状态三色共用），档位文字本身不上色 |
 | `context-bar.ts` | 上下文色条（状态栏）+ 档位阈值 / 命中率文案（`renderContextBar` / `levelOf` / `hitRateText`，子代理底行也共用）；`LEVEL_COLORS` = 成功绿/警告橙/错误红（`PALETTE_OK/WARN/BAD`），占用率 <70/<90/≥90，**整条一色不渐变**；命中率只在 ≥90% 给成功绿高亮（`hitRateAccent()`，其余中性） |
-| `context-breakdown.ts` | **上下文来源色与旧投影估算**：保留来源色和独立的投影估算用例；`/context` 只复用来源色，不用这套投影归一化结果填明细 |
 | `session-stats.ts` | **会话统计口径**（token / 费用 / 缓存命中率 / 轮次 / 用时），状态栏与信息面板共用；`collectUsageByKind()` 把 `type:"usage"` 外部用量（`pi.appendUsage` 的子代理 / cache_warm）按 kind 汇总；`createSessionStatsComputer()` / `createUsageByKindComputer()` 两个增量器（都额外校验末条，末条被就地改写立即生效） |
 | `overlay.ts` | **overlay 面板基建**：外框（复用 `framePanel`）、滚动窗口（`clampScroll`）、导航键（`↑↓/jk`、`PgUp/PgDn`、`Home/End`、`g/G`、`Esc/q`，纯函数 `overlayNavAction`）、鼠标滚轮、宽度变化时 `rebuild(innerWidth)` 重排。**尺寸与定位统一在这里**：宽度按内容（或调用方固定内宽）、高度 `min(内容, 区域−2)`、位置在「终端顶部 ~ 输入框上边框」区域里居中再上移 2 行（相对定位：`margin` 圈区域 + `row:"50%"` + `offsetY`；区域由 `overlayRegion()` 扫一帧 `getScreenLines()` 得到）。调用方只给「标题 + 行 + 可选按键 + 可选固定内宽」 |
 | `compat-check.ts` | **兼容性自检**（`alt+c`）：逐条探测扩展依赖的 pi 内部零件——包导出（`Loader`/`estimateTokens`/`keyText`…）、实例 API（`pi.on`/`registerToolRenderer`/`appendUsage`…）、ctx 与 `sessionManager`、`ctx.ui.*`、主题 token 表，以及原型补丁方法；同时展示 `pi-host.ts` 的能力接缝和 feature 安装计划（`✔` 可用、`~` 降级、`✘` 阻塞、`—` 关闭）。实例字段（`contentContainer`/`childLines.parts`）构造函数才赋值，静态探不到，标为运行时未验证 |
 | `info-panel.ts` | **会话信息面板**（`alt+i`）：带边框居中的 overlay；改会话名 / 模型（下拉 + fuzzy 过滤）/ 思考强度，支持鼠标点击（行聚焦、点模型/思考的值展开下拉、`‹ ›` 快切、双击改名、点选下拉项、滚轮）；颜色全部走主题 token（`text`/`muted`/`dim`/`accent`/`borderMuted`），跟随终端配色，并显示创建（日期+时刻）/ 累计用时 / 轮次与条目 / **Git 分支（打开时 `git rev-parse` 一次）** / 目录 / **Token（输入=prompt 含缓存读/写、输出、总计=输入+输出）** / **缓存（命中/写入/命中率）** / 费用与**来源拆分（按 usage kind：代理 / 预热…）**；上下文构成与资源清单已拆到 `/context` 与 `alt+r`；模型与思考是内联下拉 |
 | `info-panel-mouse.ts` | **鼠标命中分类**：`classifyPanelMouse(event, layout)` 把一次鼠标事件翻译成动作（滚动 / 转发给下拉 / 收下拉 / 快切 / 展开下拉 / 聚焦 / 改名 / 交还 pi）。坐标换算集中在这里：顶边框 +1、`framePanel` 的 "│ " 两列、下拉内边距 + 边框、箭头区按可见宽度、负坐标钳 0 |
 | `info-panel-dropdown.ts` | **下拉的纯逻辑**：`dropdownItemsFor`（模型项 = `provider · 上下文窗口 · ⚡`；思考项 = 当前模型**支持**的档位 + 中文说明）、`filterDropdownItems`（走 pi-tui 的 `fuzzyFilter`，无匹配返回**空**而不是全量）、`preservedIndex`（过滤后落回同名项）、`dropdownCapacity`（可见行数随终端缩，最低 3）。不碰 `SelectList`、不碰组件状态 |
-| `info-panel-view.ts` | 信息面板的**数据与纯渲染层**（从 info-panel.ts 拆出）：`collectSessionInfoView` / `buildSessionInfoRows` / `framePanel` / `cellsLine` / `fieldRow`（参数已摃成 `FieldRowOptions`）/ `reconcileModel`（刚切模型的本地权威值收敛）/ 相关类型与常量、模块级增量统计器；组件与交互仍在 `info-panel.ts` |
+| `info-panel-view.ts` | 信息面板的**数据与纯渲染层**（从 info-panel.ts 拆出）：`createSessionInfoCollector()`（每个 panel 自己持有增量统计器）/ `buildSessionInfoRows` / `cellsLine` / `fieldRow`（参数已摃成 `FieldRowOptions`）/ `reconcileModel`（刚切模型的本地权威值收敛）/ 相关类型与常量；共享外框已移到 `panel-chrome.ts`，组件与交互仍在 `info-panel.ts` |
+| `panel-chrome.ts` | **浮窗共享 chrome**：`FRAME_EXTRA` / `TERMINAL_MARGIN` / `ROW_PREFIX_WIDTH`、`ContentRow` 基础形状、`framePanel` / `edgePads` / `clampScroll` / `terminalInnerWidth`；定位策略仍在 `overlay.ts`（ADR-0004） |
 | `markdown-theme.ts` | **Theme → MarkdownTheme 的渲染适配**（弹窗正文共用）：`fgToken`（`theme.fg` 的可选调用版，测试桩缺方法时不炸）、`markdownThemeFor`（token 与助手消息同一套；`highlightCode` 未初始化时退回无色原文）。不 import 任何业务模块 |
 | `history-view.ts` | **历史问答视图的数据层与排版层**（纯逻辑，可单测）：`buildHistoryItems()`（分支条目 → 轮：一条 user 消息开一轮，助手正文按序并入，思考/工具只计数，累计该轮用量与耗时，压缩摘要单独成条）、`historyTraceLine()`（过程统计文案，历史视图将它放入分区线右侧，零值省略）、`capHistoryItems()`（最近 N 轮 + 丢掉的轮数）、`historyInnerWidth()`（跟终端走、上限 110）、`formatSpanShort()` / `turnTokenText()` / `formatTurnStamp()`（耗时、token、分层时间戳的纯格式）、`renderHistoryItems()`（Markdown 一次渲染 → 行 + 每轮锚点；分区线左组=轮次+时间、右组=耗时+token+过程统计，压缩摘要折叠保持 5 行，窄终端按时间优先退化；问题照搬用户消息样式、回复带主色助手图标） |
 | `command-labels.ts` | **`/` 命令菜单的中文描述**：`COMMAND_LABELS`（命令名 → 中文）+ `localizeCommandItems()`（保留 `<参数提示>`，只换描述；未收录名字原样返回）+ `setupCommandLabels()`（`session_start` 时用 `ctx.ui.addAutocompleteProvider` 叠一层，只在输入命令名时替换；带空格的参数补全透传） |
 | `history-panel.ts` | **历史问答视图面板**（`alt+h` / `/history`）：取一次 `getBranch()` 快照 → 组模型 → 只读浮层；打开停末尾、`n/p` 跳轮、`a` 取消 60 轮限制；关掉即释放，无常驻部件 |
 | `reading.ts` | 阅读辅助：整轮结束后把视口带回回复开头（读 `render-stats.ts` 的行数统计） |
-| `resource-scan.ts` | **资源扫描（发现层）**：异步读盘、`settings.json` 的 skills/extensions 规则（`isEnabledByPatterns`）、各级 `AGENTS.md`/`CLAUDE.md` 发现、技能树（含 SKILL.md frontmatter）与扩展目录。只发现，不缓存、不渲染 |
-| `resource-cache.ts` | **启动页资源缓存**：按 cwd 的真 LRU + in-flight 去重（`getStartupData` / `cachedStartupData` / `clearStartupCache`） |
+| `resource-patterns.ts` | **资源匹配纯逻辑**：`isEnabledByPatterns`（`!glob` / `+path` / `-path`）、通配符编译缓存、`pathKey` 与 `CASE_INSENSITIVE_FS` 平台判断；不读文件系统、不 import theme |
+| `resource-scan.ts` | **资源扫描（发现层）**：异步读盘、读取 settings 并调用 `isEnabledByPatterns`、各级 `AGENTS.md`/`CLAUDE.md` 发现、技能树（含 SKILL.md frontmatter）与扩展目录。只发现，不缓存、不渲染 |
+| `resource-cache.ts` | **启动页资源缓存**：按 cwd 复用 `lruGet`/`lruSet`（容量 3，读取也刷新顺序）+ in-flight 去重（`getStartupData` / `cachedStartupData` / `clearStartupCache`） |
 | `startup-view.ts` | **启动页渲染**：logo、边框、上下文/技能/扩展三段清单（堆叠 / 内联两种布局）、`StartupHeader`。纯渲染，只吃数据 + 宽度 + 主题 |
 | `startup.ts` | 启动页**生命周期**：`session_start` 时取缓存或触发扫描、把结果喂给 header、`reload` 时清缓存。扫描/缓存/渲染分别在 `resource-scan` / `resource-cache` / `startup-view` |
 | `lifecycle.ts` | 原型补丁生命周期（加载 / session_start / session_shutdown）：安装失败时尽力清理半套槽位，保持 pi 原生行为 |
@@ -104,8 +109,9 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 2. **契约常量**：图标、配色、窗口行数、文案。判据是**唯一出处**：测试断言的是「对外承诺的
    那个值」。**重复常量不算**——两个地方各写一份同样的字符串，那本来就该合并成一个出处
    （`COMPACTION_TEXT` 就是这样被删掉的）。
-3. **参照实现（oracle）**：`computeSessionStats` / `collectUsageByKind` / `messageChars` 是
-   增量版或 pi `estimateTokens()` 的对照实现，生产不调用，测试拿它当基准逐条比对。
+3. **参照实现（oracle）**：`computeSessionStats` / `collectUsageByKind` 是
+   增量版或 pi `estimateTokens()` 的对照实现，生产不调用，测试拿它当基准逐条比对；
+   `messageChars` 已随旧投影删除移到 `tests/context-oracle.ts`。
 4. **测试钩子**：`setOverlayUiForTest` 这种显式命名、只给测试用的注入点。
 5. **patch 生命周期**：`patchSummaryStatusIndicators` / `unpatchSummaryStatusIndicators` 这类
    成对的函数，行为测试要分别驱动「打上」与「撤回」两半。

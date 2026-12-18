@@ -1506,7 +1506,7 @@ test("状态栏档位文字不单独上色（走主题 text 色，档位色交�
 	}
 });
 
-test("状态栏第二行：Skill 只计互斥的已载与启用，右边缘与 Ctx 对齐", async () => {
+test("状态栏第二行：Skill 只计互斥的已载与启用，S 与上方 Ctx 的 C 对齐", async () => {
 	const { setupStatusline } = await jiti.import(
 		fileURLToPath(new URL("../extensions/ui-style.modules/statusline.ts", import.meta.url)),
 	);
@@ -1588,9 +1588,12 @@ test("状态栏第二行：Skill 只计互斥的已载与启用，右边缘与 C
 		assert.doesNotMatch(before, /disk-only|in-prompt|pending/);
 		for (const width of [40, 80, 120]) {
 			const [ctxLine, skillLine] = footer.render(width).map((line) => strip(line).trimEnd());
-			assert.match(skillLine, /Skill\(0\/2\)$/);
-			assert.equal(visibleWidth(skillLine), width - 1, `width=${width}：技能右侧只留状态栏统一边距`);
-			if (width >= 80) assert.equal(visibleWidth(skillLine), visibleWidth(ctxLine), "与 Ctx 色条右缘对齐");
+			const ctxLabel = width >= 80 ? "Ctx " : "0.5%";
+			const ctxStart = ctxLine.indexOf(ctxLabel);
+			const skillStart = skillLine.indexOf("Skill(0/2)");
+			assert.ok(ctxStart >= 0 && skillStart >= 0, `width=${width}: ${ctxLine} / ${skillLine}`);
+			assert.equal(visibleWidth(skillLine.slice(0, skillStart)), visibleWidth(ctxLine.slice(0, ctxStart)),
+				`width=${width}：Skill 与上方上下文文案从同一列开始`);
 		}
 		assert.doesNotMatch(strip(footer.render(13)[1] ?? ""), /Skill\(/, "极窄时保留左侧，隐藏技能计数");
 
@@ -3181,11 +3184,11 @@ test("上下文面板：按发送前快照分类，按实报输入校准并单�
 	};
 	await emit("before_provider_request", { payload });
 	let text = await render();
-	assert.match(text, /发送前快照估算，尚未校准/);
-	assert.match(text, /Pi 内置系统提示词/);
-	assert.match(text, /用户级 AGENTS\.md/);
-	assert.match(text, /项目级 AGENTS\.md/);
-	assert.match(text, /扩展 · extra_prompt/);
+	assert.match(text, /发送前快照粗估，尚未校准/);
+	assert.match(text, /Pi 内置系统/);
+	assert.match(text, /用户级 AGENTS/);
+	assert.match(text, /项目级 AGENTS/);
+	assert.match(text, /扩展 · extra/);
 	assert.match(text, /review/);
 	assert.match(text, /\bread\b/);
 	assert.match(text, /\bcodemode\b/);
@@ -3467,11 +3470,11 @@ test("资源面板：Alt+R 按当前分支重取快照，扩展只列运行时�
 	assert.deepEqual(placement, {
 		width: 64, maxHeight: 77, row: "50%", offsetY: -2,
 		margin: { top: 1, bottom: 20, left: 1, right: 1 },
-	}, "短内容内宽从 40 增至 60；仍定位在输入框上方");
+	}, "短内容内宽 60；仍定位在输入框上方");
 	const rendered = strip(component.render(placement.width).join("\n"));
 	assert.match(rendered, /工具.*技能.*扩展.*MCP/);
 	assert.match(rendered, /subagent\s+×1/);
-	assert.match(rendered, /启用\s+1[\s\S]*tdd/);
+	assert.match(rendered, /技能\s+1[\s\S]*tdd/);
 	assert.match(rendered, /扩展[\s\S]*未知[\s\S]*command-only[\s\S]*subagent[\s\S]*MCP[\s\S]*docs[\s\S]*lookup\s+×1/);
 	assert.doesNotMatch(rendered, /connected-unused|never-enabled|disk-only|uninvoked|\bread\b/);
 	for (const width of [24, 40, 80]) {
@@ -3487,11 +3490,11 @@ test("资源面板：Alt+R 按当前分支重取快照，扩展只列运行时�
 	assert.doesNotMatch(switched, /subagent\s+×1|lookup/);
 	assert.match(switched, /MCP\s+0/);
 
-	const longTool = `long_${"x".repeat(79)}_tail`;
+	const longTool = `long_${"x".repeat(68)}_tail`;
 	sessionManager.appendMessage(result(longTool, "l"));
 	await shortcut.handler(ctx);
-	assert.equal(placement.width, 114, "长内容受共享内宽 110 上限约束");
-	assert.match(strip(component.render(placement.width).join("\n")), new RegExp(`${longTool}\\s+×1`));
+	assert.equal(placement.width, 92, "长内容内宽上限 88");
+	assert.match(strip(component.render(placement.width).join("\n")), /long_x+…\s+×1/);
 });
 
 test("资源面板：真实 Pi 离线区分 Codemode 中的 MCP 工具和同前缀普通工具", async () => {
@@ -6227,4 +6230,47 @@ test("web 工具：query/URL 不进标题，和结果共用统一内容源", () 
 		.map(strip);
 	assert.ok(!fetchLines[0].includes("https://example.com"), `URL 不进标题：${fetchLines[0]}`);
 	assert.equal(fetchLines.length, 1, `调用区不应额外渲染 URL：${fetchLines.join("\\n")}`);
+});
+
+test("启动资源缓存：命中刷新 LRU，容量 3 淘汰最久未用", async () => {
+	const cache = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/resource-cache.ts", import.meta.url)));
+	cache.clearStartupCache();
+	const dirs = ["a", "b", "c", "d", "e"].map((name) => `/tmp/ui-style-lru-${name}`);
+	const data = Object.fromEntries(dirs.map((dir) => [dir, { context: [dir], skills: [], extensions: [] }]));
+	const scan = (cwd: string) => async () => data[cwd];
+	for (const dir of dirs.slice(0, 3)) await cache.getStartupData(dir, { scan: scan(dir) });
+	assert.equal(cache.cachedStartupData(dirs[0]!), data[dirs[0]!], "cachedStartupData 命中必须返回同一份并刷新顺序");
+	await cache.getStartupData(dirs[3]!, { scan: scan(dirs[3]!) });
+	assert.equal(cache.cachedStartupData(dirs[1]!), undefined, "未刷新的最旧 cwd 被淘汰");
+	assert.equal(cache.cachedStartupData(dirs[0]!), data[dirs[0]!]);
+	assert.equal(cache.cachedStartupData(dirs[2]!), data[dirs[2]!]);
+	assert.equal(cache.cachedStartupData(dirs[3]!), data[dirs[3]!]);
+	await cache.getStartupData(dirs[2]!);
+	await cache.getStartupData(dirs[4]!, { scan: scan(dirs[4]!) });
+	assert.equal(cache.cachedStartupData(dirs[0]!), undefined, "getStartupData 命中同样刷新 LRU");
+	assert.equal(cache.cachedStartupData(dirs[2]!), data[dirs[2]!]);
+	cache.clearStartupCache();
+});
+
+test("openOverlay：浮窗宽度受终端列数限制", async () => {
+	const { openOverlay } = await import("../extensions/ui-style.modules/overlay.ts");
+	const { FRAME_EXTRA, terminalInnerWidth } = await import("../extensions/ui-style.modules/panel-chrome.ts");
+	let options: { overlayOptions: () => { width: number } } | undefined;
+	let view: { render(width: number): string[] } | undefined;
+	const ctx = {
+		mode: "tui",
+		ui: {
+			custom(factory: (tui: unknown, theme: unknown, kb: unknown, done: () => void) => unknown, opts: typeof options) {
+				options = opts;
+				view = factory({ terminal: { rows: 24, columns: 40 }, requestRender() {} }, theme, {}, () => {}) as typeof view;
+				return Promise.resolve();
+			},
+		},
+	};
+	await openOverlay(ctx as never, { title: "t", lines: ["x".repeat(100)] });
+	const resolved = options!.overlayOptions();
+	assert.equal(resolved.width, terminalInnerWidth(40) + FRAME_EXTRA);
+	for (const line of view!.render(resolved.width)) {
+		assert.ok(visibleWidth(line) <= resolved.width, `超宽：${line}`);
+	}
 });

@@ -2,13 +2,51 @@
 
 ## [未发布]
 
+### 双轴审计修复
+
+- `context-panel.ts` 的 `getSystemPromptOptions` / `getSettings` 改经 `pi-host.ts` 的 `systemPromptOptions` / `hostSettings` accessor；`context-capture.ts` 合并模型比较与身份字段，重命名流式实报字段；`git-status-poller.ts` 修复 A→B→A 旧回调覆盖并合并 pending 复位；三处面板共享 `panelTheme`；`resource-patterns.ts` 的归一化缓存改为有界 LRU。
+- `/context`：祖先目录项目 AGENTS 正确归为项目级，自定义 agent dir 归用户级；未校准明细标「粗估」；`upstream` 独立于七类排序/网格/颜色；剩余按「窗口 − 已用」；长名称明细按实际可用宽度截断并保留大小/百分比与后续列；`openOverlay` 宽度受终端列数限制。
+- `Alt+R`：MCP 服务下工具相对服务标题再缩进两格。
+
+### 资源匹配与缓存 LRU
+
+- 新增 `resource-patterns.ts` 承接 `isEnabledByPatterns`、通配符缓存、`pathKey` 与 `CASE_INSENSITIVE_FS`；`resource-scan.ts` 只保留 fs 发现，`path-text.ts` 的平台判断改为复用新模块。
+- `resource-cache.ts` 复用 `lruGet`/`lruSet`（容量 3）：`getStartupData` 与 `cachedStartupData` 命中都会刷新最近使用顺序，删除手写淘汰逻辑。
+
+### 删除旧 `context-breakdown` 投影估算
+
+- 删除生产模块 `context-breakdown.ts`；`/context` 分类颜色统一取自 `theme.ts` 的 `CONTEXT_CHART_COLORS`。
+- 旧投影拆分/归一化测试删除；`messageChars` 作为测试 oracle 移到 `tests/context-oracle.ts`，保留字符口径与 12 色约束测试。
+
+### 会话信息面板自有统计 collector
+
+- 把 `info-panel-view.ts` 的 module 级增量统计器改为 `createSessionInfoCollector()`；`SessionInfoPanel` 自己持有 collector，统计状态随 panel 生命周期释放，不再跨面板/测试共享。
+
+### 资源证据 adapter seam
+
+- 新增 `resources-evidence.ts` 承接 `resources-panel.ts` 的宿主探测：读取分支/系统提示、核实 MCP 来源与扩展子集，异常时返回未知值；`McpToolSource` 类型随来源归入该模块。`resources-panel.ts` 只保留快捷键、模型与浮窗外壳；历史/MCP 命名规则和 grid packing 留在 `resources-panel-view.ts`。
+
+### `/context` 分类契约与捕获状态机
+
+- 新增 `context-contract.ts` 统一七类与 `upstream` 的 key、顺序、标签和颜色；`context-snapshot.ts`、`context-panel-view.ts`、`context-panel.ts` 直接 import 它。
+- 新增 `context-capture.ts` 承接发送前快照、原始流 usage、消息实报、模型匹配、partial 快照、失败消息与旧会话隔离；`context-panel.ts` 只做 pi 事件 adapter。
+
+### 浮窗共享 chrome
+
+- 把 `framePanel`、`edgePads`、`clampScroll`、`FRAME_EXTRA`、`TERMINAL_MARGIN`、`ROW_PREFIX_WIDTH`、`terminalInnerWidth` 与 `ContentRow` 基础形状从 `info-panel-view.ts` 移到 `panel-chrome.ts`；`overlay.ts`、`result-overlay.ts`、`info-panel.ts`、`info-panel-mouse.ts` 直接 import 新模块。定位策略仍留在 `overlay.ts`。
+
+### 状态栏 Git 轮询
+
+- 把 git 状态的缓存、TTL、失败退避、旧 cwd 回调与 dispose 规则从 `StatusLineFooter` 抽到 `GitStatusPoller`；footer 只同步读缓存并在 `onUpdate` 中重绘。新增直接覆盖状态机边界的测试。
+
 ### 状态栏技能计数
 
-- `Skill(已载/启用)` 与 `Alt+R` 共用技能口径：当前分支已载优先，启用只计入当前系统提示且未载的技能；不再为状态栏扫描磁盘或显示总数。技能计数移到第二行右侧，与 `Ctx` 区域右缘对齐。
+- `Skill(已载/启用)` 与 `Alt+R` 共用技能证据：当前分支已载优先，启用只计入当前系统提示且未载的技能；不再为状态栏扫描磁盘或显示总数。技能计数移到第二行右侧，左对齐到上方 `Ctx` 文案的起始列。
 
 ### `Alt+R` 会话资源面板
 
-- 重做为工具／技能／扩展／MCP 四区：只统计当前分支有结果的工具调用，包含可核实的 Codemode 子调用；MCP 按服务单列。技能仅保留已载和启用，扩展只列有运行时证据的项目，完整名单未知。
+- 重做为工具／技能／扩展／MCP 四区：只统计当前分支有结果的工具调用，包含可核实的 Codemode 子调用；MCP 按服务单列。技能列出当前启用与分支已载的并集，其中已载标绿（手动调用但未启用的已载技能也显示）；类别标题靠左，子项相对标题缩进两格；扩展只列有运行时证据的项目，完整名单未知。
+- 按实际三列内容估算内宽（60–88 列），类别标题靠左，明细每列按该列最长条目定宽，工具名与次数间 1 空格，列间固定 2 空格；窄屏自动降列。
 
 ### `/context` 工具声明归类
 

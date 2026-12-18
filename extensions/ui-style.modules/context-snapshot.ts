@@ -5,7 +5,14 @@
  * 不落盘，也不补写未发送的本地资源。估算遵循 Magpie 的字符口径，拿到服务商
  * 实报输入后再校准；校准是按比例分配，不是逐类实测。
  */
-import type { ContextCategoryKey } from "./context-panel-view.ts";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
+import {
+	CONTEXT_CATEGORY_LABELS,
+	CONTEXT_CATEGORY_ORDER,
+	type ContextCategoryKey,
+} from "./context-contract.ts";
+import { HOME } from "./path-text.ts";
+import { isRecord } from "./pi-shapes.ts";
 
 export interface SnapshotItem {
 	label: string;
@@ -38,27 +45,6 @@ export interface SnapshotOptions {
 	extensionSections?: readonly string[];
 }
 
-const CATEGORY_ORDER: readonly ContextCategoryKey[] = [
-	"system",
-	"tools",
-	"skills",
-	"files",
-	"messages",
-	"toolResults",
-	"other",
-];
-
-const CATEGORY_LABELS: Record<ContextCategoryKey, string> = {
-	system: "提示词",
-	tools: "工具",
-	skills: "技能",
-	files: "文件",
-	messages: "对话消息",
-	toolResults: "工具结果",
-	other: "其他",
-	upstream: "上游额外",
-};
-
 const KNOWN_SYSTEM_SECTIONS = new Set([
 	"preamble",
 	"tools",
@@ -76,10 +62,6 @@ const SHELL_TOOLS = new Set(["bash", "Bash", "shell", "exec_command", "run_comma
 const READ_COMMANDS = new Set(["cat", "head", "tail", "nl", "bat", "less", "more"]);
 
 type JsonRecord = Record<string, unknown>;
-
-function isRecord(value: unknown): value is JsonRecord {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function asString(value: unknown): string {
 	return typeof value === "string" ? value : "";
@@ -159,12 +141,12 @@ class SnapshotBuilder {
 			if (this.imageTokens === undefined) this.add("files", label, 0, true);
 			else this.add("files", label, this.images * this.imageTokens);
 		}
-		const categories: SnapshotCategory[] = CATEGORY_ORDER.map((key) => {
+		const categories: SnapshotCategory[] = CONTEXT_CATEGORY_ORDER.map((key) => {
 			const entries = [...(this.items.get(key)?.values() ?? [])]
 				.sort((a, b) => b.tokens - a.tokens || a.label.localeCompare(b.label));
 			return {
 				key,
-				label: CATEGORY_LABELS[key],
+				label: CONTEXT_CATEGORY_LABELS[key],
 				tokens: entries.reduce((sum, item) => sum + item.tokens, 0),
 				items: entries,
 				...(entries.some((item) => item.unknown) ? { unknown: true } : {}),
@@ -323,19 +305,38 @@ function parseTools(builder: SnapshotBuilder, tools: unknown, names = new Set<st
 	return names;
 }
 
+function sameOrInside(parent: string, child: string): boolean {
+	const rel = relative(parent, child);
+	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+function agentDirPath(): string {
+	const fromEnv = process.env.PI_CODING_AGENT_DIR?.trim();
+	if (!fromEnv) return resolve(HOME, ".pi", "agent");
+	if (fromEnv === "~") return resolve(HOME);
+	if (fromEnv.startsWith("~/") || fromEnv.startsWith("~\\")) return resolve(HOME, fromEnv.slice(2));
+	return resolve(fromEnv);
+}
+
+function instructionPath(path: string, cwd: string | undefined): string {
+	return isAbsolute(path) ? resolve(path) : resolve(cwd ?? process.cwd(), path);
+}
+
 function parseSystem(builder: SnapshotBuilder, texts: readonly string[], options: SnapshotOptions, toolNames: Set<string>): void {
 	let system = texts.filter((text) => text.length > 0).join("\n\n");
 	if (!system) return;
 
 	// 项目/用户 AGENTS.md：只把文件正文归入提示词，Pi 的标题和标签留在系统提示词。
+	const agentDir = agentDirPath();
 	const projectPattern = /<project_instructions\b[^>]*\bpath="([^"]*)"[^>]*>\n?([\s\S]*?)\n?<\/project_instructions>/g;
 	for (const match of [...system.matchAll(projectPattern)]) {
 		const path = match[1] ?? "";
 		const body = match[2] ?? "";
 		if (!body.trim()) continue;
-		const cwd = options.cwd ? `${options.cwd.replace(/[\\/]+$/, "")}/` : "";
-		const isUserConfig = /(?:^|[\\/])\.pi[\\/]agent[\\/]/.test(path);
-		const isProject = Boolean(!isUserConfig && cwd && path.startsWith(cwd));
+		const file = instructionPath(path, options.cwd);
+		const isUserConfig = sameOrInside(agentDir, file) || /(?:^|[\\/])\.pi[\\/]agent[\\/]/.test(path);
+		const cwd = options.cwd ? resolve(options.cwd) : undefined;
+		const isProject = Boolean(!isUserConfig && cwd && (sameOrInside(cwd, file) || sameOrInside(dirname(file), cwd)));
 		const base = path.split(/[\\/]/).pop() ?? path;
 		const label = isProject ? `项目级 ${base}` : `用户级 ${base}`;
 		builder.add("system", label, tokensOf(body));
@@ -562,7 +563,7 @@ export function calibrateSnapshot(snapshot: ContextSnapshot, countedInput: numbe
 		const extra = countedInput - estimated;
 		copy.categories.push({
 			key: "upstream",
-			label: CATEGORY_LABELS.upstream,
+			label: CONTEXT_CATEGORY_LABELS.upstream,
 			tokens: extra,
 			items: [{ label: "服务商/中间层额外输入", tokens: extra }],
 		});

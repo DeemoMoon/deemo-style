@@ -2,8 +2,10 @@
  * 资源缓存：启动页扫描结果按 cwd 真 LRU + in-flight 去重。
  */
 
-import { collectStartupData, pathKey } from "./resource-scan.ts";
+import { collectStartupData } from "./resource-scan.ts";
 import type { StartupData } from "./resource-scan.ts";
+import { pathKey } from "./resource-patterns.ts";
+import { lruGet, lruSet } from "./text.ts";
 
 
 /**
@@ -35,13 +37,8 @@ export async function getStartupData(
 ): Promise<StartupData> {
 	const key = pathKey(cwd);
 	if (options.force !== true) {
-		const cached = dataCache.get(key);
-		if (cached) {
-			// 真 LRU：命中后挪到队尾，避免正在用的 cwd 反被当成“最早插入”淘汰。
-			dataCache.delete(key);
-			dataCache.set(key, cached);
-			return cached;
-		}
+		const cached = lruGet(dataCache, key);
+		if (cached) return cached;
 		const pending = dataPromiseCache.get(key);
 		if (pending) return pending;
 	}
@@ -54,12 +51,8 @@ export async function getStartupData(
 			// 已被更新的一次强制扫描取代时，不要把旧结果写回缓存。
 			if (dataPromiseCache.get(key) !== promise) return;
 			dataPromiseCache.delete(key);
-			dataCache.set(key, data);
 			// cwd 通常只有一个；留几条足够覆盖 /cd 来回切，避免 Map 无上限。
-			if (dataCache.size > 3) {
-				const oldest = dataCache.keys().next().value;
-				if (oldest !== undefined) dataCache.delete(oldest);
-			}
+			lruSet(dataCache, key, data, 3);
 		},
 		() => {
 			if (dataPromiseCache.get(key) === promise) dataPromiseCache.delete(key);
@@ -70,7 +63,7 @@ export async function getStartupData(
 
 /** 读缓存里的启动页数据（不发新扫描）；没有就返回 undefined。 */
 export function cachedStartupData(cwd: string): StartupData | undefined {
-	return dataCache.get(pathKey(cwd));
+	return lruGet(dataCache, pathKey(cwd));
 }
 
 /** `/reload` 时丢掉缓存（技能/扩展清单可能变了）。 */

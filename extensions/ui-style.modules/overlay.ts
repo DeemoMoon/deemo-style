@@ -13,7 +13,7 @@
 import { isKeyRelease, matchesKey, visibleWidth, type Component, type TUI } from "@earendil-works/pi-tui";
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { stripAnsi } from "./ansi.ts";
-import { FRAME_EXTRA, framePanel, clampScroll, terminalInnerWidth } from "./info-panel-view.ts";
+import { FRAME_EXTRA, framePanel, clampScroll, terminalInnerWidth } from "./panel-chrome.ts";
 
 /** 浮层内宽的下限 / 上限（不含边框）。 */
 const MIN_OVERLAY_INNER = 30;
@@ -231,6 +231,12 @@ const REGION_BIAS = 2;
 /** 扫不到输入框时，底部 dock 按几行估算。 */
 const DOCK_FALLBACK_ROWS = 8;
 
+/** 终端列数（拿不到返回 0，交给调用方保留原宽度）。 */
+function terminalColumnsOf(tui: TUI): number {
+	const columns = (tui as unknown as { terminal?: { columns?: number } }).terminal?.columns;
+	return typeof columns === "number" && columns > 0 ? columns : 0;
+}
+
 /** 终端行数（拿不到就给 24 的安全默认值）。 */
 export function terminalRowsOf(tui: TUI): number {
 	const rows = (tui as unknown as { terminal?: { rows?: number } }).terminal?.rows;
@@ -286,7 +292,7 @@ export function overlayRegion(
  */
 export async function openOverlay(ctx: ExtensionContext, spec: OverlaySpec): Promise<void> {
 	if (ctx.mode !== "tui") return;
-	const width = overlayWidthFor(spec);
+	let width = overlayWidthFor(spec);
 	// pi 在 factory 返回之后才解析 `overlayOptions`，所以先拿到 tui、量好区域，
 	// 再把定位结果留给下面的闭包读。
 	type OverlayPlacement = {
@@ -302,6 +308,8 @@ export async function openOverlay(ctx: ExtensionContext, spec: OverlaySpec): Pro
 		(tui, theme, _keybindings, done) => {
 			const view = new OverlayPanelView(tui, theme, spec, () => done(undefined));
 			const rows = terminalRowsOf(tui);
+			const cols = terminalColumnsOf(tui);
+			if (cols > 0) width = Math.min(width, terminalInnerWidth(cols) + FRAME_EXTRA);
 			const region = overlayRegion(screenLinesOf(tui), rows);
 			const regionHeight = region.bottom - region.top;
 			// 区域内上下各留 1 行呼吸；盒高 = min(内容 + 边框, 区域 − 2)。

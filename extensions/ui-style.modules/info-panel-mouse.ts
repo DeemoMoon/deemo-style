@@ -11,7 +11,8 @@
 
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { EditableField } from "./info-panel-view.ts";
-import { ARROW_LEFT, ARROW_ZONE, DROPDOWN_PAD, FRAME_EXTRA, ROW_PREFIX_WIDTH } from "./info-panel-view.ts";
+import { ARROW_LEFT, ARROW_ZONE, DROPDOWN_PAD } from "./info-panel-view.ts";
+import { FRAME_EXTRA, ROW_PREFIX_WIDTH } from "./panel-chrome.ts";
 
 /** 鼠标事件里本模块用到的字段（与 pi-tui 的 `TuiMouseEvent` 同构）。 */
 export interface PanelMouseEventLike {

@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { isRecord } from "./pi-shapes.ts";
-import { advertisedSkillNames, enabledUnloadedSkills, loadedSkillName } from "./skill-status.ts";
+import type { McpToolSource } from "./resources-evidence.ts";
+import { advertisedSkillNames, loadedSkillName } from "./skill-status.ts";
+import { fitToWidth } from "./text.ts";
 import { oneLine } from "./text-preview.ts";
 import { fg24, PALETTE_OK } from "./theme.ts";
 
@@ -16,11 +18,6 @@ interface ResourcePanelInput {
 	mcpSources?: ReadonlyMap<string, McpToolSource | null>;
 }
 
-export interface McpToolSource {
-	server: string;
-	member: string;
-}
-
 interface CallCount {
 	name: string;
 	count: number;
@@ -29,8 +26,7 @@ interface CallCount {
 interface ResourcePanelModel {
 	tools?: CallCount[];
 	mcp?: { server: string; tools: CallCount[] }[];
-	loaded?: string[];
-	enabled?: string[];
+	skills?: { name: string; loaded: boolean }[];
 	extensions: string[];
 }
 
@@ -102,48 +98,109 @@ export function buildResourcesPanelModel({ entries, systemPrompt, extensions, mc
 		countCall(message.toolName, message.details);
 		if (message.toolName === "codemode") for (const name of codemodeChildren(message)) countCall(name);
 	}
-	const enabled = enabledUnloadedSkills(advertisedSkillNames(systemPrompt), loaded);
+	const advertised = advertisedSkillNames(systemPrompt);
+	const skillNames = new Set<string>(advertised ?? []);
+	for (const name of loaded) skillNames.add(name);
+	const skillsKnown = advertised !== undefined || entries !== undefined;
 	return {
 		tools: entries && sortedCalls(tools),
 		mcp: entries && [...mcp].sort(([a], [b]) => byName(a, b)).map(([server, counts]) => ({ server, tools: sortedCalls(counts) })),
-		loaded: entries && [...loaded].sort(byName),
-		enabled: enabled?.sort(byName),
+		skills: skillsKnown ? [...skillNames].sort(byName).map((name) => ({ name, loaded: loaded.has(name) })) : undefined,
 		extensions: [...new Set(extensions.map(oneLine).filter(Boolean))].sort(byName),
 	};
 }
 
-function callLines(calls: readonly CallCount[], indent: string, width: number): string[] {
-	if (!calls.length) return [];
-	let nameWidth = 0;
-	let countWidth = 0;
-	for (const { name, count } of calls) {
-		nameWidth = Math.max(nameWidth, visibleWidth(name));
-		countWidth = Math.max(countWidth, String(count).length + 1);
+const CELL_GAP = "  ";
+const MIN_CELL_WIDTH = 16;
+const MIN_INNER = 60;
+const MAX_INNER = 88;
+const SIDE_PAD = 2;
+
+/** 短列只占实际内容宽，省下的空间给长列；不按弹窗宽硬撑满。 */
+function columnWidths(wants: readonly number[], budget: number): number[] {
+	const needs = wants.map((width, column) => ({ width, column })).sort((a, b) => a.width - b.width);
+	const widths: number[] = [];
+	for (const [i, { width, column }] of needs.entries()) {
+		const limit = Math.min(width, Math.floor(budget / (needs.length - i)));
+		widths[column] = limit;
+		budget -= limit;
 	}
-	const names = Math.min(nameWidth, width - indent.length - countWidth - 2);
+	return widths;
+}
+
+/** 按行填列：每列宽取该列最长单元格，列间固定两空格；短项在列内补位，不拉伸。 */
+function gridRows<T>(
+	items: readonly T[],
+	width: number,
+	renderColumn: (items: readonly T[], cellWidth: number) => string[],
+): string[] {
+	if (!items.length) return [];
+	const columns = Math.max(1, Math.min(items.length, 3,
+		Math.floor((width + CELL_GAP.length) / (MIN_CELL_WIDTH + CELL_GAP.length))));
+	const budget = width - CELL_GAP.length * (columns - 1);
+	const groups = Array.from({ length: columns }, (_, column) => items.filter((_, i) => i % columns === column));
+	const widest = (lines: readonly string[]) => lines.reduce((max, text) => Math.max(max, visibleWidth(text)), 0);
+	const natural = groups.map((group) => renderColumn(group, budget));
+	const wants = natural.map(widest);
+	const widths = columnWidths(wants, budget);
+	const cells = groups.map((group, i) => widths[i]! < wants[i]! ? renderColumn(group, widths[i]!) : natural[i]!);
+	const rows: string[] = [];
+	for (let i = 0; i < cells[0]!.length; i += 1) {
+		const row = cells.flatMap((column, index) => column[i] === undefined ? [] : [{ text: column[i]!, column: index }]);
+		rows.push(row.map((cell) => fitToWidth(cell.text, widths[cell.column]!)).join(CELL_GAP));
+	}
+	return rows;
+}
+
+function callColumn(calls: readonly CallCount[], width: number): string[] {
 	return calls.map(({ name, count }) => {
-		const suffix = `×${count}`.padStart(countWidth);
-		if (names < 1) return truncateToWidth(suffix.trimStart(), width, "…");
-		const fitted = truncateToWidth(name, names, "…");
-		return `${indent}${fitted}${" ".repeat(names - visibleWidth(fitted) + 2)}${suffix}`;
+		const suffix = `×${count}`;
+		const nameBudget = width - visibleWidth(suffix) - 1;
+		if (nameBudget < 1) return truncateToWidth(suffix, width, "…");
+		return `${truncateToWidth(name, nameBudget, "…")} ${suffix}`;
 	});
 }
 
-export function renderResourcesPanelLines(model: ResourcePanelModel, width: number, theme: Theme): string[] {
-	const { tools, mcp, loaded, enabled, extensions } = model;
+interface ResourceLine {
+	text: string;
+}
+
+function resourcesLines(model: ResourcePanelModel, width: number, theme: Theme): ResourceLine[] {
+	const { tools, mcp, skills, extensions } = model;
 	const count = (list: readonly unknown[] | undefined) => list?.length ?? "--";
-	const lines = [
-		`工具 ${count(tools)}`,
-		...callLines(tools ?? [], "  ", width),
-		"技能",
-		`  已载 ${count(loaded)}`,
-		...(loaded ?? []).map((name) => fg24(PALETTE_OK, `    ${name}`)),
-		`  启用 ${count(enabled)}`,
-		...(enabled ?? []).map((name) => `    ${name}`),
-		extensions.length ? "扩展" : "扩展 未知",
-		...(extensions.length ? [`  ${theme.fg("muted", "完整名单未知")} · 已核实 ${extensions.length}`, ...extensions.map((name) => `  ${name}`)] : []),
-		`MCP ${count(mcp)}`,
-		...(mcp ?? []).flatMap(({ server, tools }) => [`  ${server}`, ...callLines(tools, "    ", width)]),
+	const heading = (text: string): ResourceLine => ({ text });
+	const items = (lines: string[], indent = "  "): ResourceLine[] => lines.map((text) => ({ text: `${indent}${text}` }));
+	const itemWidth = Math.max(1, width - 2);
+	const mcpItemWidth = Math.max(1, width - 4);
+	const skillRows = gridRows(skills ?? [], itemWidth, (column, cellWidth) => column.map(({ name, loaded }) => {
+		const text = truncateToWidth(name, cellWidth, "…");
+		return loaded ? fg24(PALETTE_OK, text) : text;
+	}));
+	const extensionRows = gridRows(extensions, itemWidth, (column, cellWidth) => column.map((name) => truncateToWidth(name, cellWidth, "…")));
+	return [
+		heading(`工具 ${count(tools)}`),
+		...items(gridRows(tools ?? [], itemWidth, callColumn)),
+		heading(`技能 ${count(skills)}`),
+		...items(skillRows),
+		heading(extensions.length ? "扩展" : "扩展 未知"),
+		...(extensions.length ? [heading(`  ${theme.fg("muted", "完整名单未知")} · 已核实 ${extensions.length}`), ...items(extensionRows)] : []),
+		heading(`MCP ${count(mcp)}`),
+		...(mcp ?? []).flatMap(({ server, tools }) => [heading(`  ${server}`), ...items(gridRows(tools, mcpItemWidth, callColumn), "    ")]),
 	];
-	return ["", ...lines.flatMap((line) => [truncateToWidth(line, width, "…"), ""])];
+}
+
+/** 从实际三列内容量宽，不用单项最长行乘倍数。 */
+export function resourcesInnerWidth(model: ResourcePanelModel, theme: Theme): number {
+	const content = resourcesLines(model, MAX_INNER - SIDE_PAD * 2, theme);
+	const widest = content.reduce((max, { text }) => Math.max(max, visibleWidth(text)), 0);
+	return Math.min(MAX_INNER, Math.max(MIN_INNER, widest + SIDE_PAD * 2));
+}
+
+export function renderResourcesPanelLines(model: ResourcePanelModel, width: number, theme: Theme): string[] {
+	const contentWidth = Math.max(1, width - SIDE_PAD * 2);
+	const lines = resourcesLines(model, contentWidth, theme);
+	return ["", ...lines.flatMap(({ text }) => {
+		const fitted = truncateToWidth(text, contentWidth, "…");
+		return [fitToWidth(" ".repeat(SIDE_PAD) + fitted, width), ""];
+	})];
 }

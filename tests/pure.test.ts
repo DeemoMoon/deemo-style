@@ -129,13 +129,12 @@ import {
 import {
 	buildSessionInfoRows,
 	cursorAtColumn,
-	framePanel,
 	modelLabel,
 	panelInnerWidth,
-	clampScroll,
 	panelViewport,
 	reconcileModel,
 } from "../extensions/ui-style.modules/info-panel-view.ts";
+import { clampScroll, framePanel } from "../extensions/ui-style.modules/panel-chrome.ts";
 import { collectUsageByKind, computeSessionStats } from "../extensions/ui-style.modules/session-stats.ts";
 import { transformUserMarkdown } from "../extensions/ui-style.modules/user-message.ts";
 import {
@@ -158,11 +157,9 @@ import { replyStartScrollDirection } from "../extensions/ui-style.modules/readin
 import { supportedThinkingLevels, thinkingBorderRgb } from "../extensions/ui-style.modules/levels.ts";
 import { stripBackgroundSgr } from "../extensions/ui-style.modules/ansi.ts";
 import {
-	CONTEXT_PART_COLORS,
-	contextBreakdown,
-	messageChars,
 	IMAGE_CHARS,
-} from "../extensions/ui-style.modules/context-breakdown.ts";
+	messageChars,
+} from "./context-oracle.ts";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import { tokensOf, parseRequestSnapshot, calibrateSnapshot } from "../extensions/ui-style.modules/context-snapshot.ts";
 import {
@@ -756,7 +753,7 @@ test("overlayNavAction：导航键 → 语义（含 j/k/g/G/q 别名与未知键
 
 test("overlayWidthFor：不传内宽按内容自适应，传了就夹在 [30,110] 内", async () => {
 	const { overlayWidthFor } = await import("../extensions/ui-style.modules/overlay.ts");
-	const { FRAME_EXTRA } = await import("../extensions/ui-style.modules/info-panel-view.ts");
+	const { FRAME_EXTRA } = await import("../extensions/ui-style.modules/panel-chrome.ts");
 	const spec = (lines: string[], innerWidth?: number) => ({ title: "t", lines, innerWidth });
 
 	// 不传：按内容最宽行（小于下限时抬到 30）。
@@ -956,9 +953,10 @@ test("classifyPanelMouse：坐标换算与判定（滚轮 / 下拉 / 箭头 / �
 	const { classifyPanelMouse, dropdownInnerWidth } = await import(
 		"../extensions/ui-style.modules/info-panel-mouse.ts"
 	);
-	const { ARROW_LEFT, ARROW_ZONE, DROPDOWN_PAD, FRAME_EXTRA, ROW_PREFIX_WIDTH } = await import(
+	const { ARROW_LEFT, ARROW_ZONE, DROPDOWN_PAD } = await import(
 		"../extensions/ui-style.modules/info-panel-view.ts"
 	);
+	const { FRAME_EXTRA, ROW_PREFIX_WIDTH } = await import("../extensions/ui-style.modules/panel-chrome.ts");
 	const { visibleWidth } = await import("@earendil-works/pi-tui");
 
 	// 布局：viewport 10、top 0、20 行；第 0 行不可编辑、第 1 行模型、第 2 行会话名。
@@ -1158,7 +1156,7 @@ test("buildSessionInfoRows：窄宽度下不超宽，长会话名被截断", () 
 	assert.ok(!wide.includes("01JC"), wide);
 });
 
-test("contextBreakdown：字符口径与 pi 的 estimateTokens 逐条一致", () => {
+test("messageChars oracle：字符口径与 pi 的 estimateTokens 逐条一致", () => {
 	const messages = [
 		{
 			role: "system",
@@ -1188,104 +1186,23 @@ test("contextBreakdown：字符口径与 pi 的 estimateTokens 逐条一致", ()
 	}
 });
 
-test("contextBreakdown：按来源拆分，并归一化到 pi 上报的总量（百分比合计 100）", () => {
-	const toolCallArgs = JSON.stringify({ path: "/x" });
-	const messages = [
-		{
-			role: "system",
-			content: "",
-			sections: {
-				preamble: "p".repeat(400), // 系统提示词
-				rules: "r".repeat(200), // 系统提示词
-				tools: "t".repeat(100), // 工具定义
-				project_context: "c".repeat(100), // 项目上下文
-				skills: "s".repeat(50), // 技能提示词
-				magpie: "e".repeat(50), // 未知段名 → 扩展提示词
-			},
-			toolsAdded: [{ name: "read" }],
-		},
-		{ role: "user", content: [{ type: "text", text: "u".repeat(300) }] },
-		{
-			role: "assistant",
-			content: [
-				{ type: "thinking", thinking: "h".repeat(200) },
-				{ type: "text", text: "a".repeat(100) },
-				{ type: "toolCall", name: "read", arguments: { path: "/x" } },
-			],
-		},
-		{ role: "toolResult", content: [{ type: "text", text: "o".repeat(500) }] },
-		{ role: "user", content: [{ type: "image", data: "" }] },
-	];
-	const breakdown = contextBreakdown(messages, { tokens: 10_000, contextWindow: 100_000, percent: 10 });
-	const byKey = Object.fromEntries(breakdown.parts.map((part) => [part.key, part]));
-	assert.equal(byKey.system.chars, 600);
-	assert.equal(byKey.tools.chars, 100 + JSON.stringify([{ name: "read" }]).length);
-	assert.equal(byKey.project.chars, 100);
-	assert.equal(byKey.skills.chars, 50);
-	assert.equal(byKey.extensions.chars, 50);
-	assert.equal(byKey.user.chars, 300);
-	assert.equal(byKey.thinking.chars, 200);
-	assert.equal(byKey.assistant.chars, 100);
-	assert.equal(byKey.toolCall.chars, "read".length + toolCallArgs.length);
-	assert.equal(byKey.toolResult.chars, 500);
-	assert.equal(byKey.images.chars, IMAGE_CHARS);
-	// 分项字符和 = pi 的字符口径
-	assert.equal(
-		breakdown.chars,
-		messages.reduce((sum, message) => sum + messageChars(message), 0),
-	);
-	// 归一化：token 之和 ≈ total，百分比之和 ≈ 100
-	const tokenSum = breakdown.parts.reduce((sum, part) => sum + part.tokens, 0);
-	assert.ok(Math.abs(tokenSum - 10_000) <= breakdown.parts.length, `token 和应≈total：${tokenSum}`);
-	const percentSum = breakdown.parts.reduce((sum, part) => sum + part.percent, 0);
-	assert.ok(Math.abs(percentSum - 100) < 1.5, `百分比和应≈100：${percentSum}`);
-	assert.equal(breakdown.total, 10_000);
-	assert.equal(breakdown.percent, 10);
-});
-
-test("contextBreakdown：`!!`（excludeFromContext）不计入上下文，与 pi 的 estimateTokens 同口径", () => {
+test("messageChars oracle：`!!`（excludeFromContext）不计入", () => {
 	const excluded = { role: "bashExecution", command: "ls", output: "x".repeat(400), excludeFromContext: true };
 	const plain = { role: "bashExecution", command: "ls", output: "x".repeat(400) };
 	assert.equal(messageChars(excluded), 0, "!! 的字符数应为 0");
 	// pi 自己的 `estimateTokens` 从 1.9 起不再看 excludeFromContext（而 `convertToLlm`
 	// 仍会把 `!!` 整条跳过），所以这条是**外部假设**、按版本断言：1.6.x 为 0，
-	// 1.9.x 起计入（402 字符 / 4 = 101）。本仓库自己的口径始终是 0（见下面的 chars）。
+	// 1.9.x 起计入（402 字符 / 4 = 101）。本仓库自己的口径始终是 0。
 	const piTokens = estimateTokens(excluded as never);
 	assert.ok(
 		piTokens === 0 || piTokens === 101,
 		`pi 的 estimateTokens 对 !! 的口径又变了：${piTokens}（1.6 为 0，1.9 起计入）`,
 	);
 	assert.equal(messageChars(plain), 402, "普通 ! 命令仍计 2 + 400");
-
-	const onlyExcluded = contextBreakdown([excluded]);
-	assert.equal(onlyExcluded.chars, 0);
-	assert.ok(!onlyExcluded.parts.some((part) => part.key === "other"), "!! 不该产生「其它」");
-
-	const mixed = contextBreakdown([excluded, plain]);
-	assert.equal(mixed.chars, 402, "只有普通 ! 命令计入");
-	assert.equal(mixed.parts.find((part) => part.key === "other")?.chars, 402);
 });
 
-test("contextBreakdown：没有总量时退回估算和；「其它」只在有内容时出现", () => {
-	const estimate = contextBreakdown([{ role: "user", content: "x".repeat(400) }], {
-		tokens: null,
-		contextWindow: 1000,
-		percent: null,
-	});
-	assert.equal(estimate.total, null);
-	assert.equal(estimate.base, 100); // 400 字符 / 4
-	assert.equal(estimate.parts.find((part) => part.key === "user")?.tokens, 100);
-	assert.equal(estimate.parts.find((part) => part.key === "user")?.percent, 100);
-	assert.ok(!estimate.parts.some((part) => part.key === "other"));
-
-	const withOther = contextBreakdown([
-		{ role: "bashExecution", command: "ls", output: "o".repeat(396) },
-	]);
-	assert.ok(withOther.parts.some((part) => part.key === "other" && part.tokens > 0));
-});
-
-test("contextBreakdown：12 个分项各有一个不重复、够拉得开的分类色", () => {
-	const entries = Object.entries(CONTEXT_PART_COLORS);
+test("上下文图表 12 色各有一个不重复、够拉得开的分类色", () => {
+	const entries = Object.entries(CONTEXT_CHART_COLORS);
 	assert.equal(entries.length, 12);
 	const keys = new Set(entries.map(([key]) => key));
 	assert.equal(keys.size, 12, "分类色的键不能重复");
@@ -1431,7 +1348,7 @@ test("所有 openOverlay 浮窗共用 framePanel：边框唯一灰 / 标题主�
 });
 
 test("panelInnerWidth：夹在上下限之间，且受终端宽度约束（窄终端允许小于 MIN_INNER）", async () => {
-	const { terminalInnerWidth } = await import("../extensions/ui-style.modules/info-panel-view.ts");
+	const { terminalInnerWidth } = await import("../extensions/ui-style.modules/panel-chrome.ts");
 	assert.equal(terminalInnerWidth(120), 112, "内宽 = 终端 − 边框 4 − 边距 4");
 	assert.equal(terminalInnerWidth(8), 1, "扣完为 0/负数时取 1");
 	assert.equal(panelInnerWidth(10, 120), 54);
@@ -1972,7 +1889,7 @@ test("createSessionStatsComputer：只累加新增条目，结果与全量重算
 });
 
 test("isEnabledByPatterns：精确模式按路径匹配，不按 basename（-commit 不误伤嵌套同名技能）", async () => {
-	const { isEnabledByPatterns } = await import("../extensions/ui-style.modules/resource-scan.ts");
+	const { isEnabledByPatterns } = await import("../extensions/ui-style.modules/resource-patterns.ts");
 	const base = "/base/skills";
 	const flat = `${base}/commit/SKILL.md`;
 	const nested = `${base}/nested/commit/SKILL.md`;
@@ -2417,7 +2334,7 @@ test("contentWidthOf：宽 - 缩进/连接符 - hang/extra（统一口径）", (
 	assert.equal(contentWidthOf(1, { extra: 99 }), 1, "最小为 1");
 });
 
-test("资源面板：技能只列系统提示启用或分支已载的项目，已载优先", async () => {
+test("资源面板：技能列出启用与已载并集，手动已载项也标绿", async () => {
 	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import("../extensions/ui-style.modules/resources-panel-view.ts");
 	const skill = (name: string) => `<skill name="${name}" location="/skills/${name}/SKILL.md">\n正文\n</skill>`;
 	const user = (content: unknown) => ({ type: "message", message: { role: "user", content } });
@@ -2428,17 +2345,21 @@ test("资源面板：技能只列系统提示启用或分支已载的项目，�
 			user(`示例代码\n${skill("not-injected")}`),
 			{ type: "compaction", summary: skill("not-injected") },
 		],
-		systemPrompt: ["<available_skills>", ...["grilling", "tdd"].map((name) =>
+		systemPrompt: ["<available_skills>", ...["grilling", "not-injected", "tdd"].map((name) =>
 			`<skill><name>${name}</name><description>Demo skill</description><location>/p</location></skill>`), "</available_skills>"].join("\n"),
 		extensions: [],
 	});
 	const raw = renderResourcesPanelLines(model, 74, plainTheme);
-	const loaded = raw.filter((line) => /grilling|manual-only/.test(line));
-	assert.equal(loaded.length, 2);
-	assert.ok(loaded.every((line) => line.includes(sgr(PALETTE_OK))));
-	assert.match(raw.join("\n"), /已载\s+2[\s\S]*启用\s+1[\s\S]*tdd/);
-	assert.doesNotMatch(raw.find((line) => line.includes("tdd"))!, /\x1b\[/);
-	assert.doesNotMatch(raw.join("\n"), /not-injected|未启用|\btok\b/);
+	const row = raw.find((line) => /grilling\s+manual-only\s+not-injected/.test(stripAnsi(line)))!;
+	const tddLine = raw.find((line) => /\btdd\b/.test(stripAnsi(line)))!;
+	assert.ok(row && tddLine, "已载和未载在同一份三列清单中");
+	assert.ok(row.includes(`${sgr(PALETTE_OK)}grilling`));
+	assert.ok(row.includes(`${sgr(PALETTE_OK)}manual-only`), "手动调用、未启用但已载的技能也要列出并标绿");
+	assert.equal(row.split(sgr(PALETTE_OK)).length - 1, 2, "只有实际注入正文的技能取绿");
+	assert.doesNotMatch(row.slice(row.indexOf("not-injected")), /\x1b\[/);
+	assert.doesNotMatch(tddLine, /\x1b\[/);
+	assert.match(raw.join("\n"), /^  技能 4\s*$/m);
+	assert.doesNotMatch(raw.join("\n"), /已载|启用|\btok\b/);
 });
 
 test("资源面板：有结果的调用按分支统计，Codemode 子调用去重，MCP 不重复归工具", async () => {
@@ -2475,7 +2396,7 @@ test("资源面板：有结果的调用按分支统计，Codemode 子调用去�
 		extensions: ["subagent"],
 		mcpSources: new Map([["mcp__docs__lookup", { server: "docs", member: "lookup" }], ["mcp__docs__ordinary", null]]),
 	});
-	const text = renderResourcesPanelLines(model, 74, plainTheme).join("\n");
+	const text = renderResourcesPanelLines(model, 120, plainTheme).join("\n");
 	const [tools, rest] = text.split("技能");
 	assert.match(tools!, /read\s+×2/);
 	assert.match(tools!, /codemode\s+×1/);
@@ -2487,13 +2408,69 @@ test("资源面板：有结果的调用按分支统计，Codemode 子调用去�
 	assert.doesNotMatch(text, /write|grep|invented|models\.classify|bash/);
 });
 
+test("资源面板：明细按列定宽，名称与次数一个空格，列间固定两空格，窄宽降列", async () => {
+	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import("../extensions/ui-style.modules/resources-panel-view.ts");
+	const calls = (toolName: string, count: number, details?: unknown) => Array.from({ length: count }, (_, index) => ({
+		type: "message", message: { role: "toolResult", toolName, toolCallId: `${toolName}-${index}`, details },
+	}));
+	const model = buildResourcesPanelModel({
+		entries: [
+			...calls("bash", 12),
+			...calls("read", 8),
+			...calls("write", 4),
+			...calls("codemode", 3),
+			...calls("ls", 2),
+			...calls("mcp__docs__first", 1, { server: "docs", tool: "first" }),
+			...calls("mcp__docs__second", 1, { server: "docs", tool: "second" }),
+			...calls("mcp__docs__third", 1, { server: "docs", tool: "third" }),
+			...calls("mcp__other__single", 1, { server: "other", tool: "single" }),
+		],
+		systemPrompt: `<available_skills>${["one", "two", "zero"].map((name) =>
+			`<skill><name>${name}</name><description>demo</description><location>/p</location></skill>`).join("")}</available_skills>`,
+		extensions: ["扩展一", "扩展二", "扩展三"],
+	});
+	const at = (width: number) => {
+		const lines = renderResourcesPanelLines(model, width, plainTheme).map(stripAnsi);
+		for (const line of lines) {
+			assert.ok(visibleWidth(line) <= width);
+			const heading = line.trim();
+			if (!heading) continue;
+			if (/^(工具 5|技能 3|扩展|MCP 2)$/.test(heading)) {
+				assert.ok(line.startsWith(`  ${heading}`), `${heading} 靠左`);
+				continue;
+			}
+			if (/^(docs|other|完整名单未知)/.test(heading)) {
+				assert.ok(line.startsWith(`    ${heading}`), `${heading} 靠左缩进两列`);
+				continue;
+			}
+			const left = visibleWidth(line) - visibleWidth(line.trimStart());
+			assert.ok(left === 4 || left === 6, `width=${width}：子项左起点：${line}`);
+		}
+		return lines.map((line) => line.trimEnd());
+	};
+	const wide = at(88);
+	const find = (lines: string[], text: string) => lines.find((line) => line.includes(text))!;
+	assert.equal(find(wide, "bash ×12"), "    bash ×12     read ×8  write ×4");
+	assert.equal(find(wide, "codemode ×3"), "    codemode ×3  ls ×2");
+	assert.equal(find(wide, "one"), "    one  two  zero");
+	assert.match(find(wide, "扩展一"), /^    扩展.  扩展.  扩展.$/);
+	assert.equal(find(wide, "first ×1"), "      first ×1  second ×1  third ×1");
+	assert.equal(find(wide, "single ×1"), "      single ×1");
+	const twoCols = at(48);
+	assert.equal(find(twoCols, "bash ×12"), "    bash ×12  read ×8");
+	assert.equal(find(twoCols, "write ×4"), "    write ×4  codemode ×3");
+	assert.equal(find(twoCols, "ls ×2"), "    ls ×2");
+	const narrow = at(30);
+	assert.equal(find(narrow, "bash ×12"), "    bash ×12");
+	assert.equal(find(narrow, "codemode ×3"), "    codemode ×3");
+});
+
 test("资源面板：窄宽保留调用次数，缺证据不冒充空清单", async () => {
 	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import("../extensions/ui-style.modules/resources-panel-view.ts");
 	const unknown = buildResourcesPanelModel({ entries: undefined, systemPrompt: undefined, extensions: [] });
 	const text = renderResourcesPanelLines(unknown, 40, plainTheme).join("\n");
 	assert.match(text, /工具\s+--/);
-	assert.match(text, /已载\s+--/);
-	assert.match(text, /启用\s+--/);
+	assert.match(text, /技能\s+--/);
 	assert.match(text, /扩展\s+未知/);
 	assert.match(text, /MCP\s+--/);
 	const model = buildResourcesPanelModel({
@@ -3415,4 +3392,324 @@ test("主题契约：旧色常量不再导出，唯一颜色来源只剩色板 /
 	// 历史胭脂红改以 Rgb + sgr 保留深/浅两值，值不得丢。
 	assert.deepEqual(theme.CARMINE_ON_DARK_RGB, [226, 62, 87], "深色主题胭脂红 #E23E57");
 	assert.deepEqual(theme.CARMINE_ON_LIGHT_RGB, [166, 38, 57], "浅色主题胭脂红 #A62639");
+});
+
+test("GitStatusPoller：缓存 TTL、失败退避与换 cwd 重置", async () => {
+	const { GitStatusPoller, GIT_STATUS_TTL_MS, GIT_STATUS_ERROR_TTL_MS } = await import(
+		"../extensions/ui-style.modules/git-status-poller.ts"
+	);
+	const calls: Array<{ cwd: string; cb: (error: unknown, stdout: string) => void }> = [];
+	const updates: Array<{ changed: number; ahead: number; behind: number } | null> = [];
+	let now = 1000;
+	const poller = new GitStatusPoller({
+		exec: (cwd, cb) => { calls.push({ cwd, cb }); },
+		now: () => now,
+		onUpdate: (status) => updates.push(status),
+	});
+	const output = "## main...origin/main [ahead 2, behind 1]\n M a\n?? b\n";
+	const expected = { changed: 2, ahead: 2, behind: 1 };
+	assert.equal(poller.read("/repo"), undefined);
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0]!.cwd, "/repo");
+	assert.equal(poller.read("/repo"), undefined, "飞行中再次 read 不重复 fork");
+	assert.equal(calls.length, 1);
+	calls[0]!.cb(null, output);
+	assert.deepEqual(updates, [expected]);
+	assert.deepEqual(poller.read("/repo"), expected);
+	now += GIT_STATUS_TTL_MS - 1;
+	poller.read("/repo");
+	assert.equal(calls.length, 1, "TTL 未到不刷新");
+	now += 1;
+	poller.read("/repo");
+	assert.equal(calls.length, 2, "TTL 到点刷新");
+	calls[1]!.cb(new Error("git failed"), "");
+	assert.deepEqual(updates, [expected, null]);
+	assert.equal(poller.read("/repo"), null);
+	now += GIT_STATUS_TTL_MS;
+	poller.read("/repo");
+	assert.equal(calls.length, 2, "失败后按更长的退避等待");
+	now += GIT_STATUS_ERROR_TTL_MS - GIT_STATUS_TTL_MS;
+	poller.read("/repo");
+	assert.equal(calls.length, 3, "退避到点后重试");
+	poller.read("/other");
+	assert.equal(calls.length, 4, "换 cwd 立即刷新，不继承旧退避");
+	assert.equal(calls[3]!.cwd, "/other");
+});
+
+test("GitStatusPoller：旧 cwd 迟到回调不覆盖新 cwd，dispose 后不再回调", async () => {
+	const { GitStatusPoller } = await import("../extensions/ui-style.modules/git-status-poller.ts");
+	const calls: Array<{ cwd: string; cb: (error: unknown, stdout: string) => void }> = [];
+	const updates: unknown[] = [];
+	const poller = new GitStatusPoller({
+		exec: (cwd, cb) => { calls.push({ cwd, cb }); },
+		now: () => 1000,
+		onUpdate: (status) => updates.push(status),
+	});
+	poller.read("/a");
+	poller.read("/b");
+	assert.equal(calls.length, 2);
+	calls[0]!.cb(null, "## main\n M stale\n");
+	assert.deepEqual(updates, [], "旧 cwd 回调丢弃且不重绘");
+	assert.equal(poller.read("/b"), undefined, "新 cwd 仍处于飞行中，不被旧回调清掉 pending");
+	assert.equal(calls.length, 2);
+	calls[1]!.cb(null, "## main\n?? fresh\n");
+	assert.deepEqual(updates, [{ changed: 1, ahead: 0, behind: 0 }]);
+	assert.deepEqual(poller.read("/b"), { changed: 1, ahead: 0, behind: 0 });
+
+	const disposedCalls: Array<{ cb: (error: unknown, stdout: string) => void }> = [];
+	const disposedUpdates: unknown[] = [];
+	const disposedPoller = new GitStatusPoller({
+		exec: (_cwd, cb) => { disposedCalls.push({ cb }); },
+		now: () => 1000,
+		onUpdate: (status) => disposedUpdates.push(status),
+	});
+	disposedPoller.read("/c");
+	disposedPoller.dispose();
+	disposedPoller.read("/d");
+	assert.equal(disposedCalls.length, 1, "dispose 后不再启动新请求");
+	disposedCalls[0]!.cb(null, "## main\n?? ignored\n");
+	assert.deepEqual(disposedUpdates, [], "dispose 后迟到回调不再更新");
+});
+
+test("ContextCapture：请求/原始 usage/消息校准，失败重置与旧会话隔离", async () => {
+	const { ContextCapture } = await import("../extensions/ui-style.modules/context-capture.ts");
+	const capture = new ContextCapture();
+	const options = { api: "openai-completions", model: "gpt-6-luna", cwd: "/p" };
+	const payload = {
+		messages: [
+			{ role: "system", content: "<preamble>SYS</preamble>" },
+			{ role: "user", content: "hello" },
+		],
+		tools: [],
+	};
+	const model = { provider: "p", api: "openai-completions", id: "gpt-6-luna" };
+	const request = { sessionId: "s1", payload, options, model };
+	const assistant = {
+		role: "assistant", provider: "p", api: "openai-completions", model: "gpt-6-luna",
+		responseId: "r1", stopReason: "stop", usage: { input: 900 },
+	};
+
+	capture.beginRequest(request);
+	assert.equal(capture.view("s1").snapshot?.calibrated, false);
+	assert.equal(capture.view("s2").snapshot, undefined, "旧会话看不到当前请求");
+	capture.observeStreamUsage({
+		provider: "p", api: "openai-completions", model: "gpt-6-luna",
+		data: { id: "r1", usage: { prompt_tokens: 1000 } },
+	}, model);
+	capture.completeMessage({ sessionId: "s1", message: assistant, currentModel: model });
+	const view = capture.view("s1");
+	assert.equal(view.reportedInput, 1000, "原始流 usage 优先于消息 usage");
+	assert.equal(view.snapshot?.calibrated, true);
+	assert.equal(view.snapshot?.countedInput, 1000);
+	assert.equal(view.snapshot?.categories.reduce((sum, category) => sum + category.tokens, 0), 1000);
+
+	capture.beginRequest(request);
+	capture.completeMessage({
+		sessionId: "s1",
+		message: { ...assistant, stopReason: "error" },
+		currentModel: model,
+	});
+	assert.equal(capture.view("s1").snapshot, undefined, "失败消息清掉快照");
+	assert.equal(capture.view("s1").reportedInput, undefined, "失败消息清掉实报");
+
+	capture.beginRequest({ sessionId: "s1", payload: { input: [], previous_response_id: "resp-old" }, options: { api: "openai-responses" } });
+	capture.completeMessage({
+		sessionId: "s1",
+		message: { ...assistant, api: "openai-responses", usage: { input: 12_345 } },
+		currentModel: { provider: "p", api: "openai-responses", id: "gpt-6-luna" },
+	});
+	assert.equal(capture.view("s1").snapshot, undefined, "partial 快照不展示明细");
+	assert.equal(capture.view("s1").reportedInput, 12_345, "partial 仍保留实报输入");
+
+	capture.beginRequest(request);
+	capture.observeStreamUsage({
+		provider: "other", api: "openai-completions", model: "gpt-6-luna",
+		data: { id: "r1", usage: { prompt_tokens: 9999 } },
+	}, model);
+	capture.completeMessage({ sessionId: "s1", message: { ...assistant, usage: { input: 500 } }, currentModel: model });
+	assert.equal(capture.view("s1").reportedInput, 500, "模型不匹配时丢弃原始流 usage，回退消息 usage");
+
+	capture.reset();
+	assert.equal(capture.view("s1").snapshot, undefined);
+	assert.equal(capture.view("s1").reportedInput, undefined);
+});
+
+test("resources-evidence：核实 MCP/扩展来源，宿主异常时保留未知", async () => {
+	const { collectResourceEvidence } = await import("../extensions/ui-style.modules/resources-evidence.ts");
+	const entries = [{ type: "message" }];
+	const evidence = collectResourceEvidence({
+		getAllTools: () => [
+			{ name: "mcp__docs__lookup", sourceInfo: { path: "builtin:mcp" }, namespace: { name: "mcp__docs", aliases: ["docs"] } },
+			{ name: "mcp__docs__local", sourceInfo: { path: "/tmp/ext/index.ts" }, namespace: { name: "mcp__docs", aliases: ["docs"] } },
+			{ name: "read", sourceInfo: { path: "builtin:read" } },
+			{ name: "subagent", sourceInfo: { path: "/tmp/subagent/index.ts" } },
+		],
+		getCommands: () => [
+			{ source: "extension", sourceInfo: { path: "/tmp/command-only/index.ts" } },
+			{ source: "skill", sourceInfo: { path: "/tmp/skill/SKILL.md" } },
+		],
+	}, {
+		sessionManager: { getBranch: () => entries },
+		getSystemPrompt: () => "PROMPT",
+	});
+	assert.equal(evidence.entries, entries);
+	assert.equal(evidence.systemPrompt, "PROMPT");
+	assert.deepEqual([...evidence.extensions].sort(), ["command-only", "ext", "subagent"]);
+	assert.deepEqual(evidence.mcpSources.get("mcp__docs__lookup"), { server: "docs", member: "lookup" });
+	assert.equal(evidence.mcpSources.get("mcp__docs__local"), null);
+	assert.equal(evidence.mcpSources.has("read"), false);
+
+	const fallback = collectResourceEvidence({
+		getAllTools: () => { throw new Error("no tools"); },
+		getCommands: () => { throw new Error("no commands"); },
+	}, {
+		sessionManager: { getBranch: () => { throw new Error("no branch"); } },
+		getSystemPrompt: () => { throw new Error("no prompt"); },
+	});
+	assert.equal(fallback.entries, undefined);
+	assert.equal(fallback.systemPrompt, undefined);
+	assert.deepEqual(fallback.extensions, []);
+	assert.equal(fallback.mcpSources.size, 0);
+});
+
+test("createSessionInfoCollector：每个 collector 独立收集分支统计与 usage", async () => {
+	const { createSessionInfoCollector } = await import("../extensions/ui-style.modules/info-panel-view.ts");
+	const { computeSessionStats, collectUsageByKind } = await import("../extensions/ui-style.modules/session-stats.ts");
+	const message = (ts: string, role: string, input: number, output: number) => ({
+		type: "message", timestamp: ts,
+		message: { role, usage: { input, output, cacheRead: 0, cacheWrite: 0, cost: { total: 0.01 } } },
+	});
+	const usage = (kind: string, input: number) => ({
+		type: "usage", kind, usage: { input, output: 0, cost: { total: 0.01 } },
+	});
+	const branchA = [
+		message("2026-01-01T00:00:00.000Z", "user", 0, 0),
+		message("2026-01-01T00:00:10.000Z", "assistant", 100, 20),
+		usage("subagent", 10),
+	];
+	const branchB = [
+		message("2026-01-01T01:00:00.000Z", "user", 0, 0),
+		message("2026-01-01T01:00:10.000Z", "assistant", 200, 30),
+		usage("cache_warm", 3),
+	];
+	const ctx = (branch: unknown[], cwd: string) => ({
+		model: { id: "m", provider: "p", contextWindow: 1000 },
+		cwd,
+		sessionManager: {
+			getBranch: () => branch,
+			getSessionName: () => cwd,
+			getCwd: () => cwd,
+			getHeader: () => null,
+		},
+	});
+	const now = Date.parse("2026-01-01T02:00:00.000Z");
+	const a = createSessionInfoCollector();
+	const b = createSessionInfoCollector();
+	const viewA = a.collect(ctx(branchA, "/a"), "high", "main", now);
+	const viewB = b.collect(ctx(branchB, "/b"), "low", "other", now);
+	assert.deepEqual(viewA.stats, computeSessionStats(branchA, now));
+	assert.deepEqual(viewB.stats, computeSessionStats(branchB, now));
+	assert.deepEqual(viewA.usageByKind, collectUsageByKind(branchA));
+	assert.deepEqual(viewB.usageByKind, collectUsageByKind(branchB));
+	assert.equal(viewA.sessionName, "/a");
+	assert.equal(viewB.sessionName, "/b");
+	branchA.push(message("2026-01-01T00:00:20.000Z", "assistant", 50, 5));
+	assert.deepEqual(a.collect(ctx(branchA, "/a"), "high", "main", now).stats, computeSessionStats(branchA, now));
+	assert.deepEqual(b.collect(ctx(branchB, "/b"), "low", "other", now).stats, computeSessionStats(branchB, now));
+});
+
+test("pathKey：按平台归一大小写并解析路径，作为去重键", async () => {
+	const { pathKey, CASE_INSENSITIVE_FS } = await import("../extensions/ui-style.modules/resource-patterns.ts");
+	assert.equal(pathKey("/tmp/x/../dir"), "/tmp/dir");
+	if (CASE_INSENSITIVE_FS) {
+		assert.equal(pathKey("/Tmp/Dir"), pathKey("/tmp/dir"));
+	} else {
+		assert.notEqual(pathKey("/Tmp/Dir"), pathKey("/tmp/dir"));
+	}
+});
+
+test("context snapshot：祖先目录的项目 AGENTS.md 归项目级，自定义 agent dir 归用户级", () => {
+	const payload = {
+		messages: [{
+			role: "system",
+			content: [
+				"<project_context>",
+				'<project_instructions path="/repo/AGENTS.md">',
+				"ANCESTOR-BODY",
+				"</project_instructions>",
+				'<project_instructions path="/custom/agent/AGENTS.md">',
+				"USER-BODY",
+				"</project_instructions>",
+				"</project_context>",
+			].join("\n"),
+		}],
+		tools: [],
+	};
+	const previous = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = "/custom/agent";
+	try {
+		const snapshot = parseRequestSnapshot(payload, { api: "openai-completions", cwd: "/repo/sub" });
+		const labels = snapshot?.categories.find((category) => category.key === "system")?.items.map((item) => item.label) ?? [];
+		assert.ok(labels.includes("项目级 AGENTS.md"), labels.join(","));
+		assert.ok(labels.includes("用户级 AGENTS.md"), labels.join(","));
+	} finally {
+		if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previous;
+	}
+});
+
+test("context panel：upstream 单列、剩余按窗口减已用、长名称明细不丢后续列", async () => {
+	const { buildContextPanelModel, renderContextPanelLines } = await import(
+		"../extensions/ui-style.modules/context-panel-view.ts"
+	);
+	const { CONTEXT_CATEGORY_COLORS } = await import("../extensions/ui-style.modules/context-contract.ts");
+	assert.equal("upstream" in CONTEXT_CATEGORY_COLORS, false, "upstream 不占七类颜色");
+	const model = buildContextPanelModel({
+		categories: [
+			{ key: "tools" as const, label: "工具", chars: 1000, items: [
+				{ label: "very-long-tool-name-".repeat(5), chars: 500 },
+				{ label: "second-tool", chars: 300 },
+				{ label: "third-tool", chars: 200 },
+			] },
+			{ key: "upstream" as const, label: "上游额外", tokens: 2000, items: [{ label: "服务商/中间层额外输入", tokens: 2000 }] },
+		],
+		windowTokens: 100_000,
+		usedTokens: 5000,
+		reserveTokens: 16_000,
+		detailNote: "明细",
+	});
+	assert.equal(model.categories.some((category) => category.key === "upstream"), false);
+	assert.equal(model.upstream?.tokens, 2000);
+	assert.equal(model.freeTokens, 95_000, "剩余 = 窗口 − 已用，不扣压缩预留");
+	const lines = renderContextPanelLines(model, 74, plainTheme);
+	for (const line of lines) assert.ok(visibleWidth(line) <= 74, `超宽：${line}`);
+	const joined = lines.join("\n");
+	assert.match(joined, /very-long-tool-name-/);
+	assert.match(joined, /…/);
+	assert.match(joined, /≈125/);
+	assert.match(joined, /≈75/);
+	assert.match(joined, /≈50/);
+	assert.equal((joined.match(/≈0\.1%/g) ?? []).length, 3, "三个位置列的大小/百分比都保留");
+	assert.match(joined, /上游额外/);
+});
+
+test("GitStatusPoller：A→B→A 时旧 A 回调不覆盖新请求", async () => {
+	const { GitStatusPoller } = await import("../extensions/ui-style.modules/git-status-poller.ts");
+	const calls: Array<{ cb: (error: unknown, stdout: string) => void }> = [];
+	const updates: unknown[] = [];
+	const poller = new GitStatusPoller({
+		exec: (_cwd, cb) => { calls.push({ cb }); },
+		now: () => 1000,
+		onUpdate: (status) => updates.push(status),
+	});
+	poller.read("/a");
+	poller.read("/b");
+	poller.read("/a");
+	assert.equal(calls.length, 3);
+	calls[0]!.cb(null, "## main\n M stale\n");
+	assert.deepEqual(updates, [], "旧 A 回调必须丢弃");
+	assert.equal(poller.read("/a"), undefined, "新 A 请求仍在飞行中");
+	assert.equal(calls.length, 3, "旧回调不能清掉新 pending");
+	calls[2]!.cb(null, "## main\n?? fresh\n");
+	assert.deepEqual(updates, [{ changed: 1, ahead: 0, behind: 0 }]);
 });

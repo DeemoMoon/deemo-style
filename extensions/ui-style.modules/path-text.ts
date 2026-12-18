@@ -6,7 +6,7 @@
 
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
-import { CASE_INSENSITIVE_FS } from "./theme.ts";
+import { CASE_INSENSITIVE_FS } from "./resource-patterns.ts";
 
 /**
  * home 目录：只解析一次。Windows 上 Node 的 homedir() 每次调用都要读环境变量，

@@ -6,8 +6,9 @@
  * 最近 60 轮的限制；关掉浮层后行字符串与模型一起释放，不注册任何常驻部件。
  */
 
-import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { openOverlay } from "./overlay.ts";
+import { panelTheme } from "./panel-chrome.ts";
 import {
 	HISTORY_TURN_CAP,
 	buildHistoryItems,
@@ -16,9 +17,6 @@ import {
 	renderHistoryItems,
 	type HistoryItem,
 } from "./history-view.ts";
-
-/** 拿不到 ctx 主题时的兜底（测试桩 / 非 TUI 场景）。 */
-const fallbackTheme = { fg: (_token: string, text: string): string => text } as unknown as Theme;
 
 /** 当前分支条目；拿不到就按空历史处理（不抛给用户）。 */
 function branchEntries(ctx: ExtensionContext): unknown[] {
@@ -41,7 +39,7 @@ function terminalColumns(): number {
 /** 打开历史问答视图（`alt+h`）。 */
 export async function openHistoryPanel(ctx: ExtensionContext): Promise<void> {
 	if (ctx.mode !== "tui") return;
-	const theme = (ctx.ui as { theme?: Theme }).theme ?? fallbackTheme;
+	const theme = panelTheme(ctx);
 	const history = buildHistoryItems(branchEntries(ctx));
 	const inner = historyInnerWidth(terminalColumns());
 

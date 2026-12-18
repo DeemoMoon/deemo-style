@@ -53,6 +53,7 @@ import {
 } from "./info-panel-dropdown.ts";
 import { classifyPanelMouse } from "./info-panel-mouse.ts";
 import { supportedThinkingLevels } from "./levels.ts";
+import { FRAME_EXTRA, clampScroll, framePanel } from "./panel-chrome.ts";
 
 import {
 	type BuildOptions,
@@ -61,7 +62,6 @@ import {
 	DROPDOWN_PAD,
 	type EditableField,
 	FIELDS,
-	FRAME_EXTRA,
 	HINT_EDITING,
 	HINT_IDLE,
 	MAX_INNER,
@@ -69,10 +69,8 @@ import {
 	type ModelLike,
 	type SessionInfoView,
 	buildSessionInfoRows,
-	clampScroll,
-	collectSessionInfoView,
+	createSessionInfoCollector,
 	cursorAtColumn,
-	framePanel,
 	modelKey,
 	panelInnerWidth,
 	panelViewport,
@@ -82,6 +80,7 @@ import {
 // 本模块不再做转出：共享层刚因同样的理由删掉 barrel，见 ADR-0002）。
 
 class SessionInfoPanel implements Component {
+	private readonly collector = createSessionInfoCollector();
 	private view: SessionInfoView;
 	/** Git 分支名（打开面板时取一次）；undefined = 非仓库/取数失败，行显示 --。 */
 	private readonly gitBranch: string | undefined;
@@ -134,7 +133,7 @@ class SessionInfoPanel implements Component {
 		this.done = done;
 		this.terminalRows = terminalRows;
 		this.gitBranch = gitBranch;
-		this.view = collectSessionInfoView(ctx, pi.getThinkingLevel(), gitBranch);
+		this.view = this.collector.collect(ctx, pi.getThinkingLevel(), gitBranch);
 	}
 
 	invalidate(): void {
@@ -779,7 +778,7 @@ class SessionInfoPanel implements Component {
 
 	private refresh(clearMessage = true): void {
 		if (this.closed) return;
-		const next = collectSessionInfoView(this.ctx, this.pi.getThinkingLevel(), this.gitBranch);
+		const next = this.collector.collect(this.ctx, this.pi.getThinkingLevel(), this.gitBranch);
 		// 刚切模型时 `ctx.model` 可能还慢一帧，收敛规则在 info-panel-view 的纯函数里。
 		const reconciled = reconcileModel(next, this.modelOverride);
 		this.modelOverride = reconciled.override;

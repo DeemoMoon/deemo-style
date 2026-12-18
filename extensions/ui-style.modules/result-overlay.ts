@@ -4,7 +4,7 @@ import {
 	type Component, type TUI, type TuiMouseEvent, type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { edgePads } from "./info-panel-view.ts";
+import { edgePads } from "./panel-chrome.ts";
 import { PALETTE_MUTED, RESET_FG, sgr } from "./theme.ts";
 import { fgToken, markdownThemeFor } from "./markdown-theme.ts";
 import { fitToWidth } from "./text.ts";
