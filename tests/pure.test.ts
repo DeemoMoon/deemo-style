@@ -926,104 +926,114 @@ test("兼容性自检：分组排版 / 汇总 / 当前 pi 上静态探测全绿"
 	assert.equal(unpatches, 1, "安装失败后仍应尽力清理半套槽位，但 shutdown 不应重复清理");
 });
 
-test("TpsEstimator：估算 / 首字延迟 / 校准 / 实时速度 / 落账值", async () => {
-	const {
-		addDelta,
-		createTpsState,
-		currentSpeed,
-		endMessage,
-		estimateContentChars,
-		liveOutputTokens,
-		liveSpeed,
-		resetTps,
-		startMessage,
-		startTurn,
-	} = await import("../extensions/ui-style.modules/tps-estimator.ts");
+test("TpsEstimator：实报稀疏时累计不倒退，结束后以最终实报为准", async () => {
+	const { TpsEstimator } = await import("../extensions/ui-style.modules/tps-estimator.ts");
+	const tps = new TpsEstimator();
+	tps.startMessage(1_000, "model");
+	tps.observe(1_200, "x".repeat(100), undefined, 1_000);
+	assert.equal(tps.liveOutput, 25);
+	tps.observe(1_300, "", 50, 1_000);
+	assert.equal(tps.liveOutput, 50);
+	tps.observe(1_400, "abcd", undefined, 1_000);
+	tps.observe(1_450, undefined, 40, 1_000);
+	assert.equal(tps.liveOutput, 51, "缺实报或收到过时累计值，仍能估算新增");
+	assert.equal(tps.endMessage(49, true), 49, "最终实报可以修正流式估计");
+	assert.equal(tps.liveOutput, 0, "已落账的值不再计入流式输出");
+	tps.startMessage(2_000, undefined);
+	tps.observe(2_100, "abcd", undefined, 2_000);
+	assert.equal(tps.endMessage(undefined, true), 1, "无最终实报时用估算落账");
+});
 
-	// ① 估算：按 已输出字符 × tokensPerChar（默认 0.3），provider 给了真实值就取大
-	const state = createTpsState();
-	startMessage(state, 1_000);
-	addDelta(state, 1_200, 100, 0, undefined);
-	assert.equal(state.outputTokens, 30, "100 字符 × 0.3 = 30");
-	addDelta(state, 1_300, 0, 50, undefined);
-	assert.equal(state.outputTokens, 50, "真实 output 更大时取真实值");
-	// 不在流式（startedAt 未设置）时 addDelta 必须无副作用
-	const idle = createTpsState();
-	addDelta(idle, 1_000, 100, 0, undefined);
-	assert.equal(idle.outputTokens, 0);
+test("TpsEstimator：混合文本估算、按模型校准、近期样本与会话重置", async () => {
+	const { TpsEstimator } = await import("../extensions/ui-style.modules/tps-estimator.ts");
+	const tps = new TpsEstimator();
+	const mixed = "abcd汉あ한🙂";
+	tps.startMessage(0, "a");
+	tps.observe(100, mixed, undefined, 0);
+	assert.equal(tps.liveOutput, 4.5, "ASCII + 中日韩 + 其它非 ASCII，按 Unicode 码点计");
+	tps.observe(200, mixed.repeat(9), undefined, 0);
+	tps.endMessage(90, true); // 基线 45，首次有效校准 ×2。
+	tps.startMessage(1_000, "b");
+	tps.observe(1_100, mixed, undefined, 1_000);
+	assert.equal(tps.liveOutput, 4.5, "不同模型不共享校准");
+	tps.endMessage(999, true); // 字符不足，不能训练。
+	tps.startMessage(2_000, "a");
+	tps.observe(2_100, mixed.repeat(10), undefined, 2_000);
+	assert.equal(tps.liveOutput, 90, "回到原模型仍使用之前的校准");
+	tps.endMessage(45, true);
+	tps.startMessage(3_000, "a");
+	tps.observe(3_100, mixed.repeat(10), undefined, 3_000);
+	assert.equal(tps.liveOutput, 76.5, "近期样本会调整历史比例");
+	tps.reset();
+	tps.startMessage(4_000, "a");
+	tps.observe(4_100, mixed, undefined, 4_000);
+	assert.equal(tps.liveOutput, 4.5, "新会话不继承比例");
+});
 
-	// ② 首字延迟：只在第一份 delta 记，后续不覆盖；新一轮（startTurn）清零
-	const ttft = createTpsState();
-	startMessage(ttft, 1_000);
-	addDelta(ttft, 1_250, 10, 0, 900);
-	assert.equal(ttft.ttftMs, 350, "首字 = 首份 delta 的时刻 − agent_start");
-	addDelta(ttft, 2_000, 10, 0, 500);
-	assert.equal(ttft.ttftMs, 350, "后续 delta 不能覆盖首字延迟");
-	startTurn(ttft);
-	assert.equal(ttft.ttftMs, undefined, "新一轮要清零");
+test("TpsEstimator：实时速度排除首字等待，平滑响应最近 3 秒的变速", async () => {
+	const { TpsEstimator } = await import("../extensions/ui-style.modules/tps-estimator.ts");
+	const tps = new TpsEstimator();
+	tps.startMessage(1_000, undefined);
+	tps.observe(3_000, "", 10, 0);
+	tps.observe(3_400, "", 50, 0);
+	tps.sampleSpeed(3_400);
+	assert.equal(tps.liveSpeed, undefined, "观测跨度不满半秒，不给实时速度");
+	let output = 50;
+	for (let at = 3_500; at <= 33_000; at += 100) {
+		tps.observe(at, "", output += 10, 0);
+		tps.sampleSpeed(at);
+	}
+	assert.equal(tps.liveSpeed, 100);
+	for (let at = 33_100; at <= 37_500; at += 100) {
+		tps.observe(at, "", output += 2, 0);
+		tps.sampleSpeed(at);
+		if (at === 33_400) assert.ok(tps.liveSpeed > 90 && tps.liveSpeed < 96, "平滑，但开始反映降速");
+	}
+	assert.ok(tps.liveSpeed >= 20 && tps.liveSpeed < 21, "只反映近期的 20 tok/s，不被前 30 秒拖住");
+	assert.equal(tps.ttftMs, 3_000, "TTFT 与实时速度分开算");
+});
 
-	// ③ 结束：用真实 output 算平均速度 + 校准比例；0.2s 以下不采信速度
-	const ended = createTpsState();
-	startMessage(ended, 1_000);
-	addDelta(ended, 2_000, 500, 0, undefined);
-	const first = endMessage(ended, 2_000, 100, 200);
-	assert.deepEqual(first, { output: 100 }, "有真实 output 就用它落账");
-	assert.equal(ended.last, 100, "1s 内 100 token → 100 tok/s");
-	assert.equal(ended.tokensPerChar, 0.5, "100 token / 200 字符 → 0.5，且在 [0.12,1.4] 内");
-	assert.equal(ended.startedAt, undefined, "结束后不再算流式");
+test("TpsEstimator：停流时归未知，续流重新预热，不重写本轮首字延迟", async () => {
+	const { TpsEstimator } = await import("../extensions/ui-style.modules/tps-estimator.ts");
+	const tps = new TpsEstimator();
+	tps.startMessage(1_000, undefined);
+	tps.observe(1_500, "abcd", undefined, 0);
+	tps.observe(2_000, "x".repeat(200), undefined, 0);
+	tps.sampleSpeed(2_000);
+	assert.equal(tps.liveSpeed, 100);
+	tps.observe(3_999, undefined, 900, 0); // 控制事件实报，不是生成进展。
+	tps.sampleSpeed(4_000);
+	assert.equal(tps.liveSpeed, undefined);
+	tps.observe(5_000, "x".repeat(40), undefined, 0);
+	tps.sampleSpeed(5_000);
+	assert.equal(tps.liveSpeed, undefined, "不拿停顿前的样本与续流的第一个块拼速度");
+	tps.observe(5_500, "x".repeat(40), undefined, 0);
+	tps.sampleSpeed(5_500);
+	assert.equal(tps.liveSpeed, 20);
+	assert.equal(tps.ttftMs, 1_500);
+	tps.startTurn();
+	assert.equal(tps.ttftMs, undefined);
+});
 
-	// 太快（<0.2s）不给平均速度；没真实 output 时用估算值落账
-	const fast = createTpsState();
-	startMessage(fast, 1_000);
-	addDelta(fast, 1_100, 300, 0, undefined);
-	const fastOut = endMessage(fast, 1_100, undefined, 0);
-	assert.equal(fastOut.output, 90, "没有真实 output 时用估算值（300 × 0.3）");
-	assert.equal(fast.last, undefined, "0.1s 内跑完不采信速度");
-
-	// 校准：样本太小 / 没有真实 output 时不改比例；比例会被夹到 [0.12, 1.4]
-	const small = createTpsState();
-	startMessage(small, 0);
-	endMessage(small, 1_000, 100, 10);
-	assert.equal(small.tokensPerChar, 0.3, "字符数不足 40 不校准");
-	const clamped = createTpsState();
-	startMessage(clamped, 0);
-	endMessage(clamped, 1_000, 100, 100);
-	assert.equal(clamped.tokensPerChar, 1, "100/100 = 1.0");
-	const low = createTpsState();
-	startMessage(low, 0);
-	endMessage(low, 1_000, 1, 10_000);
-	assert.equal(low.tokensPerChar, 0.12, "比例下限 0.12");
-
-	// ④ 实时速度：跑够 0.5s 才给；非流式回落到上一条消息的平均速度
-	const live = createTpsState();
-	startMessage(live, 1_000);
-	addDelta(live, 1_100, 100, 0, undefined);
-	assert.equal(currentSpeed(live, 1_400), undefined, "0.4s 时先不显示（会乱跳）");
-	assert.equal(Math.round(currentSpeed(live, 2_000) ?? 0), 30, "1s 时 30 token → 30 tok/s");
-	assert.equal(liveOutputTokens(live), 30);
-	assert.equal(liveSpeed(live, 1_400), undefined);
-	assert.equal(liveSpeed(live, 2_000), 30);
-	endMessage(live, 2_000, 30, 0);
-	assert.equal(liveOutputTokens(live), 0, "结束后实时输出归零");
-	assert.equal(currentSpeed(live, 3_000), 30, "非流式回落成上一条的平均速度");
-	assert.equal(liveSpeed(live, 3_000), undefined, "停流时不拿上一条数据推进动画");
-
-	// ⑤ 会话重置清空一切（含校准累计）
-	resetTps(live);
-	assert.equal(live.last, undefined);
-	assert.equal(live.tokensPerChar, 0.3);
-
-	// ⑥ 内容字符量级：字符串 / text+thinking 块 / 其它块走 JSON 长度
-	assert.equal(estimateContentChars("abcd"), 4);
-	assert.equal(
-		estimateContentChars([
-			{ type: "text", text: "abc" },
-			{ type: "thinking", thinking: "de" },
-			{ type: "toolCall", name: "x" },
-		]),
-		5 + JSON.stringify({ type: "toolCall", name: "x" }).length,
-	);
-	assert.equal(estimateContentChars(undefined), 0);
+test("TpsEstimator：整轮速度按流式时长加权，不混入工具等待或无计时样本", async () => {
+	const { TpsEstimator } = await import("../extensions/ui-style.modules/tps-estimator.ts");
+	const tps = new TpsEstimator();
+	tps.startTurn();
+	tps.startMessage(1_000, undefined);
+	tps.observe(3_000, "", 10, 0);
+	tps.observe(4_000, "", 100, 0);
+	tps.endMessage(100, true);
+	tps.startMessage(44_000, undefined); // 两条消息之间等待工具。
+	tps.observe(47_000, "", 5, 0);
+	tps.observe(50_000, "", 600, 0);
+	tps.endMessage(600, true);
+	tps.startMessage(65_000, undefined, 10_000); // 非流式，仅用于计数。
+	assert.equal(tps.endMessage(10_000, true), 10_000);
+	assert.equal(tps.turnSpeed, 175, "700 token / 4 秒，排除首字、工具等待及非流式");
+	assert.equal(tps.liveSpeed, undefined, "任务平均不能用来驱动实时微波");
+	assert.equal(tps.ttftMs, 3_000, "工具往返不中途覆盖首字");
+	tps.startTurn();
+	assert.equal(tps.turnSpeed, undefined, "新一轮不显示上一轮的平均速度");
 });
 
 test("classifyPanelMouse：坐标换算与判定（滚轮 / 下拉 / 箭头 / 值 / 改名 / 交还 pi）", async () => {

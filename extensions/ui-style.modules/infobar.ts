@@ -38,20 +38,8 @@ import {
 	hourglassFrame,
 	subscribeAnimationTick,
 } from "./motion.ts";
-import type { InfoMessageLike, UsageLike } from "./pi-shapes.ts";
-import {
-	addDelta,
-	createTpsState,
-	currentSpeed,
-	endMessage,
-	estimateContentChars,
-	liveOutputTokens,
-	liveSpeed,
-	resetTps,
-	startMessage,
-	startTurn,
-	type TpsState,
-} from "./tps-estimator.ts";
+import type { UsageLike } from "./pi-shapes.ts";
+import { TpsEstimator } from "./tps-estimator.ts";
 
 /** 信息条在 pi 内部的键，session_shutdown / reload 时用来清掉。 */
 const WIDGET_KEY = "input-info-bar";
@@ -66,6 +54,7 @@ const INFO_ICON_LATENCY = "\uDB80\uDD52"; // U+F0152
 
 const SPEED_UNIT = "tok/s";
 const TOKEN_UNIT = "tok";
+const OUTPUT_NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 /** 一个“任务”的计时：agent_start -> agent_settled。 */
 interface TaskTimer {
@@ -90,9 +79,8 @@ function speedColor(speed: number | undefined): string {
 class InfoBarWidget implements Component {
 	// 显式字段：不用 TS“参数属性”写法（不可擦除语法，node 的 strip-only / tsc
 	// `--erasableSyntaxOnly` 都会报错；项目约定见 result-overlay.ts）。
-	private readonly tui: TUI;
 	private readonly theme: Theme;
-	private readonly tps: TpsState;
+	private readonly tps: TpsEstimator;
 	private readonly task: TaskTimer;
 	private readonly turn: TurnStats;
 	/** 本轮还没有真实 usage 时，用来顶上的“当前上下文大小”估算。 */
@@ -100,15 +88,13 @@ class InfoBarWidget implements Component {
 	private readonly speedWaveFrame: () => string;
 
 	constructor(
-		tui: TUI,
 		theme: Theme,
-		tps: TpsState,
+		tps: TpsEstimator,
 		task: TaskTimer,
 		turn: TurnStats,
 		getEstimatedInput: () => number | undefined,
 		speedWaveFrame: () => string,
 	) {
-		this.tui = tui;
 		this.theme = theme;
 		this.tps = tps;
 		this.task = task;
@@ -121,11 +107,6 @@ class InfoBarWidget implements Component {
 
 	dispose(): void {}
 
-	/** 本轮流式中、还没落账的输出 token 估算值。 */
-	private liveOutput(): number {
-		return liveOutputTokens(this.tps);
-	}
-
 	/**
 	 * 输入那一格的文案：有真实 usage 显示最近一次调用的 prompt；
 	 * 还没拿到时先用当前上下文大小顶上，不会长时间空白、最后突然跳出终值。
@@ -137,15 +118,6 @@ class InfoBarWidget implements Component {
 			if (typeof estimate === "number" && estimate > 0) return formatTokens(estimate);
 		}
 		return "--";
-	}
-
-	/** 当前速度的数值（tok/s）；流式中不足 0.5s 且没有上一次的速度时为 undefined。 */
-	private speedValue(): number | undefined {
-		return currentSpeed(this.tps, Date.now());
-	}
-
-	private currentSpeed(speed: number | undefined): string {
-		return speed !== undefined ? speed.toFixed(1) : "--";
 	}
 
 	/** 首字延迟一格的文案。 */
@@ -161,32 +133,36 @@ class InfoBarWidget implements Component {
 	}
 
 	render(width: number): string[] {
-		const outputTotal = this.turn.output + this.liveOutput();
+		const outputTotal = this.turn.output + this.tps.liveOutput;
 		const hasOutput = this.turn.hasUsage || outputTotal > 0;
 
 		// 活动时按任务或流式输出的起点选帧；空闲图标也占两列，保住耗时数字的位置。
-		const animating = this.task.running || this.tps.startedAt !== undefined;
-		const animationStart = this.task.startedAt ?? this.tps.startedAt;
-		const elapsed =
-			animating && animationStart !== undefined ? Math.max(0, Date.now() - animationStart) : 0;
-		const elapsedIcon = animating ? hourglassFrame(elapsed) : "⠁ ";
-		// 双列盲文字形自身定宽，只给两格图标上档位色，速度数字不染色。
-		const speed = this.speedValue();
+		const streamStart = this.tps.streamStartedAt;
+		const animating = this.task.running || streamStart !== undefined;
+		const animationStart = animating ? (this.task.startedAt ?? streamStart) : undefined;
+		const elapsedIcon = animationStart !== undefined ? hourglassFrame(Date.now() - animationStart) : "⠁ ";
+		// 微波与数值使用同一份实时速度；整轮平均只在结束后出现，不驱动动画。
+		const speed = animating ? this.tps.liveSpeed : this.tps.turnSpeed;
+		const speedText = speed !== undefined ? `${animating ? "~" : ""}${speed.toFixed(1)}` : "--";
 		const speedPart = `${speedColor(speed)}${this.speedWaveFrame()}${RESET_FG} `;
 
-		// 数据文字与耗时图标用默认前景色；分隔点由 chromeSeparator() 统一用 muted。
+		const outputPart = (label: string) => `${INFO_ICON_OUT} ${label} ${TOKEN_UNIT}`;
 		const parts = [
 			`${INFO_ICON_IN} ${this.inputText()} ${TOKEN_UNIT}`,
-			`${INFO_ICON_OUT} ${hasOutput ? formatTokens(outputTotal) : "--"} ${TOKEN_UNIT}`,
-			`${speedPart}${this.currentSpeed(speed)} ${SPEED_UNIT}`,
+			outputPart(hasOutput ? OUTPUT_NUMBER.format(outputTotal) : "--"),
+			`${speedPart}${speedText} ${SPEED_UNIT}`,
 			`${INFO_ICON_LATENCY} ${this.ttftText()}`,
 			`${elapsedIcon} ${this.currentElapsed()}`,
 		];
 
-		const line = parts.join(chromeSeparator(this.theme));
-
-		// 给 chromeLine 的左侧缩进预留宽度，整条只占一行。
+		// 优先显示完整输出计数；窄屏先缩写这一格，再走整行原有截断。
+		const sep = chromeSeparator(this.theme);
 		const available = Math.max(1, width - CHROME_LEFT_PAD);
+		let line = parts.join(sep);
+		if (hasOutput && visibleWidth(line) > available) {
+			parts[1] = outputPart(formatTokens(Math.round(outputTotal)));
+			line = parts.join(sep);
+		}
 		const body = visibleWidth(line) > available ? truncateToWidth(line, available, "...") : line;
 		// 整条加粗：行内的图标色序列只含前景复位（39），不会关掉加粗。
 		return [chromeLine(body)];
@@ -194,7 +170,7 @@ class InfoBarWidget implements Component {
 }
 
 export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void {
-	const tps = createTpsState();
+	const tps = new TpsEstimator();
 	const task: TaskTimer = { startedAt: undefined, endedAt: undefined, running: false };
 	const turn: TurnStats = { input: 0, output: 0, hasUsage: false };
 	const speedWave = createSpeedWave();
@@ -218,7 +194,7 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 
 	/** 清零信息条状态：切会话后不应残留上一个会话的数字。 */
 	const resetStats = () => {
-		resetTps(tps);
+		tps.reset();
 		speedWave.reset();
 		task.startedAt = undefined;
 		task.endedAt = undefined;
@@ -231,15 +207,16 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 	};
 
 	/** 只有在“任务进行中”或“正在流式”时才需要定时跳动。 */
-	const needsLiveUpdates = () => task.running || tps.startedAt !== undefined;
+	const needsLiveUpdates = () => task.running || tps.streamStartedAt !== undefined;
 
 	const startLiveUpdates = () => {
 		if (unsubscribeTick) return;
-		unsubscribeTick = subscribeAnimationTick("input-info-bar", (now) => {
-			speedWave.update(now, liveSpeed(tps, now));
+		unsubscribeTick = subscribeAnimationTick(WIDGET_KEY, (now) => {
+			tps.sampleSpeed(now);
+			speedWave.update(now, tps.liveSpeed);
 			// 流式消息可能早于 agent_start；也要用它的起点推进快照。
-			const elapsed = now - (task.startedAt ?? tps.startedAt ?? now);
-			const snapshot = `${Math.round(tps.outputTokens)}|${Math.floor(elapsed / ANIMATION_TICK_MS)}|${speedWave.frame()}`;
+			const elapsed = now - (task.startedAt ?? tps.streamStartedAt ?? now);
+			const snapshot = `${Math.round(tps.liveOutput)}|${Math.floor(elapsed / ANIMATION_TICK_MS)}|${tps.liveSpeed?.toFixed(1)}|${speedWave.frame()}`;
 			if (snapshot === lastTickSnapshot) return;
 			lastTickSnapshot = snapshot;
 			tui?.requestRender();
@@ -254,12 +231,14 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 	const requestLiveRender = () => {
 		// 非 TUI 模式：没有 widget，不必起订阅节拍，也不请求重绘。
 		if (!tuiMode) return;
-		if (needsLiveUpdates()) startLiveUpdates();
+		const active = needsLiveUpdates();
+		if (active) startLiveUpdates();
 		else stopLiveUpdates();
 
 		const now = Date.now();
-		speedWave.update(now, liveSpeed(tps, now));
-		if (now - lastRenderAt < RENDER_THROTTLE_MS) return;
+		speedWave.update(now, tps.liveSpeed);
+		// 结束后已没有下一次节拍，必须保证终态重绘。
+		if (active && now - lastRenderAt < RENDER_THROTTLE_MS) return;
 		lastRenderAt = now;
 		tui?.requestRender();
 	};
@@ -280,9 +259,10 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 	};
 
 	pi.on("message_start", (event) => {
-		const message = event.message as unknown as InfoMessageLike;
+		const { message } = event;
 		if (message.role !== "assistant") return;
-		startMessage(tps, Date.now(), message.usage?.output ?? 0);
+		const modelKey = message.provider && message.model ? JSON.stringify([message.provider, message.model]) : undefined;
+		tps.startMessage(Date.now(), modelKey, message.usage?.output);
 
 		// Anthropic 这类 provider 在 message_start 就会带回 input_tokens / cache_*。
 		syncPrompt(message.usage);
@@ -291,41 +271,24 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 	});
 
 	pi.on("message_update", (event) => {
-		const message = event.message as unknown as InfoMessageLike;
-		if (message.role !== "assistant" || tps.startedAt === undefined) return;
-
-		// 部分 provider 中途就会给出真实 output，优先采用。
-		const realOutput = message.usage?.output ?? 0;
-
-		// 多数 provider 只在结束时才给 usage，这里按“已输出字符数 × 校准比例”实时估算。
-		const streamEvent = event.assistantMessageEvent as unknown as {
-			type?: string;
-			delta?: string;
-		};
-		const isDelta =
-			streamEvent.type === "text_delta" ||
-			streamEvent.type === "thinking_delta" ||
-			streamEvent.type === "toolcall_delta";
-		// 首字延迟由估算器记（只记第一份：后续工具往返的新消息不覆盖）。
-		addDelta(tps, Date.now(), isDelta ? (streamEvent.delta?.length ?? 0) : 0, realOutput, task.startedAt);
+		const { message, assistantMessageEvent: streamEvent } = event;
+		if (message.role !== "assistant" || tps.streamStartedAt === undefined) return;
+		const delta = streamEvent.type === "text_delta" || streamEvent.type === "thinking_delta" || streamEvent.type === "toolcall_delta"
+			? streamEvent.delta : undefined;
+		tps.observe(Date.now(), delta, message.usage?.output, task.running ? task.startedAt : undefined);
 		syncPrompt(message.usage);
 		requestLiveRender();
 	});
 
 	pi.on("message_end", (event) => {
-		const message = event.message as unknown as InfoMessageLike;
-		if (message.role === "assistant" && tps.startedAt !== undefined) {
-			const { output } = endMessage(
-				tps,
-				Date.now(),
-				message.usage?.output,
-				estimateContentChars(message.content),
-			);
-
-			// 只在“本轮 agent 运行中”才落账，避免历史回放污染数字。
-			// provider 没回 output 时 endMessage 已用估算值兜底。
-			syncPrompt(message.usage);
-			if (task.running) turn.output += Math.round(output);
+		const { message } = event;
+		if (message.role === "assistant" && tps.streamStartedAt !== undefined) {
+			const { stopReason, usage } = message;
+			const measurable = task.running && stopReason !== "aborted" && stopReason !== "error" && stopReason !== "deferred";
+			const output = tps.endMessage(usage?.output, measurable);
+			syncPrompt(usage);
+			// 只在本轮 agent 运行中落账，避免历史回放污染数字。
+			if (task.running) turn.output += output;
 		}
 		refreshContextTokens();
 		requestLiveRender();
@@ -340,7 +303,7 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 		turn.input = 0;
 		turn.output = 0;
 		turn.hasUsage = false;
-		startTurn(tps);
+		tps.startTurn();
 
 		requestLiveRender();
 	});
@@ -349,6 +312,7 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 		if (!task.running) return;
 		task.endedAt = Date.now();
 		task.running = false;
+		tps.stopStreaming();
 		requestLiveRender();
 	};
 
@@ -375,7 +339,6 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 				onTui?.(ui);
 				tui = ui;
 				return new InfoBarWidget(
-					ui,
 					theme,
 					tps,
 					task,

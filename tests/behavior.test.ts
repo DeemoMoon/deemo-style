@@ -1392,72 +1392,105 @@ test("信息条图标：双列沙漏随任务起止，不上色、不改变速�
 	}
 });
 
-test("速度图标：双列微波随本次输出速度变速，颜色分档，停流冻结", async () => {
+test("信息条：精确输出计数、微波跟随本次输出、停流冻结、结束显示整轮均速", async (t) => {
 	const { setupInfoBar } = await jiti.import("../extensions/ui-style.modules/infobar.ts");
 	const events = new Map();
 	let widget;
-	let onRender;
+	let renders = 0;
 	setupInfoBar({ on: (event, handler) => events.set(event, handler) });
 	const ctx = {
 		mode: "tui",
 		sessionManager: { getSessionId: () => "speed-wave", getLeafId: () => "l" },
 		getContextUsage: () => undefined,
-		ui: { setWidget: (_key, factory) => { widget = factory?.({ requestRender: () => onRender?.() }, theme); } },
+		ui: { setWidget: (_key, factory) => { widget = factory?.({ requestRender: () => { renders++; } }, theme); } },
 	};
 	const realNow = Date.now;
-	const start = 20_000;
 	let elapsed = 0;
-	const emit = (type, at, output = 0) => {
+	let tickedAt = 0;
+	const emit = (type, at, output, delta = "") => {
 		elapsed = at;
-		events.get(type)({ type, message: { role: "assistant", usage: { output } },
-			assistantMessageEvent: { type: "text_delta", delta: "" } }, ctx);
+		events.get(type)({ type, message: { role: "assistant", model: "m", provider: "p", usage: { output } },
+			assistantMessageEvent: { type: "text_delta", delta } }, ctx);
 	};
-	const assertSpeed = (glyph, tps, color) => assert.ok(widget.render(80)[0].includes(
-		`${sgr(color)}${glyph}\x1b[39m ${tps} tok/s`,
-	), `第 ${elapsed}ms 应显示 ${glyph} ${tps} tok/s`);
+	const tick = (at) => {
+		elapsed = at;
+		t.mock.timers.tick(at - tickedAt);
+		tickedAt = at;
+	};
+	const line = (width = 80) => strip(widget.render(width)[0]);
+	const frame = () => line().match(/[\u2800-\u28ff]{2}(?= [~\d-]+(?:\.\d+)? tok\/s)/u)?.[0];
+	const assertSpeed = (rate, color) => {
+		assert.ok(widget.render(80)[0].includes(`${sgr(color)}${frame()}\x1b[39m ${rate} tok/s`), `在 ${elapsed}ms：${line()}`);
+	};
+	t.mock.timers.enable({ apis: ["setInterval"] });
 	try {
-		Date.now = () => start + elapsed;
+		Date.now = () => 20_000 + elapsed;
 		emit("session_start", 0);
 		emit("agent_start", 0);
-		emit("message_start", 0);
-		emit("message_update", 400, 24);
-		assertSpeed("⢂⠌", "--", PALETTE_WARN);
-		emit("message_update", 500, 30);
-		assertSpeed("⢂⠌", "60.0", PALETTE_WARN);
-		emit("message_update", 750, 45);
-		assertSpeed("⠡⡐", "60.0", PALETTE_WARN);
-		emit("message_update", 800, 120);
-		assertSpeed("⠡⡐", "150.0", PALETTE_OK); // 变速时在当前相位续播。
-		emit("message_update", 900, 135);
-		assertSpeed("⠊⢄", "150.0", PALETTE_OK);
-		emit("message_update", 1_000, 230);
-		assertSpeed("⡠⠑", "230.0", PALETTE_BAD);
-		emit("message_end", 1_000, 230);
-		elapsed = 2_000;
-		assertSpeed("⡠⠑", "230.0", PALETTE_BAD); // 等工具，保留上次数字但不转。
-		emit("message_start", 2_000);
-		emit("message_update", 2_300, 20);
-		assertSpeed("⡠⠑", "--", PALETTE_WARN);
-		emit("message_update", 2_500, 50);
-		assertSpeed("⡠⠑", "100.0", PALETTE_OK);
-		await new Promise((resolve, reject) => {
-			const deadline = setTimeout(() => reject(new Error("没有收到共享节拍重绘")), 1_000);
-			onRender = () => {
-				onRender = undefined;
-				clearTimeout(deadline);
-				resolve();
-			};
-			elapsed = 2_600; // 无 message_update；应由已有的节拍推进。
-		});
-		assertSpeed("⢄⠊", "83.3", PALETTE_OK);
-		emit("session_start", 2_600);
-		assertSpeed("⢂⠌", "--", PALETTE_WARN);
+		emit("message_start", 0, 12_010);
+		emit("message_end", 0, 12_010);
+		assert.match(line(), /12,010 tok/u);
+		const narrowWidth = visibleWidth(line()) - 1;
+		assert.match(line(narrowWidth), /12k tok/u, "窄屏只缩写输出格，先不截尾");
+		assert.match(line(narrowWidth), /0\.0s$/u);
+
+		emit("message_start", 0, 0);
+		emit("message_update", 100, 6);
+		tick(100);
+		assertSpeed("--", PALETTE_WARN);
+		emit("message_update", 600, 36);
+		tick(600);
+		assert.match(line(), /12,046 tok/u, "大计数也能看到个位变化");
+		assertSpeed("~60.0", PALETTE_WARN);
+		const firstFrame = frame();
+		emit("message_update", 700, 42);
+		tick(700);
+		emit("message_update", 800, 48);
+		tick(800);
+		assert.notEqual(frame(), firstFrame, "共享节拍驱动四列微波变速");
+
+		tick(2_800);
+		assertSpeed("--", PALETTE_WARN);
+		const paused = frame();
+		const pausedLine = line();
+		tick(3_100);
+		assert.equal(frame(), paused, "消息没结束，但没有输出时微波冻结");
+		assert.notEqual(line(), pausedLine, "沙漏和任务计时仍在运行");
+
+		emit("message_update", 3_200, 68);
+		tick(3_200);
+		assertSpeed("--", PALETTE_WARN);
+		emit("message_update", 3_700, 168);
+		tick(3_700);
+		assertSpeed("~200.0", PALETTE_BAD);
+		emit("message_end", 3_700, 168);
+		assertSpeed("--", PALETTE_WARN);
+		const toolFrame = frame();
+		tick(4_000);
+		assert.equal(frame(), toolFrame, "工具执行时不沿用上次速度");
+
+		emit("message_start", 4_000, 0);
+		emit("message_update", 4_100, 10);
+		tick(4_100);
+		emit("message_update", 4_600, 60);
+		tick(4_600);
+		assertSpeed("~100.0", PALETTE_OK);
+		emit("message_end", 4_600, 60);
+		const beforeEnd = renders;
+		emit("agent_settled", 4_600);
+		assert.ok(renders > beforeEnd, "停掉节拍时不丢终态重绘");
+		assertSpeed("55.6", PALETTE_WARN);
+		assert.match(line(), /12,238 tok/u, "无流式时间的输出仍要落账");
+		emit("agent_start", 4_700);
+		assertSpeed("--", PALETTE_WARN);
+		emit("session_start", 4_700);
+		assertSpeed("--", PALETTE_WARN);
+		assert.equal(frame(), "⢂⠌", "新会话重置微波相位");
 	} finally {
 		emit("session_shutdown", elapsed);
 		Date.now = realNow;
 	}
 });
-
 
 test("状态栏档位文字不单独上色（走主题 text 色，档位色交给输入框边框）", async () => {
 	// statusline.ts 用了 TS 参数属性（Node 的 strip-only 不支持），必须走 jiti
