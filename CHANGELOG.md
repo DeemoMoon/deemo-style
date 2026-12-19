@@ -2,6 +2,16 @@
 
 ## [未发布]
 
+- 输入框上方信息条复用下方状态栏的分隔符：`•` 左右各一个空格，颜色仍为 `muted`。
+
+### 信息条速度微波
+
+- 信息条速度图标采用预览确认的四列微波，按实时 `tok/s` 连续变速，变速时续相位，停流定格。数字及橙／绿／红三档颜色不变，沿用 100 ms 节拍。
+
+### 信息条双列沙漏
+
+- 输入框上方耗时图标改用双列翻转沙漏；以同一 100 ms 节拍播放错峰落沙与逐点翻转，空闲保留 `⠁` 并补一列。计时、默认前景色和等待／排队的单列沙流保持不变。
+
 ### 双轴审计修复
 
 - `context-panel.ts` 的 `getSystemPromptOptions` / `getSettings` 改经 `pi-host.ts` 的 `systemPromptOptions` / `hostSettings` accessor；`context-capture.ts` 合并模型比较与身份字段，重命名流式实报字段；`git-status-poller.ts` 修复 A→B→A 旧回调覆盖并合并 pending 复位；三处面板共享 `panelTheme`；`resource-patterns.ts` 的归一化缓存改为有界 LRU。

@@ -5,8 +5,8 @@
  *   - **缓存粒度** `SIGNATURE_TICK_MS` / `SIGNATURE_TICK_FAST_MS`：恒为节拍或其一半；
  *   - **观感参数**：决定选哪一帧，不决定何时重绘。
  *
- * 标记与扫光都按时间现算，不另开定时器；扫光只在 `FEATURES.shimmerTitle`
- * 打开且有起点时逐字符上色。
+ * 固定周期标记和扫光按时间选帧；变速微波由信息条实例保留相位。两者都不另开定时器。
+ * 扫光只在 `FEATURES.shimmerTitle` 打开且有起点时逐字符上色。
  */
 
 import {
@@ -99,7 +99,7 @@ export function starPulseFrame(now = Date.now(), startedAt?: number): string {
 	return timedFrameAt(STAR_PULSE_FRAMES, STAR_PULSE_INTERVALS_MS, cyclePhaseMs(now, startedAt, STAR_PULSE_PERIOD_MS));
 }
 
-/** 沙流图标的帧序列与停留时间，供状态标记与信息条耗时图标共用。 */
+/** 等待／排队的单列沙流。 */
 const SAND_FLOW_FORWARD = Array.from("⠁⠂⠄⡀⠈⡈⡐⡠⣀⣁⣂⣄⣌⣔⣤⣥⣦⣮⣶⣷⣿");
 export const SAND_FLOW_FRAMES = [
 	...SAND_FLOW_FORWARD,
@@ -118,6 +118,73 @@ export const SAND_FLOW_PERIOD_MS = SAND_FLOW_INTERVALS_MS.reduce((sum, ms) => su
 /** 按经过时间取 sand_flow 当前帧；无起点时按当前时间循环。 */
 export function sandFlowFrame(now = Date.now(), startedAt?: number): string {
 	return timedFrameAt(SAND_FLOW_FRAMES, SAND_FLOW_INTERVALS_MS, cyclePhaseMs(now, startedAt, SAND_FLOW_PERIOD_MS));
+}
+
+/** 信息条的双列翻转沙漏：确认的预览按毫秒采样、合并相同帧，保留过窄口、落定和逐点翻转。
+ * 帧中的「⠀」是占一列的盲文空白；第二列为空时也不改变计时数字的位置。
+ */
+const HOURGLASS_KEYFRAMES = [
+	["⠙⠋", 300], ["⠙⠍", 181], ["⠹⠉", 29], ["⠹⠃", 61],
+	["⢙⠃", 40], ["⢙⠅", 229], ["⢘⠇", 30], ["⢘⡃", 81],
+	["⢘⡅", 200], ["⢸⡁", 39], ["⢸⡂", 50], ["⣘⡂", 70],
+	["⣘⡄", 140], ["⣘⡠", 70], ["⣐⡢", 20], ["⣐⣂", 91],
+	["⣐⣄", 249], ["⣀⣆", 31], ["⣠⣂", 100], ["⣠⣄", 544],
+	["⣤⡄", 124], ["⣦⠄", 125], ["⣶⠀", 124], ["⡷⠀", 125],
+	["⠿⠀", 124], ["⠻⠁", 125], ["⠛⠃", 124], ["⠙⠋", 124],
+] as const;
+const HOURGLASS_FRAMES = HOURGLASS_KEYFRAMES.map(([glyph]) => glyph);
+const HOURGLASS_INTERVALS_MS = HOURGLASS_KEYFRAMES.map(([, ms]) => ms);
+const HOURGLASS_PERIOD_MS = HOURGLASS_INTERVALS_MS.reduce<number>((sum, ms) => sum + ms, 0);
+
+/** 按信息条的任务经过时间选帧，复用现有节拍。 */
+export function hourglassFrame(elapsedMs: number): string {
+	return timedFrameAt(HOURGLASS_FRAMES, HOURGLASS_INTERVALS_MS, cyclePhaseMs(elapsedMs, undefined, HOURGLASS_PERIOD_MS));
+}
+
+// 预览确认的四列微波共八帧：两个盲文字符内各两列，每列有一个错相起伏的点。
+const SPEED_WAVE_FRAMES = ["⢂⠌", "⠡⡐", "⠑⡠", "⠊⢄", "⠌⢂", "⡐⠡", "⡠⠑", "⢄⠊"] as const;
+/** [tok/s, 单圈毫秒数]；高档的短帧允许被宿主的 100 ms 采样跳过。 */
+const SPEED_WAVE_ANCHORS = [[20, 2_020], [60, 1_370], [100, 820], [150, 370], [220, 350]] as const;
+
+export function speedWaveFrequency(tps: number | undefined): number {
+	if (tps === undefined || !Number.isFinite(tps) || tps <= 0) return 0;
+	const [firstSpeed, firstMs] = SPEED_WAVE_ANCHORS[0];
+	if (tps <= firstSpeed) return 1_000 / firstMs;
+	for (let i = 1; i < SPEED_WAVE_ANCHORS.length; i += 1) {
+		const [low, lowMs] = SPEED_WAVE_ANCHORS[i - 1]!;
+		const [high, highMs] = SPEED_WAVE_ANCHORS[i]!;
+		if (tps <= high) {
+			const fraction = (tps - low) / (high - low);
+			return (1 - fraction) * (1_000 / lowMs) + fraction * (1_000 / highMs);
+		}
+	}
+	return 1_000 / SPEED_WAVE_ANCHORS[SPEED_WAVE_ANCHORS.length - 1]![1];
+}
+
+/** 波形按上一段的转速推进；从当前相位切换速率，停流把速率置零而不是重置相位。 */
+export function createSpeedWave() {
+	let phase = 0;
+	let rate = 0;
+	let rateSince = 0;
+	let glyph: string = SPEED_WAVE_FRAMES[0];
+
+	return {
+		update(now: number, liveTps: number | undefined): void {
+			const position = (phase + Math.max(0, now - rateSince) / 1_000 * rate) % 1;
+			const nextRate = speedWaveFrequency(liveTps);
+			if (nextRate !== rate) {
+				phase = position;
+				rate = nextRate;
+				rateSince = now;
+			}
+			glyph = SPEED_WAVE_FRAMES[Math.floor(position * SPEED_WAVE_FRAMES.length)]!;
+		},
+		frame: () => glyph,
+		reset(): void {
+			phase = rate = rateSince = 0;
+			glyph = SPEED_WAVE_FRAMES[0];
+		},
+	};
 }
 
 // ---- 标题扫光 --------------------------------------------------------------

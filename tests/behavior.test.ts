@@ -1059,8 +1059,10 @@ test("session_start 接线：状态栏 / 信息条 / 输入框 / 启动页都能
 	const targets = { footer, widget, editor, header };
 	const bulletColor = (line: string): string[] =>
 		[...line.matchAll(/(\x1b\[[0-9;]*m)(?= +•)/g)].map((match) => match[1]!);
-	const infoBulletColors = bulletColor(widget.render(120)[0] ?? "");
-	const footerBulletColors = footer.render(120).flatMap(bulletColor);
+	const infoLine = widget.render(120)[0] ?? "";
+	const footerLines = footer.render(120);
+	const infoBulletColors = bulletColor(infoLine);
+	const footerBulletColors = footerLines.flatMap(bulletColor);
 	assert.ok(infoBulletColors.length > 0, "输入框上方信息条没有可检查的分隔点");
 	assert.ok(footerBulletColors.length > 0, "输入框下方状态栏没有可检查的分隔点");
 	assert.deepEqual(
@@ -1068,6 +1070,11 @@ test("session_start 接线：状态栏 / 信息条 / 输入框 / 启动页都能
 		new Set([theme.fg("muted", "").match(/\x1b\[[0-9;]*m/)?.[0] ?? ""]),
 		"输入框上下两侧的 • 应共用 muted 颜色",
 	);
+	for (const line of [infoLine, ...footerLines]) {
+		for (const [separator] of strip(line).matchAll(/ *• */gu)) {
+			assert.equal(separator, " • ", "输入框上下的分隔点左右各一格");
+		}
+	}
 	for (const [name, component] of Object.entries(targets)) {
 		for (const width of [40, 80, 120]) {
 			const lines = component.render(width);
@@ -1278,7 +1285,7 @@ test("工作中：月相转圈 + 亮黄↔暗紫滚动呼吸文案", async () =>
 	}
 });
 
-test("信息条图标：耗时沙流随任务起止，不上色、不改变速度图标或行宽", async () => {
+test("信息条图标：双列沙漏随任务起止，不上色、不改变速度图标或行宽", async () => {
 	let widget;
 	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const sessionManager = {
@@ -1319,7 +1326,8 @@ test("信息条图标：耗时沙流随任务起止，不上色、不改变速�
 	};
 	for (const h of handlers.get("session_start") ?? []) await h({ type: "session_start" }, ctx);
 	const renderInfo = () => widget.render(80)[0] ?? "";
-	assert.match(strip(renderInfo()), /⠁ --$/u, "空闲时用沙流首帧");
+	const idle = renderInfo();
+	assert.match(strip(idle), /⠁ {2}--$/u, "空闲保留原图标，并占两列");
 
 	const realNow = Date.now;
 	const start = realNow();
@@ -1336,7 +1344,7 @@ test("信息条图标：耗时沙流随任务起止，不上色、不改变速�
 			Date.now = () => start + dt;
 			const line = renderInfo();
 			const plain = strip(line);
-			// 「图标 + 空格 + 耗时」中的倒数第二段是沙流帧。
+			// 「图标 + 空格 + 耗时」中的倒数第二段是双列沙漏帧。
 			const tail = plain.trimEnd().split(" ");
 			const glyph = tail[tail.length - 2] ?? "";
 			glyphs.push(glyph);
@@ -1347,13 +1355,16 @@ test("信息条图标：耗时沙流随任务起止，不上色、不改变速�
 			for (const match of line.matchAll(/\x1b\[38;2;\d+;\d+;\d+m/g)) colors.push(match[0]);
 		}
 
-		// 起步、满帧、退回和跨周期，期望字形不从被测动画函数计算。
-		assert.deepEqual([0, 1, 2, 18, 34, 36].map((i) => glyphs[i]), ["⠁", "⠁", "⠂", "⣿", "⠂", "⠁"]);
+		// 原型的落沙、堆满、翻转和回到开头。含「盲文空白」的帧仍占两列。
+		assert.deepEqual([0, 5, 15, 24, 28, 29, 34, 39].map((i) => glyphs[i]),
+			["⠙⠋", "⠹⠉", "⣘⡠", "⣠⣄", "⣦⠄", "⣶⠀", "⠛⠃", "⠙⠍"]);
+		assert.ok(glyphs.every((glyph) => visibleWidth(glyph) === 2));
+		assert.equal(new Set(widths).size, 1, "活动帧之间行宽不变");
+		const elapsedColumn = (plain: string) => visibleWidth(plain.slice(0, plain.lastIndexOf(" ") + 1));
+		assert.deepEqual([...new Set(plains.map(elapsedColumn))], [elapsedColumn(strip(idle))],
+			"从 -- 切到数字时，耗时文本起始列不变");
 
-		// 2) 整行宽度全程不变（字形都是 1 列，不会左右抖）
-		assert.equal(new Set(widths).size, 1, `宽度抖动: ${[...new Set(widths)].join(",")}`);
-
-		// 3) 沙流不单独上色：整行只有分隔点的 muted 色和速度图标的档位色。
+		// 沙漏不单独上色：整行只有分隔点的 muted 色和速度图标的档位色。
 		assert.deepEqual(
 			[...new Set(colors)].sort(),
 			[
@@ -1363,23 +1374,16 @@ test("信息条图标：耗时沙流随任务起止，不上色、不改变速�
 			`整行不应出现耗时图标专属颜色，实际 ${[...new Set(colors)].join(" | ")}`,
 		);
 
-		// 4) 无速度数据时用最低档：沙流不改变速度图标的字形或颜色。
-		const speedGlyphs = new Set();
-		for (const text of plains) {
-			for (const glyph of ["\udb83\udf86", "\udb83\udf85", "\udb81\udcc5"]) {
-				if (text.includes(glyph)) speedGlyphs.add(glyph);
-			}
+		for (const line of rawLines) {
+			assert.ok(line.includes(`${sgr(PALETTE_WARN)}⢂⠌\x1b[39m -- tok/s`), "无输出速度时，微波保持橙色静止");
+			// 速度字形也是盲文，但只有它紧跟 RGB；末尾的沙漏不加颜色。
+			const coloredBraille = [...line.matchAll(/\x1b\[38;2;[^m]*m([\u2800-\u28ff]+)/gu)].map((match) => match[1]);
+			assert.deepEqual(coloredBraille, ["⢂⠌"]);
 		}
-		assert.deepEqual([...speedGlyphs], ["\udb83\udf86"], `应只有最低档速度字形，实际 ${[...speedGlyphs].join(",")}`);
-
-		// 速度图标后面的空格要在染色范围内（PUA 可能被终端按 2 列渲染）
-		const one = rawLines[0] ?? "";
-		assert.match(one, /[\u{F0F86}\u{F0F85}\u{F04C5}] \x1b\[39m/u, "速度图标后的空格应仍在染色范围内");
-		assert.doesNotMatch(rawLines.join("\n"), /\x1b\[38;2;[^m]*m[\u2800-\u28ff]/u, "沙流图标不单独上色");
 
 		for (const h of handlers.get("agent_settled") ?? []) await h({ type: "agent_settled" }, ctx);
 		const settled = strip(renderInfo());
-		assert.match(settled, /⠁ \S+$/u, "任务结束后沙流回到首帧");
+		assert.match(settled, /⠁ {2}8\.0s$/u, "任务结束后回到定宽的空闲图标，耗时照常");
 		Date.now = () => start + 8_200;
 		assert.equal(strip(renderInfo()), settled, "空闲时不推进动画或耗时");
 	} finally {
@@ -1388,46 +1392,70 @@ test("信息条图标：耗时沙流随任务起止，不上色、不改变速�
 	}
 });
 
-test("速度图标：3 档字形各配一色（≤60 慢 = 橙 / 61~150 正常 = 绿 / ≥151 过快 = 红），不做亮度呼吸", async () => {
-	const infobar = await jiti.import(fileURLToPath(new URL("../extensions/ui-style.modules/infobar.ts", import.meta.url)));
-	const { speedIcon, speedTier } = infobar;
-
-	// 1) 三档字形（60 / 150 是档位边界，含边界）
-	const tiers = [
-		{ speed: 0, glyph: "\udb83\udf86" },
-		{ speed: 60, glyph: "\udb83\udf86" },
-		{ speed: 61, glyph: "\udb83\udf85" },
-		{ speed: 150, glyph: "\udb83\udf85" },
-		{ speed: 151, glyph: "\udb81\udcc5" },
-		{ speed: 9999, glyph: "\udb81\udcc5" },
-	];
-	for (const tier of tiers) {
-		assert.equal(speedIcon(tier.speed).glyph, tier.glyph, `${tier.speed} tok/s 字形不对`);
-		assert.equal(speedTier(tier.speed).glyph, tier.glyph);
-	}
-	assert.equal(speedIcon(undefined).glyph, "\udb83\udf86", "无速度数据落到最低档");
-
-	// 2) 一个档位一个颜色（正常绿 = 好、慢橙 = 偏低、过快红 = 差），固定色、不做亮度动画
-	const rgbOf = (icon) => {
-		const m = /38;2;(\d+);(\d+);(\d+)/.exec(icon.color);
-		return [Number(m[1]), Number(m[2]), Number(m[3])];
+test("速度图标：双列微波随本次输出速度变速，颜色分档，停流冻结", async () => {
+	const { setupInfoBar } = await jiti.import("../extensions/ui-style.modules/infobar.ts");
+	const events = new Map();
+	let widget;
+	let onRender;
+	setupInfoBar({ on: (event, handler) => events.set(event, handler) });
+	const ctx = {
+		mode: "tui",
+		sessionManager: { getSessionId: () => "speed-wave", getLeafId: () => "l" },
+		getContextUsage: () => undefined,
+		ui: { setWidget: (_key, factory) => { widget = factory?.({ requestRender: () => onRender?.() }, theme); } },
 	};
-	assert.deepEqual(rgbOf(speedIcon(0)), [240, 148, 93], "慢档 = 警告橙（偏慢，提醒但不算错）");
-	assert.deepEqual(rgbOf(speedIcon(60)), [240, 148, 93], "60 仍是慢档");
-	assert.deepEqual(rgbOf(speedIcon(61)), [58, 176, 140], "61 进入正常档 = 成功绿");
-	assert.deepEqual(rgbOf(speedIcon(150)), [58, 176, 140], "150 仍在正常档");
-	assert.deepEqual(rgbOf(speedIcon(151)), [240, 90, 70], "151 进入过快档 = 错误红");
-	assert.deepEqual(rgbOf(speedIcon(300)), [240, 90, 70], "更快仍是过快档");
-	assert.deepEqual(rgbOf(speedIcon(undefined)), [240, 148, 93], "无数据落到最低档");
-
-	// 3) 没有任何时间参数：同一速度永远同一颜色（这就是"不做动画"）
-	assert.equal(speedIcon.length, 1, "speedIcon 不应再接受时间参数");
-	assert.equal(speedIcon(10).color, speedIcon(10).color);
-	assert.equal(speedIcon(200).color, speedIcon(200).color);
-
-	// 4) 旧的呼吸帧 API 已移除，避免有人再把它接回去
-	assert.equal(infobar.speedFrame, undefined);
-	assert.equal(infobar.speedIdleFrame, undefined);
+	const realNow = Date.now;
+	const start = 20_000;
+	let elapsed = 0;
+	const emit = (type, at, output = 0) => {
+		elapsed = at;
+		events.get(type)({ type, message: { role: "assistant", usage: { output } },
+			assistantMessageEvent: { type: "text_delta", delta: "" } }, ctx);
+	};
+	const assertSpeed = (glyph, tps, color) => assert.ok(widget.render(80)[0].includes(
+		`${sgr(color)}${glyph}\x1b[39m ${tps} tok/s`,
+	), `第 ${elapsed}ms 应显示 ${glyph} ${tps} tok/s`);
+	try {
+		Date.now = () => start + elapsed;
+		emit("session_start", 0);
+		emit("agent_start", 0);
+		emit("message_start", 0);
+		emit("message_update", 400, 24);
+		assertSpeed("⢂⠌", "--", PALETTE_WARN);
+		emit("message_update", 500, 30);
+		assertSpeed("⢂⠌", "60.0", PALETTE_WARN);
+		emit("message_update", 750, 45);
+		assertSpeed("⠡⡐", "60.0", PALETTE_WARN);
+		emit("message_update", 800, 120);
+		assertSpeed("⠡⡐", "150.0", PALETTE_OK); // 变速时在当前相位续播。
+		emit("message_update", 900, 135);
+		assertSpeed("⠊⢄", "150.0", PALETTE_OK);
+		emit("message_update", 1_000, 230);
+		assertSpeed("⡠⠑", "230.0", PALETTE_BAD);
+		emit("message_end", 1_000, 230);
+		elapsed = 2_000;
+		assertSpeed("⡠⠑", "230.0", PALETTE_BAD); // 等工具，保留上次数字但不转。
+		emit("message_start", 2_000);
+		emit("message_update", 2_300, 20);
+		assertSpeed("⡠⠑", "--", PALETTE_WARN);
+		emit("message_update", 2_500, 50);
+		assertSpeed("⡠⠑", "100.0", PALETTE_OK);
+		await new Promise((resolve, reject) => {
+			const deadline = setTimeout(() => reject(new Error("没有收到共享节拍重绘")), 1_000);
+			onRender = () => {
+				onRender = undefined;
+				clearTimeout(deadline);
+				resolve();
+			};
+			elapsed = 2_600; // 无 message_update；应由已有的节拍推进。
+		});
+		assertSpeed("⢄⠊", "83.3", PALETTE_OK);
+		emit("session_start", 2_600);
+		assertSpeed("⢂⠌", "--", PALETTE_WARN);
+	} finally {
+		emit("session_shutdown", elapsed);
+		Date.now = realNow;
+	}
 });
 
 

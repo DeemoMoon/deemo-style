@@ -18,13 +18,13 @@ import type {
 import {
 	CHROME_LEFT_PAD,
 	chromeLine,
+	chromeSeparator,
 	PALETTE_BAD,
 	PALETTE_OK,
 	PALETTE_WARN,
 	RESET_FG,
 	sgr,
 } from "./theme.ts";
-import type { Rgb } from "./theme.ts";
 import {
 	contextUsageCached,
 	formatDuration,
@@ -34,7 +34,8 @@ import {
 } from "./text.ts";
 import {
 	ANIMATION_TICK_MS,
-	sandFlowFrame,
+	createSpeedWave,
+	hourglassFrame,
 	subscribeAnimationTick,
 } from "./motion.ts";
 import type { InfoMessageLike, UsageLike } from "./pi-shapes.ts";
@@ -45,6 +46,7 @@ import {
 	endMessage,
 	estimateContentChars,
 	liveOutputTokens,
+	liveSpeed,
 	resetTps,
 	startMessage,
 	startTurn,
@@ -62,29 +64,8 @@ const INFO_ICON_IN = "\uf176";
 const INFO_ICON_OUT = "\uf175";
 const INFO_ICON_LATENCY = "\uDB80\uDD52"; // U+F0152
 
-/**
- * 速度图标：按 tok/s 分三档（字形 + 固定颜色）。
- *
- * ≤60 为警告橙、>60 且 ≤150 为成功绿、>150 为错误红；同档不呼吸、不闪烁。
- */
-export interface SpeedTier {
-	/** 该档的速度上限（tok/s）。 */
-	max: number;
-	glyph: string;
-	/** 档位基色（图标固定用这个颜色）。 */
-	rgb: Rgb;
-}
-
-const SPEED_TIERS: readonly SpeedTier[] = [
-	{ max: 60, glyph: "\udb83\udf86", rgb: PALETTE_WARN }, // U+F0F86 速度表(慢) = 警告橙
-	{ max: 150, glyph: "\udb83\udf85", rgb: PALETTE_OK }, // U+F0F85 速度表(中) = 成功绿
-	{ max: Number.POSITIVE_INFINITY, glyph: "\udb81\udcc5", rgb: PALETTE_BAD }, // U+F04C5 速度表(快) = 错误红
-];
-
 const SPEED_UNIT = "tok/s";
 const TOKEN_UNIT = "tok";
-/** 分隔符：圆点两侧各留两个空格，让各项之间的距离宽松一些。 */
-const INFO_SEP = "  •  ";
 
 /** 一个“任务”的计时：agent_start -> agent_settled。 */
 interface TaskTimer {
@@ -100,17 +81,10 @@ interface TurnStats {
 	hasUsage: boolean;
 }
 
-/** 速度档：≤60 警告橙 / 61~150 成功绿 / ≥151 错误红（未知速度也算最低档）。 */
-export function speedTier(speed: number | undefined): SpeedTier {
+/** 颜色仍按档位划分；微波速率独立按实时 tok/s 连续计算。 */
+function speedColor(speed: number | undefined): string {
 	const value = speed !== undefined && Number.isFinite(speed) ? speed : 0;
-	for (const tier of SPEED_TIERS) if (value <= tier.max) return tier;
-	return SPEED_TIERS[SPEED_TIERS.length - 1]!;
-}
-
-/** 速度图标：档位字形 + 档位固定色（纯函数，不含任何时间/亮度动画）。 */
-export function speedIcon(speed: number | undefined): { glyph: string; color: string } {
-	const tier = speedTier(speed);
-	return { glyph: tier.glyph, color: sgr(tier.rgb) };
+	return sgr(value <= 60 ? PALETTE_WARN : value <= 150 ? PALETTE_OK : PALETTE_BAD);
 }
 
 class InfoBarWidget implements Component {
@@ -123,6 +97,7 @@ class InfoBarWidget implements Component {
 	private readonly turn: TurnStats;
 	/** 本轮还没有真实 usage 时，用来顶上的“当前上下文大小”估算。 */
 	private readonly getEstimatedInput: () => number | undefined;
+	private readonly speedWaveFrame: () => string;
 
 	constructor(
 		tui: TUI,
@@ -131,6 +106,7 @@ class InfoBarWidget implements Component {
 		task: TaskTimer,
 		turn: TurnStats,
 		getEstimatedInput: () => number | undefined,
+		speedWaveFrame: () => string,
 	) {
 		this.tui = tui;
 		this.theme = theme;
@@ -138,6 +114,7 @@ class InfoBarWidget implements Component {
 		this.task = task;
 		this.turn = turn;
 		this.getEstimatedInput = getEstimatedInput;
+		this.speedWaveFrame = speedWaveFrame;
 	}
 
 	invalidate(): void {}
@@ -187,32 +164,26 @@ class InfoBarWidget implements Component {
 		const outputTotal = this.turn.output + this.liveOutput();
 		const hasOutput = this.turn.hasUsage || outputTotal > 0;
 
-		// 沙流以任务或流式输出的起点选帧；空闲时 elapsed 为 0，回到首帧。
+		// 活动时按任务或流式输出的起点选帧；空闲图标也占两列，保住耗时数字的位置。
 		const animating = this.task.running || this.tps.startedAt !== undefined;
 		const animationStart = this.task.startedAt ?? this.tps.startedAt;
 		const elapsed =
 			animating && animationStart !== undefined ? Math.max(0, Date.now() - animationStart) : 0;
-		// 速度图标：只做分档配色（不呼吸、不闪）；数字本身也不做动画。
+		const elapsedIcon = animating ? hourglassFrame(elapsed) : "⠁ ";
+		// 双列盲文字形自身定宽，只给两格图标上档位色，速度数字不染色。
 		const speed = this.speedValue();
-		const marker = speedIcon(speed);
-		// 图标 + 后面那个空格一同染色：PUA 字形可能被终端按 2 列渲染，
-		// 空格也染上色，第 2 个填充格就不会露出默认前景色（宽度不变）。
-		const speedPart = `${marker.color}${marker.glyph} ${RESET_FG}`;
+		const speedPart = `${speedColor(speed)}${this.speedWaveFrame()}${RESET_FG} `;
 
-		// 整条信息默认用终端正常前景色；只有速度图标按档位带色（耗时图标不上色）。
+		// 数据文字与耗时图标用默认前景色；分隔点由 chromeSeparator() 统一用 muted。
 		const parts = [
 			`${INFO_ICON_IN} ${this.inputText()} ${TOKEN_UNIT}`,
 			`${INFO_ICON_OUT} ${hasOutput ? formatTokens(outputTotal) : "--"} ${TOKEN_UNIT}`,
 			`${speedPart}${this.currentSpeed(speed)} ${SPEED_UNIT}`,
 			`${INFO_ICON_LATENCY} ${this.ttftText()}`,
-			// 耗时图标不上色（默认前景色）；后面那个空格也不用再染色
-			`${sandFlowFrame(elapsed)} ${this.currentElapsed()}`,
+			`${elapsedIcon} ${this.currentElapsed()}`,
 		];
 
-		// 信息条的分隔点与下方状态栏共用 muted，避免同样的 `•` 因继承
-		// 默认前景色而显得更亮；间距仍保留信息条自己的宽松口径。
-		const separator = this.theme.fg("muted", INFO_SEP);
-		const line = parts.join(separator);
+		const line = parts.join(chromeSeparator(this.theme));
 
 		// 给 chromeLine 的左侧缩进预留宽度，整条只占一行。
 		const available = Math.max(1, width - CHROME_LEFT_PAD);
@@ -226,6 +197,7 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 	const tps = createTpsState();
 	const task: TaskTimer = { startedAt: undefined, endedAt: undefined, running: false };
 	const turn: TurnStats = { input: 0, output: 0, hasUsage: false };
+	const speedWave = createSpeedWave();
 
 	let tui: TUI | undefined;
 	/** 当前是否在 TUI 模式：非 TUI（print/json）没有 widget 可刷，别空转 100ms 定时器。 */
@@ -247,6 +219,7 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 	/** 清零信息条状态：切会话后不应残留上一个会话的数字。 */
 	const resetStats = () => {
 		resetTps(tps);
+		speedWave.reset();
 		task.startedAt = undefined;
 		task.endedAt = undefined;
 		task.running = false;
@@ -262,11 +235,11 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 
 	const startLiveUpdates = () => {
 		if (unsubscribeTick) return;
-		unsubscribeTick = subscribeAnimationTick("input-info-bar", () => {
-			// 输出计数和任务时间槽都没变化时跳过本次重绘请求。
-			// 时间槽继续用统一节拍，以便无新 token 时也推进计时和图标。
-			const elapsed = (task.running ? Date.now() : (task.endedAt ?? 0)) - (task.startedAt ?? 0);
-			const snapshot = `${Math.round(tps.outputTokens)}|${Math.floor(elapsed / ANIMATION_TICK_MS)}`;
+		unsubscribeTick = subscribeAnimationTick("input-info-bar", (now) => {
+			speedWave.update(now, liveSpeed(tps, now));
+			// 流式消息可能早于 agent_start；也要用它的起点推进快照。
+			const elapsed = now - (task.startedAt ?? tps.startedAt ?? now);
+			const snapshot = `${Math.round(tps.outputTokens)}|${Math.floor(elapsed / ANIMATION_TICK_MS)}|${speedWave.frame()}`;
 			if (snapshot === lastTickSnapshot) return;
 			lastTickSnapshot = snapshot;
 			tui?.requestRender();
@@ -285,6 +258,7 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 		else stopLiveUpdates();
 
 		const now = Date.now();
+		speedWave.update(now, liveSpeed(tps, now));
 		if (now - lastRenderAt < RENDER_THROTTLE_MS) return;
 		lastRenderAt = now;
 		tui?.requestRender();
@@ -407,6 +381,7 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 					task,
 					turn,
 					() => contextTokens,
+					speedWave.frame,
 				);
 			},
 			{ placement: "aboveEditor" },

@@ -181,10 +181,7 @@ export function tokText(count: number): string {
 
 
 /**
- * 余弦波：0 → 1 → 0（输入相位 0~1）。
- *
- * 信息条速度档的呼吸和输入框呼吸文案都从同一个基元出发，避免两处各写一遍
- * `0.5 - 0.5 * Math.cos(...)`。
+ * 余弦波：0 → 1 → 0（输入相位 0~1），供输入框的呼吸文案计算两色之间的混合比例。
  */
 export function cosWave(phase: number): number {
 	return 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);

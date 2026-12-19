@@ -20,6 +20,7 @@ import type {
 import {
 	CHROME_LEFT_PAD,
 	chromeLine,
+	chromeSeparator,
 	FEATURES,
 	fg24,
 } from "./theme.ts";
@@ -301,10 +302,8 @@ class StatusLineFooter implements Component {
 			gitBucket,
 		].join("\u0000");
 		return this.renderCache.get(width, cacheKey, () => {
-		// 内容文字用 text 色；分隔符用固定灰色（不用 theme dim 色——SGR 22 会关掉加粗）。
 		const text = (value: string) => theme.fg("text", value);
-		// 分隔符走主题的 muted（system 主题下就是终端自己的次要色），不再写死灰阶。
-		const separator = theme.fg("muted", " • ");
+		const separator = chromeSeparator(theme);
 		// 缩进之后真正可用的列数，后面所有换行/对齐计算都用它。
 		const innerWidth = Math.max(1, width - CHROME_LEFT_PAD - STATUS_RIGHT_PAD);
 

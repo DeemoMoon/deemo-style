@@ -138,17 +138,19 @@ function calibrate(state: TpsState, output: number, chars: number): void {
 	state.tokensPerChar = Math.min(MAX_TOKENS_PER_CHAR, Math.max(MIN_TOKENS_PER_CHAR, ratio));
 }
 
-/**
- * 显示用的速度（tok/s）：流式中用「已有 token / 已过秒数」（跑够 0.5s 才给，
- * 免得前几帧乱跳）；不在流式时给上一条消息的平均速度。
- */
-export function currentSpeed(state: TpsState, now: number): number | undefined {
-	const { startedAt, outputTokens, last } = state;
+/** 本次流式的实时速度（tok/s）；满 0.5s 才给，不回退到上一条消息。 */
+export function liveSpeed(state: TpsState, now: number): number | undefined {
+	const { startedAt, outputTokens } = state;
 	if (startedAt !== undefined && outputTokens > 0) {
-		const elapsedSec = (now - startedAt) / 1000;
+		const elapsedSec = (now - startedAt) / 1_000;
 		if (elapsedSec >= MIN_LIVE_SPEED_SEC) return outputTokens / elapsedSec;
 	}
-	return last;
+	return undefined;
+}
+
+/** 显示值可回退到已结束消息的平均速度，但不会用该值驱动动画。 */
+export function currentSpeed(state: TpsState, now: number): number | undefined {
+	return liveSpeed(state, now) ?? state.last;
 }
 
 /** 本轮流式中、还没落账的输出 token 估算值（非流式时为 0）。 */

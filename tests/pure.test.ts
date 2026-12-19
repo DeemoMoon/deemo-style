@@ -58,6 +58,9 @@ import {
 	SAND_FLOW_FRAMES,
 	SAND_FLOW_INTERVALS_MS,
 	SAND_FLOW_PERIOD_MS,
+	hourglassFrame,
+	createSpeedWave,
+	speedWaveFrequency,
 	loopFrame,
 	LOOP_FRAMES,
 	LOOP_FRAME_MS,
@@ -495,6 +498,71 @@ test("sandFlowFrame：按 v1.py 的 42 帧和停留时间循环", () => {
 	assert.equal(sandFlowFrame(1_000 + 110, 1_000), "⠂");
 });
 
+test("hourglassFrame：两列六点，落定后逐点翻转并按 3.55 秒循环", () => {
+	const period = 3_550;
+	const frames = new Set<string>();
+	for (let elapsed = 0; elapsed < period; elapsed++) {
+		const frame = hourglassFrame(elapsed);
+		assert.equal(visibleWidth(frame), 2);
+		assert.match(frame, /^[\u2800-\u28ff]{2}$/u);
+		const dots = [...frame].reduce((sum, cell) =>
+			sum + (cell.charCodeAt(0) - 0x2800).toString(2).replaceAll("0", "").length, 0);
+		assert.equal(dots, 6, `相位 ${elapsed}ms`);
+		frames.add(frame);
+	}
+	assert.ok(frames.size > 20);
+	assert.equal(hourglassFrame(299), "⠙⠋");
+	assert.equal(hourglassFrame(300), "⠙⠍");
+	assert.equal(hourglassFrame(2_554), "⣠⣄");
+	assert.equal(hourglassFrame(2_555), "⣤⡄");
+	assert.equal(hourglassFrame(2_804), "⣶⠀");
+	assert.equal(hourglassFrame(3_549), "⠙⠋");
+	assert.equal(hourglassFrame(period + 300), "⠙⠍");
+});
+
+test("speedWaveFrequency：按确认的五个锚点插值并夹限", () => {
+	for (const [tps, periodMs] of [[20, 2_020], [60, 1_370], [100, 820], [150, 370], [220, 350]]) {
+		assert.ok(Math.abs(1_000 / speedWaveFrequency(tps) - periodMs) < 1e-9);
+	}
+	assert.equal(speedWaveFrequency(80), (1_000 / 1_370 + 1_000 / 820) / 2);
+	assert.equal(speedWaveFrequency(1), speedWaveFrequency(20));
+	assert.equal(speedWaveFrequency(1_000), speedWaveFrequency(220));
+	for (const tps of [undefined, 0, -1, Number.NaN, Infinity]) assert.equal(speedWaveFrequency(tps), 0);
+	for (let tps = 20; tps < 220; tps++) {
+		assert.ok(speedWaveFrequency(tps + 1) > speedWaveFrequency(tps));
+	}
+});
+
+test("createSpeedWave：固定速度重现确认的预览，变速续相位，停流不补跳", () => {
+	// 150 tok/s，100 ms 一帧。快档刻意比节拍快，跳过的帧与预览一致。
+	const fast = createSpeedWave();
+	const samples = [];
+	for (let ms = 0; ms <= 800; ms += 100) {
+		fast.update(ms, 150);
+		samples.push(fast.frame());
+	}
+	assert.deepEqual(samples, ["⢂⠌", "⠑⡠", "⠌⢂", "⡠⠑", "⢂⠌", "⠑⡠", "⠌⢂", "⢄⠊", "⠡⡐"]);
+	assert.ok(samples.every((glyph) => visibleWidth(glyph) === 2));
+
+	const wave = createSpeedWave();
+	wave.update(1_000, 60);
+	wave.update(1_300, 60);
+	assert.equal(wave.frame(), "⠡⡐");
+	wave.update(1_300, 150);
+	assert.equal(wave.frame(), "⠡⡐");
+	wave.update(1_400, 150);
+	assert.equal(wave.frame(), "⠊⢄");
+	wave.update(1_400, undefined);
+	wave.update(5_000, undefined);
+	assert.equal(wave.frame(), "⠊⢄");
+	wave.update(5_000, 60);
+	assert.equal(wave.frame(), "⠊⢄", "重新开流不补进空闲时间");
+	wave.update(5_100, 60);
+	assert.equal(wave.frame(), "⠌⢂");
+	wave.reset();
+	assert.equal(wave.frame(), "⢂⠌");
+});
+
 test("loopFrame：按 ↺ ↻ ⟳ ⟲ 四帧循环", () => {
 	assert.deepEqual([...LOOP_FRAMES], ["↺", "↻", "⟳", "⟲"]);
 	assert.equal(LOOP_FRAME_MS, 200);
@@ -861,6 +929,7 @@ test("TpsEstimator：估算 / 首字延迟 / 校准 / 实时速度 / 落账值",
 		endMessage,
 		estimateContentChars,
 		liveOutputTokens,
+		liveSpeed,
 		resetTps,
 		startMessage,
 		startTurn,
@@ -927,9 +996,12 @@ test("TpsEstimator：估算 / 首字延迟 / 校准 / 实时速度 / 落账值",
 	assert.equal(currentSpeed(live, 1_400), undefined, "0.4s 时先不显示（会乱跳）");
 	assert.equal(Math.round(currentSpeed(live, 2_000) ?? 0), 30, "1s 时 30 token → 30 tok/s");
 	assert.equal(liveOutputTokens(live), 30);
+	assert.equal(liveSpeed(live, 1_400), undefined);
+	assert.equal(liveSpeed(live, 2_000), 30);
 	endMessage(live, 2_000, 30, 0);
 	assert.equal(liveOutputTokens(live), 0, "结束后实时输出归零");
 	assert.equal(currentSpeed(live, 3_000), 30, "非流式回落成上一条的平均速度");
+	assert.equal(liveSpeed(live, 3_000), undefined, "停流时不拿上一条数据推进动画");
 
 	// ⑤ 会话重置清空一切（含校准累计）
 	resetTps(live);

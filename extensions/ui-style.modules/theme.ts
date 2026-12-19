@@ -5,6 +5,7 @@
  * 这里，在 `prototype-patch.ts`；扫光与节拍在 `motion.ts`；也没有聚合层，消费者直接 import 本文件。
  */
 
+import type { Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 // ---- 一、功能开关 ------------------------------------------------------------
@@ -236,6 +237,11 @@ export const CONTEXT_CHART_COLORS = {
 /** 组装「信息条 / 状态栏」那种整行：统一缩进 + 整行加粗（两处共用）。 */
 export function chromeLine(content: string): string {
 	return `${CHROME_PAD}${BOLD_ON}${content}${BOLD_OFF}`;
+}
+
+/** 信息条与状态栏共用的分隔点：左右各一格，走 muted 而不取消加粗。 */
+export function chromeSeparator(theme: Pick<Theme, "fg">): string {
+	return theme.fg("muted", " • ");
 }
 
 /** Nerd Font 图标（宽度均为 1 列；图标 + 空格 = 2 列，与缩进计算配套）。 */
