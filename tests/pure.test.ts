@@ -498,7 +498,7 @@ test("sandFlowFrame：按 v1.py 的 42 帧和停留时间循环", () => {
 	assert.equal(sandFlowFrame(1_000 + 110, 1_000), "⠂");
 });
 
-test("hourglassFrame：两列六点，落定后逐点翻转并按 3.55 秒循环", () => {
+test("hourglassFrame：两列六点，中左单点落定后翻转，按 3.55 秒循环", () => {
 	const period = 3_550;
 	const frames = new Set<string>();
 	for (let elapsed = 0; elapsed < period; elapsed++) {
@@ -513,6 +513,11 @@ test("hourglassFrame：两列六点，落定后逐点翻转并按 3.55 秒循环
 	assert.ok(frames.size > 20);
 	assert.equal(hourglassFrame(299), "⠙⠋");
 	assert.equal(hourglassFrame(300), "⠙⠍");
+	// 窄口先并排两点，再留中左一点，落下时不插入右侧帧。
+	assert.equal(hourglassFrame(1_699), "⣐⣂");
+	assert.equal(hourglassFrame(1_700), "⣐⣄");
+	assert.equal(hourglassFrame(2_009), "⣐⣄");
+	assert.equal(hourglassFrame(2_010), "⣠⣄");
 	assert.equal(hourglassFrame(2_554), "⣠⣄");
 	assert.equal(hourglassFrame(2_555), "⣤⡄");
 	assert.equal(hourglassFrame(2_804), "⣶⠀");

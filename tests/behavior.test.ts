@@ -1355,9 +1355,9 @@ test("信息条图标：双列沙漏随任务起止，不上色、不改变速�
 			for (const match of line.matchAll(/\x1b\[38;2;\d+;\d+;\d+m/g)) colors.push(match[0]);
 		}
 
-		// 原型的落沙、堆满、翻转和回到开头。含「盲文空白」的帧仍占两列。
-		assert.deepEqual([0, 5, 15, 24, 28, 29, 34, 39].map((i) => glyphs[i]),
-			["⠙⠋", "⠹⠉", "⣘⡠", "⣠⣄", "⣦⠄", "⣶⠀", "⠛⠃", "⠙⠍"]);
+		// 预览确认的落沙、中左单点、堆满、翻转和回环。盲文空白仍占一列。
+		assert.deepEqual([0, 5, 15, 16, 17, 19, 20, 21, 24, 28, 29, 34, 39].map((i) => glyphs[i]),
+			["⠙⠋", "⠹⠉", "⣘⡠", "⣐⣂", "⣐⣄", "⣐⣄", "⣐⣄", "⣠⣄", "⣠⣄", "⣦⠄", "⣶⠀", "⠛⠃", "⠙⠍"]);
 		assert.ok(glyphs.every((glyph) => visibleWidth(glyph) === 2));
 		assert.equal(new Set(widths).size, 1, "活动帧之间行宽不变");
 		const elapsedColumn = (plain: string) => visibleWidth(plain.slice(0, plain.lastIndexOf(" ") + 1));
