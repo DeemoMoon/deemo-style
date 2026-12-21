@@ -71,7 +71,7 @@ function cyclePhaseMs(now: number, startedAt: number | undefined, periodMs: numb
 }
 
 /** 按各帧的累计停留时间选帧；到达边界时切到下一帧。 */
-function timedFrameAt(frames: readonly string[], intervalsMs: readonly number[], phaseMs: number): string {
+function timedFrameAt<T>(frames: readonly T[], intervalsMs: readonly number[], phaseMs: number): T {
 	let end = 0;
 	for (let i = 0; i < frames.length; i += 1) {
 		end += intervalsMs[i]!;
@@ -126,30 +126,37 @@ export function sandFlowFrame(now = Date.now(), startedAt?: number): string {
  * 帧中的「⠀」是占一列的盲文空白；第二列为空时也不改变计时数字的位置。
  */
 const HOURGLASS_KEYFRAMES = [
-	["⠙⠋", 300], ["⠙⠍", 181], ["⠹⠉", 29], ["⠹⠃", 61],
-	["⢙⠃", 40], ["⢙⠅", 229], ["⢘⠇", 30], ["⢘⡃", 81],
-	["⢘⡅", 200], ["⢸⡁", 39], ["⢸⡂", 50], ["⣘⡂", 70],
-	["⣘⡄", 140], ["⣘⡠", 70], ["⣐⡢", 20],
-	["⣐⣂", 160], ["⣐⣄", 310], ["⣠⣄", 545],
-	["⣤⡄", 124], ["⣦⠄", 125], ["⣶⠀", 124], ["⡷⠀", 125],
-	["⠿⠀", 124], ["⠻⠁", 125], ["⠛⠃", 124], ["⠙⠋", 124],
+	{
+		color: HOURGLASS_TOP_RGB,
+		frames: [
+			["⠙⠋", 300], ["⠙⠍", 181], ["⠹⠉", 29], ["⠹⠃", 61],
+			["⢙⠃", 40], ["⢙⠅", 229], ["⢘⠇", 30], ["⢘⡃", 81],
+			["⢘⡅", 200], ["⢸⡁", 39], ["⢸⡂", 50], ["⣘⡂", 70],
+			["⣘⡄", 140], ["⣘⡠", 70], ["⣐⡢", 20], ["⣐⣂", 160], ["⣐⣄", 310],
+		],
+	},
+	{
+		// 最后一粒进入下半部；翻转时保留此色，直到全部回到上半部。
+		color: HOURGLASS_BOTTOM_RGB,
+		frames: [
+			["⣠⣄", 545], ["⣤⡄", 124], ["⣦⠄", 125], ["⣶⠀", 124],
+			["⡷⠀", 125], ["⠿⠀", 124], ["⠻⠁", 125],
+		],
+	},
+	{
+		color: HOURGLASS_TOP_RGB,
+		frames: [["⠛⠃", 124], ["⠙⠋", 124]],
+	},
 ] as const;
-const HOURGLASS_FRAMES = HOURGLASS_KEYFRAMES.map(([glyph]) => glyph);
-const HOURGLASS_INTERVALS_MS = HOURGLASS_KEYFRAMES.map(([, ms]) => ms);
+const HOURGLASS_TIMELINE = HOURGLASS_KEYFRAMES.flatMap(({ color, frames }) =>
+	frames.map(([glyph, ms]) => ({ frame: { glyph, color }, ms })));
+const HOURGLASS_FRAMES = HOURGLASS_TIMELINE.map(({ frame }) => frame);
+const HOURGLASS_INTERVALS_MS = HOURGLASS_TIMELINE.map(({ ms }) => ms);
 const HOURGLASS_PERIOD_MS = HOURGLASS_INTERVALS_MS.reduce<number>((sum, ms) => sum + ms, 0);
-/** 第 18 段起最后一粒已落到底部，从落沙色切换为堆积色。 */
-const HOURGLASS_SWITCH_MS = HOURGLASS_INTERVALS_MS.slice(0, 18).reduce<number>((sum, ms) => sum + ms, 0);
 
-/** 按信息条的任务经过时间选帧，复用现有节拍。 */
-export function hourglassFrame(elapsedMs: number): string {
+/** 按任务经过时间一次选出字形和阶段色，复用现有节拍。 */
+export function hourglassFrame(elapsedMs: number): Readonly<{ glyph: string; color: Rgb }> {
 	return timedFrameAt(HOURGLASS_FRAMES, HOURGLASS_INTERVALS_MS, cyclePhaseMs(elapsedMs, undefined, HOURGLASS_PERIOD_MS));
-}
-
-/** 沙漏当前阶段色：落到底部前暖橙，落定后琥珀黄。 */
-export function hourglassColor(elapsedMs: number): Rgb {
-	return cyclePhaseMs(elapsedMs, undefined, HOURGLASS_PERIOD_MS) < HOURGLASS_SWITCH_MS
-		? HOURGLASS_TOP_RGB
-		: HOURGLASS_BOTTOM_RGB;
 }
 
 // 预览确认的四列微波共八帧：两个盲文字符内各两列，每列有一个错相起伏的点。

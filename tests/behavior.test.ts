@@ -1381,8 +1381,10 @@ test("信息条图标：双列沙漏随任务起止，按落沙阶段变色、�
 			const coloredBraille = [...line.matchAll(/\x1b\[38;2;[^m]*m([\u2800-\u28ff]+)/gu)].map((match) => match[1]);
 			assert.deepEqual(coloredBraille, ["⢂⠌", glyphs[index]], "速度和沙漏各自上色，不影响数字");
 		}
-		assert.ok(rawLines[25].includes(`${sgr(PALETTE_WARN)}${glyphs[25]}${RESET_FG}`), "上半部落沙为暖橙");
-		assert.ok(rawLines[26].includes(`${sgr(PALETTE_SEARCH_INACTIVE)}${glyphs[26]}${RESET_FG}`), "落到底部后为琥珀黄");
+		assert.ok(rawLines[20].includes(`${sgr(PALETTE_WARN)}⣐⣄${RESET_FG}`), "最后一粒仍在上半部，保持暖橙");
+		assert.ok(rawLines[21].includes(`${sgr(PALETTE_SEARCH_INACTIVE)}⣠⣄${RESET_FG}`), "全部进入下半部，切琥珀黄");
+		assert.ok(rawLines[33].includes(`${sgr(PALETTE_SEARCH_INACTIVE)}⠻⠁${RESET_FG}`), "翻转时最后一粒仍在下半部，保持琥珀黄");
+		assert.ok(rawLines[34].includes(`${sgr(PALETTE_WARN)}⠛⠃${RESET_FG}`), "全部回到上半部，切回暖橙");
 
 		for (const h of handlers.get("agent_settled") ?? []) await h({ type: "agent_settled" }, ctx);
 		const settled = strip(renderInfo());

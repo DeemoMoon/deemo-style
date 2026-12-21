@@ -61,7 +61,6 @@ import {
 	SAND_FLOW_INTERVALS_MS,
 	SAND_FLOW_PERIOD_MS,
 	hourglassFrame,
-	hourglassColor,
 	createSpeedWave,
 	speedWaveFrequency,
 	loopFrame,
@@ -501,37 +500,32 @@ test("sandFlowFrame：按 v1.py 的 42 帧和停留时间循环", () => {
 	assert.equal(sandFlowFrame(1_000 + 110, 1_000), "⠂");
 });
 
-test("hourglassFrame：两列六点，中左单点落定后翻转，按 3.55 秒循环", () => {
+test("hourglassFrame：两列六点，最后一粒过半时切色，按 3.55 秒循环", () => {
 	const period = 3_550;
 	const frames = new Set<string>();
 	for (let elapsed = 0; elapsed < period; elapsed++) {
-		const frame = hourglassFrame(elapsed);
-		assert.equal(visibleWidth(frame), 2);
-		assert.match(frame, /^[\u2800-\u28ff]{2}$/u);
-		const dots = [...frame].reduce((sum, cell) =>
+		const { glyph } = hourglassFrame(elapsed);
+		assert.equal(visibleWidth(glyph), 2);
+		assert.match(glyph, /^[\u2800-\u28ff]{2}$/u);
+		const dots = [...glyph].reduce((sum, cell) =>
 			sum + (cell.charCodeAt(0) - 0x2800).toString(2).replaceAll("0", "").length, 0);
 		assert.equal(dots, 6, `相位 ${elapsed}ms`);
-		frames.add(frame);
+		frames.add(glyph);
 	}
 	assert.ok(frames.size > 20);
-	assert.equal(hourglassFrame(299), "⠙⠋");
-	assert.equal(hourglassFrame(300), "⠙⠍");
-	// 窄口先并排两点，再留中左一点，落下时不插入右侧帧。
-	assert.equal(hourglassFrame(1_699), "⣐⣂");
-	assert.equal(hourglassFrame(1_700), "⣐⣄");
-	assert.equal(hourglassFrame(2_009), "⣐⣄");
-	assert.equal(hourglassFrame(2_010), "⣠⣄");
-	assert.equal(hourglassFrame(2_554), "⣠⣄");
-	assert.equal(hourglassFrame(2_555), "⣤⡄");
-	assert.equal(hourglassFrame(2_804), "⣶⠀");
-	assert.equal(hourglassFrame(3_549), "⠙⠋");
-	assert.equal(hourglassFrame(period + 300), "⠙⠍");
-	assert.deepEqual(hourglassColor(0), HOURGLASS_TOP_RGB, "上半部落沙用暖橙");
-	assert.deepEqual(hourglassColor(2_554), HOURGLASS_TOP_RGB, "最后一粒落到底部前不变色");
-	assert.deepEqual(hourglassColor(2_555), HOURGLASS_BOTTOM_RGB, "落到底部后切琥珀黄");
-	assert.deepEqual(hourglassColor(3_549), HOURGLASS_BOTTOM_RGB);
-	assert.deepEqual(hourglassColor(period), HOURGLASS_TOP_RGB, "下一轮翻转回到暖橙");
-	assert.deepEqual(hourglassColor(-1), HOURGLASS_BOTTOM_RGB, "负时间按循环相位处理");
+	const top = HOURGLASS_TOP_RGB;
+	const bottom = HOURGLASS_BOTTOM_RGB;
+	for (const [elapsed, glyph, color] of [
+		[0, "⠙⠋", top], [299, "⠙⠋", top], [300, "⠙⠍", top],
+		// 窄口先并排两点，再留中左一点；最后一粒进入下半部才切色。
+		[1_699, "⣐⣂", top], [1_700, "⣐⣄", top], [2_009, "⣐⣄", top], [2_010, "⣠⣄", bottom],
+		[2_554, "⣠⣄", bottom], [2_555, "⣤⡄", bottom], [2_804, "⣶⠀", bottom],
+		// 翻转期间，最后一粒回到上半部才切回暖橙。
+		[3_301, "⠻⠁", bottom], [3_302, "⠛⠃", top], [3_549, "⠙⠋", top],
+		[period, "⠙⠋", top], [period + 300, "⠙⠍", top], [-1, "⠙⠋", top],
+	] as const) {
+		assert.deepEqual(hourglassFrame(elapsed), { glyph, color }, `相位 ${elapsed}ms`);
+	}
 });
 
 test("speedWaveFrequency：按确认的五个锚点插值并夹限", () => {
