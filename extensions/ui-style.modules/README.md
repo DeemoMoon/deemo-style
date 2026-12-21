@@ -34,7 +34,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `prototype-patch.ts` | **补丁槽位接缝**：`patchPrototypeSlots`/`unpatchPrototypeSlots`/`prototypeOriginal`（原型方法或共享对象上的字段，如 `theme.selectList.selectedText`）与 `patchMapSlots`/`unpatchMapSlots`（Map 条目，如主题 `fgAnsi`/`bgAnsi` 的 token）。幂等、只恢复仍归我们所有的、任何路径都清账；原值对 Map 记在模块级 WeakMap（不污染 token 表）。时序仍由 `lifecycle.ts` 管 |
 | `compaction-state.ts` | **压缩原因**（`manual` / `threshold` / `overflow`）这个会话级可变状态 + 按原因区分的文案：压缩摘要块在事件里写、输入框 Loader 指示器补丁读（Loader 拿不到结构化 reason）。以前住在 `text.ts` 的「统一动画节拍」一节下面，与节拍无关 |
 | `pi-shapes.ts` | **pi 的形状镜像（适配器层）**：`ContextUsageLike` / `UsageLike` / `ThinkingContentLike` / `InfoMessageLike` / `ToolRenderContextLike` / `ToolResultLike` / `RenderResultOptionsLike` / `KeyHintFn`，以及 `isRecord`（外部展示数据校验）、`resolveKeyHint`（优先用渲染上下文给的 keyHint，没有才退回包里的实现）、`expandKey` / `hiddenLinesHint`（折叠提示的唯一句式 `… 还有 N 行（{键位} 展开）`）。只描述外部契约，**不 import 任何业务模块** |
-| `pi-host.ts` | **pi 私有运行时接缝与能力计划**：集中保存内置组件原型、私有实例字段、pi-tui 布局树、Theme token Map、Loader / Editor 内部字段的窄形状和 accessor；提供静态能力探测与 `required` / `enhanced` / `optional` 分级的 feature 安装计划；`systemPromptOptions` / `hostSettings` 也在这里读取；不承载 UI 业务规则，也不把私有实现伪装成稳定公有 API |
+| `pi-host.ts` | **pi 私有运行时接缝与能力计划**：集中保存内置组件原型、私有实例字段、pi-tui 布局树、Theme token Map、Loader / Editor 内部字段的窄形状和 accessor；提供静态能力探测与 `required` / `enhanced` / `optional` 分级的 feature 安装计划；`systemPromptOptions` / `hostSettings` 也在这里读取；`resolveInstalledExtensionEntries` 封装启动页的只读包解析，与能力计划共享跳过安装的能力探测。不承载 UI 业务规则，也不把私有实现伪装成稳定公有 API |
 | `motion.ts` | **动画层**，数分三类：**节拍**（`ANIMATION_TICK_MS`，唯一旋钮 + `subscribeAnimationTick` 的单例定时器）、**缓存粒度**（`SIGNATURE_TICK_MS` = 节拍、`SIGNATURE_TICK_FAST_MS` = 节拍 ÷2，不许出现第三个数）、**观感参数**（扫光周期、思考快照节拍、月相/呼吸/星脉冲/沙流/双列沙漏及其两阶段色/四列微波/循环箭头）。另有标题扫光族（`shimmerPosition` / `shimmerFrame` / `shimmerText` + SGR 量化缓存），固定周期标记和扫光按时间选帧；沙漏的字形和阶段色同帧选取；`createSpeedWave()` 为信息条实例保留相位与速率，变速从当前相位继续。不为单个动画新开定时器 |
 | `panels.ts` | **工具配置与注册**：本地及 web 工具、未知兜底；write 取被写入内容、edit 提供异步 diff、web 取 query/URL。这里不再决定调用区和结果区如何分工 |
 | `panel-views.ts` | **工具块正文视图**：`ToolBodyView` 负责 `⎿` 连接符、光标与样式（含目标/状态行逐行着色、预格式化行模式与节拍刷新）；`ls` 展开为包含路径和结果的圆角虚线框（500 源行 / 800 可视行预算）；`HeaderBodyView` 负责组合标题与正文 |
@@ -86,8 +86,8 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `history-panel.ts` | **历史问答视图面板**（`alt+h` / `/history`）：取一次 `getBranch()` 快照 → 组模型 → 只读浮层；打开停末尾、`n/p` 跳轮、`a` 取消 60 轮限制；关掉即释放，无常驻部件 |
 | `reading.ts` | 阅读辅助：整轮结束后把视口带回回复开头（读 `render-stats.ts` 的行数统计） |
 | `resource-patterns.ts` | **资源匹配纯逻辑**：`isEnabledByPatterns`（`!glob` / `+path` / `-path`）、通配符编译缓存、`pathKey` 与 `CASE_INSENSITIVE_FS` 平台判断；不读文件系统、不 import theme |
-| `resource-scan.ts` | **资源扫描（发现层）**：异步读盘、读取 settings 并调用 `isEnabledByPatterns`、各级 `AGENTS.md`/`CLAUDE.md` 发现、技能树（含 SKILL.md frontmatter）与扩展目录。只发现，不缓存、不渲染 |
-| `resource-cache.ts` | **启动页资源缓存**：按 cwd 复用 `lruGet`/`lruSet`（容量 3，读取也刷新顺序）+ in-flight 去重（`getStartupData` / `cachedStartupData` / `clearStartupCache`） |
+| `resource-scan.ts` | **资源扫描（发现层）**：异步读盘、各级 `AGENTS.md`/`CLAUDE.md` 发现、技能树（含 SKILL.md frontmatter）与扩展目录。已安装包入口经 `pi-host.ts` 交给 Pi 包管理器解析，保留本地文件／目录命名，不缓存、不渲染、不加载扩展 |
+| `resource-cache.ts` | **启动页资源缓存**：按 cwd 和项目可信状态复用 `lruGet`/`lruSet`（容量 3，读取也刷新顺序）+ in-flight 去重（`getStartupData` / `cachedStartupData` / `clearStartupCache`） |
 | `startup-view.ts` | **启动页渲染**：logo、边框、上下文/技能/扩展三段清单（堆叠 / 内联两种布局）、`StartupHeader`。纯渲染，只吃数据 + 宽度 + 主题 |
 | `startup.ts` | 启动页**生命周期**：`session_start` 时取缓存或触发扫描、把结果喂给 header、`reload` 时清缓存。扫描/缓存/渲染分别在 `resource-scan` / `resource-cache` / `startup-view` |
 | `lifecycle.ts` | 原型补丁生命周期（加载 / session_start / session_shutdown）：安装失败时尽力清理半套槽位，保持 pi 原生行为 |

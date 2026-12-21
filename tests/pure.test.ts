@@ -872,6 +872,8 @@ test("兼容性自检：分组排版 / 汇总 / 当前 pi 上静态探测全绿"
 	// 实例相关组用空 stub 探出来必然是红的（stub 上没有这些 API），但那不影响静态组。
 	assert.ok(report.some((entry) => entry.group === "pi 实例"), "实例 API 也要列出来");
 	assert.ok(report.length > 30, `探测项不该太少：${report.length}`);
+	assert.equal(report.find((entry) => entry.label === "startupHeader · packages.resolveWithoutInstall")?.status, "ready");
+	assert.equal(report.find((entry) => entry.group === "能力计划" && entry.label === "startupHeader")?.status, "ready");
 
 	// pi 的 ui.theme 是稳定代理：`in` 不一定反映代理背后的 token 表，但直接读取可以。
 	// selectList 则属于 CustomEditor 的 EditorTheme，不应从 ctx.ui.theme 误探。
@@ -896,7 +898,7 @@ test("兼容性自检：分组排版 / 汇总 / 当前 pi 上静态探测全绿"
 	assert.equal(typeof host.branchSummaryPrototype().updateDisplay, "function");
 
 	const degradedPlan = host.buildHostCapabilityPlan(
-		{ assistantStyle: true, userMessage: true, skillBanner: true, bashExecBox: true, summaryBlocks: true, roundedEditor: true },
+		{ assistantStyle: true, userMessage: true, skillBanner: true, bashExecBox: true, summaryBlocks: true, roundedEditor: true, startupHeader: true },
 		undefined,
 		{
 			assistant: { render() {} },
@@ -907,12 +909,15 @@ test("兼容性自检：分组排版 / 汇总 / 当前 pi 上静态探测全绿"
 			branchSummary: {},
 			loader: {},
 			editor: { render() {}, handleInput() {} },
+			packageResolution: { resolve() {}, fromStorage() {} }, // 旧宿主无法传入跳过安装的回调。
 		},
 	);
 	assert.equal(degradedPlan.features.assistantStyle?.outcome, "degraded");
 	assert.equal(degradedPlan.features.userMessage?.outcome, "blocked");
 	assert.equal(degradedPlan.features.bashExecBox?.outcome, "blocked");
 	assert.equal(degradedPlan.features.summaryBlocks?.outcome, "degraded");
+	assert.equal(degradedPlan.features.startupHeader?.outcome, "degraded");
+	assert.equal(degradedPlan.features.startupHeader?.install, true, "包解析不可用时，仍安装本地扫描启动页");
 
 	const { withPrototypePatch } = await import("../extensions/ui-style.modules/lifecycle.ts");
 	const handlers = new Map<string, (() => void)[]>();

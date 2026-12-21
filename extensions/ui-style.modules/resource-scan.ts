@@ -9,8 +9,9 @@
 
 import { readFile as readFileAsync, readdir, realpath, stat } from "node:fs/promises";
 import type { Dirent } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { HOME } from "./path-text.ts";
+import { resolveInstalledExtensionEntries } from "./pi-host.ts";
 import { isEnabledByPatterns, pathKey } from "./resource-patterns.ts";
 
 const CONTEXT_NAMES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
@@ -40,6 +41,8 @@ export interface StartupData {
 }
 
 interface ResourceSettings {
+	raw: string | undefined;
+	hasPackages: boolean;
 	skills: string[];
 	extensions: string[];
 }
@@ -162,13 +165,10 @@ function uniquePaths(paths: string[]): string[] {
 
 // ---- settings.json 里的资源条目 --------------------------------------------
 
-/**
- * 读取一个 settings.json 里的 skills / extensions 两个数组。
- * 一个文件只读 + JSON.parse 一次。
- */
+/** 读取扫描用的路径配置，同时保留原始快照供 Pi 解析包过滤。 */
 async function readResourceFile(file: string): Promise<ResourceSettings> {
-	const empty: ResourceSettings = { skills: [], extensions: [] };
 	const raw = await readTextFile(file);
+	const empty: ResourceSettings = { raw: undefined, hasPackages: false, skills: [], extensions: [] };
 	if (raw === undefined) return empty;
 	try {
 		const parsed = JSON.parse(raw) as Record<string, unknown>;
@@ -176,7 +176,12 @@ async function readResourceFile(file: string): Promise<ResourceSettings> {
 			Array.isArray(value)
 				? value.filter((item): item is string => typeof item === "string")
 				: [];
-		return { skills: strings(parsed.skills), extensions: strings(parsed.extensions) };
+		return {
+			raw,
+			hasPackages: Array.isArray(parsed.packages) && parsed.packages.length > 0,
+			skills: strings(parsed.skills),
+			extensions: strings(parsed.extensions),
+		};
 	} catch {
 		return empty;
 	}
@@ -422,17 +427,59 @@ async function collectExtensionFilesIn(dir: string, out: string[]): Promise<void
 	}
 }
 
+/** Pi 给的是入口文件；本地扫描的展示单位是最具体扫描根下的直接子项。 */
+function localExtensionPath(file: string, roots: readonly string[]): string {
+	for (const root of roots) {
+		const fromRoot = relative(root, file);
+		if (!fromRoot) return file; // 显式配置的文件，即便叫 index.ts 也按文件名展示。
+		if (isAbsolute(fromRoot) || fromRoot === ".." || fromRoot.startsWith(`..${sep}`)) continue;
+		const [child, nested] = fromRoot.split(sep, 2);
+		return nested === undefined ? file : join(root, child);
+	}
+	return file;
+}
+
+function extensionEntries(entries: Array<{ file: string; enabled: boolean }>): ExtensionEntry[] {
+	const grouped = new Map<string, ExtensionEntry>();
+	for (const { file, enabled } of entries) {
+		const key = pathKey(file);
+		const existing = grouped.get(key);
+		if (existing) existing.enabled ||= enabled;
+		else grouped.set(key, { file, name: basename(file), enabled });
+	}
+	return Array.from(grouped.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 async function collectExtensions(
 	cwd: string,
 	settings: SettingsPair,
+	projectTrusted: boolean,
 ): Promise<ExtensionEntry[]> {
-	const roots: string[] = [join(agentDir(), "extensions"), join(cwd, ".pi", "extensions")];
-	roots.push(...resolveConfiguredPaths(settings.user.extensions, agentDir()));
-	roots.push(...resolveConfiguredPaths(settings.project.extensions, join(cwd, ".pi")));
+	const agent = agentDir();
+	const projectDir = join(cwd, ".pi");
+	const roots = [join(agent, "extensions"), ...resolveConfiguredPaths(settings.user.extensions, agent)];
+	const projectPaths = projectTrusted ? settings.project.extensions : [];
+	if (projectTrusted) roots.push(join(projectDir, "extensions"), ...resolveConfiguredPaths(projectPaths, projectDir));
+	const uniqueRoots = uniquePaths(roots);
+
+	if (settings.user.hasPackages || (projectTrusted && settings.project.hasPackages)) {
+		const resolved = await resolveInstalledExtensionEntries({
+			cwd, agentDir: agent, projectTrusted,
+			settings: { user: settings.user.raw, project: settings.project.raw },
+		});
+		if (resolved !== undefined) {
+			// 先认最具体的配置路径：显式文件可以位于自动发现的目录内。
+			const displayRoots = uniqueRoots.slice().sort((a, b) => b.length - a.length);
+			return extensionEntries(resolved.map(({ file, enabled, fromPackage }) => ({
+				file: fromPackage ? file : localExtensionPath(file, displayRoots),
+				enabled,
+			})));
+		}
+	}
 
 	// 各 root 并行扫（root 之间没有共享状态，只有各自的局部数组），并发同样设上限。
 	const files: string[] = [];
-	const perRoot = await mapLimit(uniquePaths(roots), 8, async (root) => {
+	const perRoot = await mapLimit(uniqueRoots, 8, async (root) => {
 		const found: string[] = [];
 		const kind = await statKindAsync(root);
 		if (kind === "dir") {
@@ -444,40 +491,22 @@ async function collectExtensions(
 	});
 	for (const found of perRoot) files.push(...found);
 
-	const unique = uniquePaths(files);
-
-	return unique
-		.map((file) => {
-			// 扩展名一律用 basename：pi 自己也不区分"单文件 / 目录（index.ts）"两种布局，
-			// 给目录加 `/` 只会让 `subagent/` 和 `ui-style.ts` 看起来像两类东西。
-			const name = basename(file);
-			const userEnabled = isEnabledByPatterns(
-				settings.user.extensions,
-				file,
-				agentDir(),
-				name,
-				[basename(file)],
-			);
-			const projectEnabled = isEnabledByPatterns(
-				settings.project.extensions,
-				file,
-				join(cwd, ".pi"),
-				name,
-				[basename(file)],
-			);
-			return { name, file, enabled: userEnabled && projectEnabled };
-		})
-		.sort((a, b) => a.name.localeCompare(b.name));
+	return extensionEntries(files.map((file) => {
+		const name = basename(file);
+		const userEnabled = isEnabledByPatterns(settings.user.extensions, file, agent, name, [name]);
+		const projectEnabled = isEnabledByPatterns(projectPaths, file, projectDir, name, [name]);
+		return { file, enabled: userEnabled && projectEnabled };
+	}));
 }
 
 
 /** 收集启动页要展示的全部信息（并行扫描三个来源）。 */
-export async function collectStartupData(cwd: string): Promise<StartupData> {
+export async function collectStartupData(cwd: string, projectTrusted: boolean): Promise<StartupData> {
 	const settings = await readResourceSettings(cwd);
 	const [context, skills, extensions] = await Promise.all([
 		collectContextFiles(cwd),
 		collectSkills(cwd, settings),
-		collectExtensions(cwd, settings),
+		collectExtensions(cwd, settings, projectTrusted),
 	]);
 	return { context, skills, extensions };
 }

@@ -6,7 +6,7 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -5722,6 +5722,71 @@ test("启动资源：目录形式的扩展名不带尾巴斜杠（subagent/index
 		scanned.every((name) => !name.endsWith("/") && !name.includes("/")),
 		`扩展名应只是 basename，不带 /：${scanned.join(", ")}`,
 	);
+});
+
+test("启动页：列出 pi install 包扩展，沿用启用过滤与当前项目的信任状态", async () => {
+	const { getStartupData } = await jiti.import("../extensions/ui-style.modules/resource-cache.ts");
+	const { renderStartup } = await jiti.import("../extensions/ui-style.modules/startup-view.ts");
+	const root = mkdtempSync(join(tmpdir(), "ui-style-startup-packages-"));
+	const agentDir = join(root, "agent");
+	const cwd = join(root, "workspace");
+	const userPackage = join(root, "installed-user");
+	const projectPackage = join(root, "installed-project");
+	const envBefore = process.env.PI_CODING_AGENT_DIR;
+	const entry = (dir, name) => {
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, name), "export default () => {};\n");
+	};
+	try {
+		process.env.PI_CODING_AGENT_DIR = agentDir;
+		mkdirSync(cwd);
+		entry(join(agentDir, "extensions"), "manual-entry.ts");
+		entry(join(agentDir, "extensions", "directory-extension"), "index.ts");
+		entry(join(agentDir, "explicit"), "index.ts");
+		entry(join(agentDir, "extra", "explicit-directory-extension"), "index.ts");
+		entry(join(userPackage, "src"), "package-entry.ts");
+		entry(join(userPackage, "src"), "package-disabled.ts");
+		entry(join(userPackage, "lib"), "index.ts");
+		entry(join(userPackage, "extensions"), "manifest-excluded.ts");
+		entry(join(cwd, ".pi", "extensions"), "project-manual.ts");
+		entry(join(cwd, ".pi", "explicit"), "project-explicit.ts");
+		entry(join(projectPackage, "extensions"), "project-package.ts");
+		writeFileSync(join(userPackage, "package.json"), JSON.stringify({ pi: { extensions: ["src/*.ts", "lib/index.ts"] } }));
+
+		const settingsManager = piMain.SettingsManager.create(cwd, agentDir, { projectTrusted: true });
+		settingsManager.setExtensionPaths(["explicit/index.ts", "extra"]);
+		settingsManager.setProjectExtensionPaths(["explicit/project-explicit.ts"]);
+		await settingsManager.flush();
+		const withoutPackages = await getStartupData(cwd, { projectTrusted: false });
+		const localNames = ["directory-extension", "explicit-directory-extension", "index.ts", "manual-entry.ts"];
+		assert.deepEqual(withoutPackages.extensions.map((ext) => ext.name), localNames);
+
+		const packages = new piMain.DefaultPackageManager({ cwd, agentDir, settingsManager });
+		await packages.installAndPersist(userPackage);
+		await packages.installAndPersist(projectPackage, { local: true });
+		settingsManager.setPackages([{ source: userPackage, extensions: ["src/package-entry.ts", "lib/index.ts"] }]);
+		await settingsManager.flush();
+
+		const denied = await getStartupData(cwd, { projectTrusted: false, force: true });
+		const byPath = new Map(denied.extensions.map((ext) => [ext.file, ext]));
+		assert.equal(byPath.get(join(agentDir, "explicit", "index.ts"))?.name, "index.ts", "加装包后，显式文件仍按文件名显示");
+		assert.equal(byPath.get(join(userPackage, "lib", "index.ts"))?.name, "index.ts", "manifest 指定的包入口不拿父目录冒充扩展名");
+		assert.deepEqual(denied.extensions.map(({ name, enabled }) => [name, enabled]), [
+			["directory-extension", true], ["explicit-directory-extension", true], ["index.ts", true], ["index.ts", true],
+			["manual-entry.ts", true], ["package-disabled.ts", false], ["package-entry.ts", true],
+		], "用户包按 manifest 和资源过滤列出；未信任项目的所有扩展不列");
+		const granted = await getStartupData(cwd, { projectTrusted: true });
+		const header = strip(renderStartup(granted, 120, theme).join("\n"));
+		assert.match(header, /package-entry\.ts/);
+		assert.match(header, /project-package\.ts/, "信任改变后，同一 cwd 不能从缓存拿到旧清单");
+		assert.match(header, /project-manual\.ts/);
+		assert.match(header, /project-explicit\.ts/);
+		assert.doesNotMatch(header, /manifest-excluded\.ts/);
+	} finally {
+		if (envBefore === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = envBefore;
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 test("A1 回归：Loader 补丁重复打（/reload）也只包一层，unpatch 回到 pi 原方法", async () => {

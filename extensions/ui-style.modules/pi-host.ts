@@ -167,6 +167,48 @@ export function hostSettings(pi: unknown): PiSettingsSnapshot | undefined {
 	}
 }
 
+interface PackageResolutionProbe {
+	readonly resolve?: unknown;
+	readonly fromStorage?: unknown;
+}
+
+const packageResolution = {
+	resolve: Pi.DefaultPackageManager?.prototype?.resolve,
+	fromStorage: Pi.SettingsManager?.fromStorage,
+};
+
+function supportsReadOnlyPackageResolution(probe: PackageResolutionProbe | undefined): boolean {
+	// 旧版 resolve() 不接收 onMissing，不能保证跳过自动安装。
+	return typeof probe?.resolve === "function" && probe.resolve.length > 0 &&
+		typeof probe.fromStorage === "function";
+}
+
+/** 复用 Pi 的包解析规则，不写 settings、不安装缺失包、不加载扩展。 */
+export async function resolveInstalledExtensionEntries(options: {
+	cwd: string;
+	agentDir: string;
+	projectTrusted: boolean;
+	settings: { user?: string; project?: string };
+}): Promise<Array<{ file: string; enabled: boolean; fromPackage: boolean }> | undefined> {
+	if (!supportsReadOnlyPackageResolution(packageResolution)) return undefined;
+	const { cwd, agentDir, projectTrusted, settings } = options;
+	try {
+		const settingsManager = Pi.SettingsManager.fromStorage({
+			withLock(scope, read) {
+				read(scope === "global" ? settings.user : settings.project);
+			},
+		}, { projectTrusted });
+		const manager = new Pi.DefaultPackageManager({ cwd, agentDir, settingsManager, commandOutput: "capture" });
+		const { extensions } = await manager.resolve(async () => "skip");
+		return extensions.map(({ path: file, enabled, metadata }) => ({
+			file, enabled, fromPackage: metadata.origin === "package",
+		}));
+	} catch {
+		// 不兼容或配置不可解析时，保留启动页本地扫描。
+		return undefined;
+	}
+}
+
 export function assistantPrototype(): PiAssistantRuntime {
 	return (AssistantMessageComponent?.prototype ?? {}) as unknown as PiAssistantRuntime;
 }
@@ -350,6 +392,7 @@ export interface HostProbeTargets {
 	readonly branchSummary?: object;
 	readonly loader?: object;
 	readonly editor?: object;
+	readonly packageResolution?: PackageResolutionProbe;
 }
 
 function probeMethod(target: object | undefined, name: string): CapabilityState {
@@ -384,6 +427,7 @@ export function inspectHostCapabilities(targets: HostProbeTargets = {
 	branchSummary: branchSummaryPrototype(),
 	loader: loaderPrototype(),
 	editor: editorPrototype(),
+	packageResolution,
 }): readonly HostCapability[] {
 	return [
 		capability("assistant.render", "assistantStyle", "required", probeMethod(targets.assistant, "render"), "助手原生 render"),
@@ -415,6 +459,7 @@ export function inspectHostCapabilities(targets: HostProbeTargets = {
 		capability("loader.restartAnimation", "roundedEditor", "optional", probeMethod(targets.loader, "restartAnimation"), "指示器重启动画"),
 		capability("editor.render", "roundedEditor", "required", probeMethod(targets.editor, "render"), "圆角编辑器原生 render"),
 		capability("editor.handleInput", "roundedEditor", "required", probeMethod(targets.editor, "handleInput"), "圆角编辑器输入处理"),
+		capability("packages.resolveWithoutInstall", "startupHeader", "enhanced", supportsReadOnlyPackageResolution(targets.packageResolution) ? "present" : "missing", "启动页包扩展发现（不可用时仅扫描本地路径）"),
 	];
 }
 
@@ -472,6 +517,7 @@ export function buildHostCapabilityPlan(
 		bashExecBox: featurePlan("bashExecBox", features.bashExecBox === true, byFeature("bashExecBox"), "native"),
 		summaryBlocks: summary,
 		roundedEditor: featurePlan("roundedEditor", features.roundedEditor === true, byFeature("roundedEditor"), "native"),
+		startupHeader: featurePlan("startupHeader", features.startupHeader === true, byFeature("startupHeader"), "safe-view"),
 	};
 	return { capabilities, features: featuresPlan };
 }
