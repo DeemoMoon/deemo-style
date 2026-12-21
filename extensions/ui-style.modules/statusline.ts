@@ -1,0 +1,434 @@
+/**
+ * 十一、输入框下方状态栏（模型(供应商) / 思考强度 / 缓存命中率 + ▣❑ 上下文色条）
+ *
+ * 统计口径 = 当前分支（getBranch）；每帧渲染只读缓存，重算只发生在
+ * message_end / turn_end / session_* 等事件上。
+ */
+
+import {
+	truncateToWidth,
+	visibleWidth,
+	type Component,
+	type TUI,
+} from "@earendil-works/pi-tui";
+import type {
+	ExtensionAPI,
+	ExtensionContext,
+	ReadonlyFooterDataProvider,
+	Theme,
+} from "@earendil-works/pi-coding-agent";
+import {
+	CHROME_LEFT_PAD,
+	chromeLine,
+	chromeSeparator,
+	FEATURES,
+	fg24,
+} from "./theme.ts";
+import {
+	contextUsageCached,
+	fitToWidth,
+	truncateBold,
+	formatTokens,
+	ExtensionStatusText,
+} from "./text.ts";
+import type {
+	ContextUsageLike,
+} from "./pi-shapes.ts";
+import { WidthKeyCache } from "./tail.ts";
+import {
+	formatCwd,
+	shortenPathLine,
+} from "./path-text.ts";
+import {
+	createSessionStatsComputer,
+	emptyStats,
+	sessionCreatedAt,
+	type SessionStats,
+	type StatEntryLike,
+} from "./session-stats.ts";
+import {
+	advertisedSkillNames,
+	enabledUnloadedSkills,
+	formatSkillCounts,
+	loadedSkillName,
+	readSkillPrompt,
+	type SkillCounts,
+} from "./skill-status.ts";
+// 注意：缓存命中率是"越高越好"，用 hitRateText（levelOf 是"越高越糟"，别混）
+import { contextPercentRgb, hitRateText, renderContextBar } from "./context-bar.ts";
+import { GIT_STATUS_TTL_MS, GitStatusPoller } from "./git-status-poller.ts";
+
+/** 色条最少显示 25 格；极窄终端仍允许按现有文案降级。 */
+const MIN_BAR_CELLS = 25;
+
+/**
+ * 状态栏右侧留白：内容整体再向右缩进一列，让右边缘落在输入框右边框内侧（
+ * 左有 CHROME_LEFT_PAD=1、右有这 1 列，两边各留一列）；最后一列空白由终端 2K 清掉。
+ */
+const STATUS_RIGHT_PAD = 1;
+
+/**
+ * 组装 “Ctx 文案 + ▣▣❑❑ 连排色条”，宽度恰好填满 zone 列（右边缘严格对齐）。
+ * 百分比数字按占用档位着色。文案逐级降级；放不下 MIN_BAR_CELLS 格时不画色条。
+ */
+function ctxSegment(
+	theme: Theme,
+	percent: number | null | undefined,
+	percentText: string,
+	usedText: string,
+	windowText: string,
+	zone: number,
+): string | undefined {
+	// ▣ / ❑ 都是单列宽（当前字体实测；换字体时留意歧义宽度/墨迹大小）。
+	// 百分比已知时用状态色；未知（"?"）保持普通文字色。
+	const known = typeof percent === "number" && Number.isFinite(percent);
+	// 百分比文字的颜色：按占用档位取统一色板（成功绿/警告橙/错误红，见 contextPercentRgb）
+	const pctText = known
+		? fg24(contextPercentRgb(Math.max(0, Math.min(100, percent))), percentText)
+		: percentText;
+	const candidates = [
+		`Ctx ${usedText}/${windowText} (${pctText})`,
+		`${usedText}/${windowText} (${pctText})`,
+		pctText,
+	];
+
+	for (const label of candidates) {
+		// 色条右边缘与第一行严格对齐（未占用格子用默认前景色，不需要再留空白）。
+		const cells = zone - visibleWidth(label) - 1;
+		if (cells < MIN_BAR_CELLS) continue;
+		// 单列宽时右边缘对齐靠 zone 预算本身，gap 恒为 1。
+		const gap = 1;
+		return `${label}${" ".repeat(gap)}${renderContextBar(percent, cells, "box")}`;
+	}
+
+	// 连“最短文案 + 最少格子”都放不下：从短到长挑一个能放下的文案。
+	for (const label of [...candidates].reverse()) {
+		if (zone >= visibleWidth(label)) return label;
+	}
+	if (zone <= 0) return undefined;
+	return truncateToWidth(pctText, zone, "...");
+}
+
+
+class StatusLineFooter implements Component {
+	private stats: SessionStats = emptyStats();
+	/** 统计到的分支锚点（leaf id）：变了才重算，见 refresh()。 */
+	private statsLeafId = "";
+	/**
+	 * 增量统计器：分支 append-only，所以只累加新增条目（Date.parse 也按对象缓存）。
+	 * 一个 turn 内 leaf 会变好几次，全量扫整条分支在长会话下很贵。
+	 */
+	private readonly computeStats = createSessionStatsComputer();
+
+	/**
+	 * 每帧都要用的两个 O(会话规模) 查询。pi 的 getContextUsage() 每次都会重建
+	 * 整个会话投影，getSessionName() 会反向遍历所有条目，因此只在 refresh()
+	 * 里取，render() 只读缓存。
+	 */
+	private contextUsage: ContextUsageLike = undefined;
+	private sessionName = "";
+
+	/**
+	 * cwd 的显示文本缓存（`formatCwd`）。
+	 *
+	 * `formatCwd` 每帧都要用，但 cwd 在一次会话里基本不变（`/cd` 才会变），
+	 * 所以在 refresh() 里算一次，render 只读缓存。
+	 */
+	private cwdText: { raw: string; short: string } = { raw: "", short: "" };
+
+	/** 系统提示变化才重解析技能清单，不在渲染路径取。 */
+	private skillPrompt: string | undefined;
+	private advertisedSkills: ReadonlySet<string> | undefined;
+	/** 当前分支里已「完全加载」的技能名（从 `<skill>` 块解析）。 */
+	private readonly loadedSkills = new Set<string>();
+	/** 第二行 `Skill(已载/启用)` 的计数；undefined = 不显示。 */
+	private skillCounts: SkillCounts | undefined;
+
+	// 显式字段：不用 TS“参数属性”写法（不可擦除语法，node 的 strip-only / tsc `--erasableSyntaxOnly` 都会报错）。
+	private readonly tui: TUI;
+	private readonly theme: Theme;
+	private readonly footerData: ReadonlyFooterDataProvider;
+	private readonly ctx: ExtensionContext;
+	private readonly getThinkingLevel: () => string;
+	private readonly unsubscribeBranch: () => void;
+	private readonly gitPoller: GitStatusPoller;
+
+	constructor(
+		tui: TUI,
+		theme: Theme,
+		footerData: ReadonlyFooterDataProvider,
+		ctx: ExtensionContext,
+		getThinkingLevel: () => string,
+		unsubscribeBranch: () => void,
+	) {
+		this.tui = tui;
+		this.theme = theme;
+		this.footerData = footerData;
+		this.ctx = ctx;
+		this.getThinkingLevel = getThinkingLevel;
+		this.unsubscribeBranch = unsubscribeBranch;
+		this.gitPoller = new GitStatusPoller({
+			onUpdate: () => {
+				this.revision += 1;
+				this.tui.requestRender();
+			},
+		});
+		this.refresh(false);
+	}
+
+	/** 重新统计会话的费用、token、缓存命中率，并刷新上下文占用与会话名。 */
+	refresh(render = true): void {
+		const manager = this.ctx.sessionManager;
+		const leafId = manager.getLeafId() ?? "";
+
+		// 统计口径 = 当前分支（getBranch）。getEntries() 是整份会话文件（append-only），
+		// 会把被 /tree 切走的分支的计费也算进来。分支锚点变了（新条目 / 切分支 /
+		// compaction）才重算；否则连整表浅拷贝都省掉。
+		if (leafId !== this.statsLeafId) {
+			this.statsLeafId = leafId;
+			const branch = manager.getBranch() as unknown as StatEntryLike[];
+			this.stats = this.computeStats(
+				branch,
+				Date.now(),
+				sessionCreatedAt(manager),
+			);
+			// 分支变了才可能新增 `<skill>` 块：顺带重算「完全加载」集合。
+			if (FEATURES.statuslineSkills) {
+				this.loadedSkills.clear();
+				for (const entry of branch) {
+					const name = loadedSkillName(entry);
+					if (name) this.loadedSkills.add(name);
+				}
+			}
+		}
+
+		this.contextUsage = contextUsageCached(this.ctx);
+		this.sessionName = manager.getSessionName() ?? "";
+		const cwd = manager.getCwd();
+		if (cwd !== this.cwdText.raw) {
+			this.cwdText = { raw: cwd, short: formatCwd(cwd) };
+		}
+		if (FEATURES.statuslineSkills) this.refreshSkillCounts();
+
+		if (render) this.tui.requestRender();
+		this.revision += 1;
+	}
+
+	dispose(): void {
+		this.gitPoller.dispose();
+		this.unsubscribeBranch();
+	}
+
+	private refreshSkillCounts(): void {
+		const prompt = readSkillPrompt(this.ctx);
+		if (prompt !== this.skillPrompt) {
+			this.skillPrompt = prompt;
+			this.advertisedSkills = advertisedSkillNames(prompt);
+		}
+		this.skillCounts = {
+			loaded: this.loadedSkills.size,
+			enabled: enabledUnloadedSkills(this.advertisedSkills, this.loadedSkills)?.length,
+		};
+	}
+
+	/**
+	 * 第二行：左侧会话名 • git • 目录，右侧 `Skill(已载/启用)` 从上方 Ctx 文案的起始列开始。
+	 * 未显示上下文文案，或对齐后放不下完整技能计数时，给左侧保留整行。
+	 */
+	private renderInfoLine(
+		headParts: readonly string[],
+		innerWidth: number,
+		separator: string,
+		ctxColumn: number | undefined,
+	): string {
+		const skillTail = this.skillCounts === undefined ? "" : formatSkillCounts(this.skillCounts);
+		const skillWidth = visibleWidth(skillTail);
+		const skillColumn = ctxColumn !== undefined && ctxColumn >= 2 && skillWidth > 0 && ctxColumn + skillWidth <= innerWidth
+			? ctxColumn
+			: undefined;
+		const baseBudget = skillColumn === undefined ? innerWidth : skillColumn - 1;
+
+		const head = headParts.filter((part) => part !== "").join(separator);
+		const headWidth = visibleWidth(head);
+		const headSep = head ? visibleWidth(separator) : 0;
+		const cwdLine = shortenPathLine(
+			this.cwdText.short,
+			Math.max(1, baseBudget - headWidth - headSep),
+		);
+		let base = [head, cwdLine].filter((part) => part !== "").join(separator);
+		if (visibleWidth(base) > baseBudget) base = truncateBold(base, baseBudget);
+		return skillColumn === undefined ? base : `${fitToWidth(base, skillColumn)}${skillTail}`;
+	}
+
+	/**
+	 * 扩展状态文本（每帧都会用到）。
+	 *
+	 * `getExtensionStatuses()` 返回的是同一个会被就地修改的 Map，拿不到
+	 * “变了没有”的信号；而排序 + 正则清洗 + join 是每帧都重复的纯计算。
+	 * 这里用上一次的条目逐项比对，没变就直接用上次结果。
+	 */
+	private readonly statuses = new ExtensionStatusText();
+
+	/** 渲染缓存（宽度 + 内容签名；数据只在 refresh / git 返回 / 4s TTL 时变）。 */
+	private readonly renderCache = new WidthKeyCache();
+	/** 数据版本：refresh / git 状态变化时 +1。 */
+	private revision = 0;
+
+	private extensionStatusesText(statuses: ReadonlyMap<string, string>): string {
+		return this.statuses.update(statuses);
+	}
+
+	invalidate(): void {
+		this.renderCache.invalidate();
+	}
+
+	render(width: number): string[] {
+		const theme = this.theme;
+		const model = this.ctx.model;
+		const thinking = this.getThinkingLevel();
+		const statuses = this.footerData.getExtensionStatuses();
+		const statusText = statuses.size > 0 ? this.extensionStatusesText(statuses) : "";
+		const branch = this.footerData.getGitBranch() ?? "";
+		// git 状态的 TTL 是 4s：把它放进 key，保证缓存不会让 git 轮询永久停住。
+		const gitBucket = Math.floor(Date.now() / GIT_STATUS_TTL_MS);
+		const cacheKey = [
+			width,
+			this.revision,
+			model?.provider ?? "",
+			model?.id ?? "",
+			thinking,
+			branch,
+			statusText,
+			gitBucket,
+		].join("\u0000");
+		return this.renderCache.get(width, cacheKey, () => {
+		const text = (value: string) => theme.fg("text", value);
+		const separator = chromeSeparator(theme);
+		// 缩进之后真正可用的列数，后面所有换行/对齐计算都用它。
+		const innerWidth = Math.max(1, width - CHROME_LEFT_PAD - STATUS_RIGHT_PAD);
+
+		// ---- 第一行：模型名(供应商) • 思考强度 • 命中率 ----
+		const modelName = model ? `${model.id}(${model.provider})` : "no-model";
+
+		const rate = this.stats.hasCache ? this.stats.cacheHitRate : undefined;
+		const cache =
+			rate === undefined
+				? text("Cache --")
+				// 命中率越高越好 → 用 hitRateText（别用 levelOf，那是"越高越糟"）
+				: text("Cache ") + hitRateText(rate);
+
+		// 费用 / 总 token 已移到会话信息面板（alt+i）。
+		// 左侧元信息：模型名(供应商) • 思考强度 • 缓存命中率。
+		const metaGroup = [text(modelName), text(thinking), cache].join(separator);
+
+		// 第一行：左侧贴左，右侧贴右；右侧有最低色条长度，左侧过长时再动态扩展。
+		const target = innerWidth;
+
+		// 上下文数据（refresh 时算好，这里只读缓存）。
+		const usage = this.contextUsage;
+		const contextWindow = usage?.contextWindow ?? this.ctx.model?.contextWindow ?? 0;
+		const usedText =
+			usage?.tokens === null || usage?.tokens === undefined ? "?" : formatTokens(usage.tokens);
+		const windowText = contextWindow > 0 ? formatTokens(contextWindow) : "?";
+
+		const percent = usage?.percent;
+		const known = typeof percent === "number" && Number.isFinite(percent);
+		const percentText = known ? `${percent.toFixed(1)}%` : "?";
+
+		// 最短百分比文案保证 25 格色条；宽终端优先保留完整 Ctx 文案并再放 25 格。
+		const minBarZone = visibleWidth(percentText) + 1 + MIN_BAR_CELLS;
+		const fullContextLabel = `Ctx ${usedText}/${windowText} (${percentText})`;
+		const preferredContextZone = visibleWidth(fullContextLabel) + 1 + MIN_BAR_CELLS;
+		// 左侧最大宽度要先给右侧最低色条留位置；极窄终端再由 ctxSegment 降级文案。
+		const maxHalf = Math.max(
+			1,
+			Math.min(
+				Math.floor((innerWidth - 1) / 2),
+				innerWidth - minBarZone - 1,
+			),
+		);
+		const metaSafe = visibleWidth(metaGroup) > maxHalf ? truncateBold(metaGroup, maxHalf) : metaGroup;
+		const halfWidth = visibleWidth(metaSafe);
+		const availableRight = Math.max(0, innerWidth - halfWidth - 1);
+		const contextZone = Math.min(
+			Math.max(halfWidth, preferredContextZone),
+			availableRight,
+		);
+		const ctxRight = ctxSegment(theme, percent, percentText, usedText, windowText, contextZone);
+		const rightWidth = ctxRight !== undefined ? visibleWidth(ctxRight) : 0;
+		// 中间空白 = 总宽 − 左宽 − 右宽；右块因此贴右边缘。
+		const gap = Math.max(1, innerWidth - halfWidth - rightWidth);
+		const ctxColumn = ctxRight === undefined ? undefined : halfWidth + gap;
+		const line1 =
+			ctxRight !== undefined ? `${metaSafe}${" ".repeat(gap)}${ctxRight}` : metaSafe;
+
+		// ---- 第二行：左侧会话与目录，右侧技能计数 ----
+		const rawCwd = this.cwdText.raw;
+		const line2Parts: string[] = [text(this.sessionName || "未命名会话")];
+
+		if (branch) {
+			let git = branch;
+			const status = this.gitPoller.read(rawCwd);
+			if (status) {
+				if (status.ahead > 0) git += ` ↑${status.ahead}`;
+				if (status.behind > 0) git += ` ↓${status.behind}`;
+				if (status.changed > 0) git += " *";
+			}
+			line2Parts.push(text(git));
+		}
+
+		const line2 = this.renderInfoLine(line2Parts, innerWidth, separator, ctxColumn);
+
+		const lines = [line1, line2];
+
+		// ---- 其他扩展通过 ctx.ui.setStatus() 设置的状态 ----
+		if (statusText) {
+			lines.push(truncateToWidth(text(statusText), innerWidth, "..."));
+		}
+
+		// 前两行填满同一宽度；整行加粗；最后统一加上左边缩进。
+		const result = lines.map((entry, index) => {
+			const fitted = fitToWidth(entry, index < 2 ? target : innerWidth);
+			return chromeLine(fitted);
+		});
+		return result;
+		});
+	}
+}
+
+export function setupStatusline(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void {
+	let footer: StatusLineFooter | undefined;
+
+	const refresh = () => footer?.refresh();
+
+	// 费用 / token / 缓存统计在这些时机重算，避免每帧扫描会话。
+	pi.on("message_end", refresh);
+	pi.on("turn_end", refresh);
+	pi.on("session_compact", refresh);
+	pi.on("session_tree", refresh);
+	pi.on("agent_settled", refresh);
+
+	pi.on("session_start", (_event, ctx) => {
+		if (ctx.mode !== "tui") return;
+		ctx.ui.setFooter((tui, theme, footerData) => {
+			onTui?.(tui);
+			footer = new StatusLineFooter(
+				tui,
+				theme,
+				footerData,
+				ctx,
+				() => pi.getThinkingLevel(),
+				footerData.onBranchChange(() => tui.requestRender()),
+			);
+			return footer;
+		});
+	});
+
+	pi.on("session_shutdown", () => {
+		// 释放 onBranchChange 订阅并 dispose git 轮询器：旧回调不再写缓存或重绘，
+		// 切会话 / reload 不会越积越多。
+		footer?.dispose();
+		footer = undefined;
+	});
+}
+
