@@ -1,5 +1,5 @@
 /**
- * 资源缓存：启动页扫描结果按 cwd 真 LRU + in-flight 去重。
+ * 资源缓存：启动页扫描结果按 cwd 与项目可信状态做 LRU + in-flight 去重。
  */
 
 import { collectStartupData } from "./resource-scan.ts";
@@ -13,11 +13,16 @@ import { lruGet, lruSet } from "./text.ts";
  *
  * `/new`、`/fork`、`/resume` 都会触发 session_start，而 cwd 通常不变——
  * 之前每次都把技能树、扩展目录、各级父目录重新 stat 一遍（几十次 syscall）。
- * 按 cwd 缓存，`/reload` 时清空（那时可能装了新技能/扩展）。
+ * 按 cwd 与项目可信状态缓存，`/reload` 时清空（那时可能装了新技能/扩展）。
  */
 const dataCache = new Map<string, StartupData>();
-/** 正在扫描中的 Promise：启动页与信息面板同时打开时只扫一次。 */
+const DEFAULT_PROJECT_TRUSTED = true;
+/** 同一个启动页缓存键只保留一次在途扫描。 */
 const dataPromiseCache = new Map<string, Promise<StartupData>>();
+
+function startupCacheKey(cwd: string, projectTrusted: boolean): string {
+	return `${Number(projectTrusted)}:${pathKey(cwd)}`;
+}
 
 /**
  * 缓存感知的启动页数据：命中就用缓存，否则扫一次并回填。`force` 可强制重扫。
@@ -27,15 +32,18 @@ export async function getStartupData(
 	options: {
 		/** 强制重扫，不读缓存。 */
 		force?: boolean;
+		/** Pi 当前会话的项目可信状态，限制项目扩展发现。 */
+		projectTrusted?: boolean;
 		/**
 		 * 扫描实现（默认 `collectStartupData`）。显式传入是为了**能测**
 		 * 「扫一次失败不污染缓存、下次会重试」：真实扫描对 fs 错误是全容忍的，
 		 * 否则那段 catch 分支在测试里永远走不到。
 		 */
-		scan?: (cwd: string) => Promise<StartupData>;
+		scan?: (cwd: string, projectTrusted: boolean) => Promise<StartupData>;
 	} = {},
 ): Promise<StartupData> {
-	const key = pathKey(cwd);
+	const projectTrusted = options.projectTrusted ?? DEFAULT_PROJECT_TRUSTED;
+	const key = startupCacheKey(cwd, projectTrusted);
 	if (options.force !== true) {
 		const cached = lruGet(dataCache, key);
 		if (cached) return cached;
@@ -44,7 +52,7 @@ export async function getStartupData(
 	}
 
 	const scan = options.scan ?? collectStartupData;
-	const promise = scan(cwd);
+	const promise = scan(cwd, projectTrusted);
 	dataPromiseCache.set(key, promise);
 	promise.then(
 		(data) => {
@@ -62,8 +70,8 @@ export async function getStartupData(
 }
 
 /** 读缓存里的启动页数据（不发新扫描）；没有就返回 undefined。 */
-export function cachedStartupData(cwd: string): StartupData | undefined {
-	return lruGet(dataCache, pathKey(cwd));
+export function cachedStartupData(cwd: string, projectTrusted = DEFAULT_PROJECT_TRUSTED): StartupData | undefined {
+	return lruGet(dataCache, startupCacheKey(cwd, projectTrusted));
 }
 
 /** `/reload` 时丢掉缓存（技能/扩展清单可能变了）。 */

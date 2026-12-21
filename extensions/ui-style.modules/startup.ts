@@ -2,8 +2,8 @@
  * 十二、启动页（logo + 上下文 / 技能 / 扩展资源清单）——**只剩生命周期接线**。
  *
  * 三件事已经各归其位（工单 04）：
- *   - 扫描（读盘 / 解析 settings / 技能树 / 扩展 / mcp.json）→ `resource-scan.ts`
- *   - 按 cwd 的扫描缓存与两个数据源 → `resource-cache.ts`
+ *   - 扫描（读盘 / 解析 settings / 技能树及已安装包的扩展）→ `resource-scan.ts`
+ *   - 按 cwd 和项目可信状态缓存扫描 → `resource-cache.ts`
  *   - logo 与清单的渲染、`StartupHeader` → `startup-view.ts`
  *
  * 这里只负责：session_start 时拿缓存或触发扫描、把结果喂给 header、reload 时清缓存。
@@ -24,7 +24,8 @@ function setupStartupHeader(pi: ExtensionAPI): void {
 		const current = ++generation;
 
 		const cwd = ctx.sessionManager.getCwd() || ctx.cwd;
-		const cached = cachedStartupData(cwd);
+		const projectTrusted = ctx.isProjectTrusted?.() === true;
+		const cached = cachedStartupData(cwd, projectTrusted);
 		let header: StartupHeader | undefined;
 		let tui: TUI | undefined;
 		// 扫描可能先于工厂完成（工厂不一定同步被调）：把最新结果留在闭包里，
@@ -39,7 +40,7 @@ function setupStartupHeader(pi: ExtensionAPI): void {
 		});
 		if (cached) return;
 
-		void getStartupData(cwd)
+		void getStartupData(cwd, { projectTrusted })
 			.then((data) => {
 				if (current !== generation) return;
 				latest = data;

@@ -134,7 +134,7 @@ export default function (pi: ExtensionAPI): void {
 	const observeTui = FEATURES.toolPanels ? observeResultOverlayTui : undefined;
 	if (FEATURES.infoBar) setupInfoBar(pi, observeTui);
 	if (FEATURES.statusline) setupStatusline(pi, observeTui);
-	if (FEATURES.startupHeader) setupStartupHeader(pi);
+	if (capabilityPlan.startupHeader?.install === true) setupStartupHeader(pi);
 	if (FEATURES.jumpToReplyStart && capabilityPlan.assistantStyle?.install === true) setupJumpToReplyStart(pi);
 	if (FEATURES.sessionInfoPanel) setupSessionInfoPanel(pi);
 	if (FEATURES.resourcesPanel) setupResourcesPanel(pi);
