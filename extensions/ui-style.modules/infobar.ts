@@ -35,6 +35,7 @@ import {
 import {
 	ANIMATION_TICK_MS,
 	createSpeedWave,
+	hourglassColor,
 	hourglassFrame,
 	subscribeAnimationTick,
 } from "./motion.ts";
@@ -140,7 +141,10 @@ class InfoBarWidget implements Component {
 		const streamStart = this.tps.streamStartedAt;
 		const animating = this.task.running || streamStart !== undefined;
 		const animationStart = animating ? (this.task.startedAt ?? streamStart) : undefined;
-		const elapsedIcon = animationStart !== undefined ? hourglassFrame(Date.now() - animationStart) : "⠁ ";
+		const elapsedAt = animationStart !== undefined ? Math.max(0, Date.now() - animationStart) : undefined;
+		const elapsedIcon = elapsedAt !== undefined
+			? `${sgr(hourglassColor(elapsedAt))}${hourglassFrame(elapsedAt)}${RESET_FG}`
+			: "⠁ ";
 		// 微波与数值使用同一份实时速度；整轮平均只在结束后出现，不驱动动画。
 		const speed = animating ? this.tps.liveSpeed : this.tps.turnSpeed;
 		const speedText = speed !== undefined ? `${animating ? "~" : ""}${speed.toFixed(1)}` : "--";

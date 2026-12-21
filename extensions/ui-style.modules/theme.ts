@@ -215,6 +215,9 @@ export const STARTUP_LOGO_BLUE_RGB: Rgb = [79, 142, 179];
 export const STARTUP_CORAL_RGB: Rgb = [228, 138, 122];
 /** 标题扫光的最高光色（原 motion.ts 的 SHIMMER_HIGHLIGHT）。 */
 export const SHIMMER_HIGHLIGHT_RGB: Rgb = [255, 255, 255];
+/** 信息条沙漏的落沙阶段色：上半部暖橙，落到下半部后琥珀黄。 */
+export const HOURGLASS_TOP_RGB: Rgb = PALETTE_WARN;
+export const HOURGLASS_BOTTOM_RGB: Rgb = PALETTE_SEARCH_INACTIVE;
 /** 输入框呼吸的两极：亮黄 ↔ 暗紫（原 editor.ts 的 BREATH_YELLOW/PURPLE）。 */
 export const BREATH_YELLOW_RGB: Rgb = [255, 214, 64];
 export const BREATH_PURPLE_RGB: Rgb = [96, 62, 156];

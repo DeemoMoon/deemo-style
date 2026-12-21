@@ -11,6 +11,8 @@
 
 import {
 	FEATURES,
+	HOURGLASS_BOTTOM_RGB,
+	HOURGLASS_TOP_RGB,
 	mixRgb,
 	perCharGradient,
 	RESET_FG,
@@ -135,10 +137,19 @@ const HOURGLASS_KEYFRAMES = [
 const HOURGLASS_FRAMES = HOURGLASS_KEYFRAMES.map(([glyph]) => glyph);
 const HOURGLASS_INTERVALS_MS = HOURGLASS_KEYFRAMES.map(([, ms]) => ms);
 const HOURGLASS_PERIOD_MS = HOURGLASS_INTERVALS_MS.reduce<number>((sum, ms) => sum + ms, 0);
+/** 第 18 段起最后一粒已落到底部，从落沙色切换为堆积色。 */
+const HOURGLASS_SWITCH_MS = HOURGLASS_INTERVALS_MS.slice(0, 18).reduce<number>((sum, ms) => sum + ms, 0);
 
 /** 按信息条的任务经过时间选帧，复用现有节拍。 */
 export function hourglassFrame(elapsedMs: number): string {
 	return timedFrameAt(HOURGLASS_FRAMES, HOURGLASS_INTERVALS_MS, cyclePhaseMs(elapsedMs, undefined, HOURGLASS_PERIOD_MS));
+}
+
+/** 沙漏当前阶段色：落到底部前暖橙，落定后琥珀黄。 */
+export function hourglassColor(elapsedMs: number): Rgb {
+	return cyclePhaseMs(elapsedMs, undefined, HOURGLASS_PERIOD_MS) < HOURGLASS_SWITCH_MS
+		? HOURGLASS_TOP_RGB
+		: HOURGLASS_BOTTOM_RGB;
 }
 
 // 预览确认的四列微波共八帧：两个盲文字符内各两列，每列有一个错相起伏的点。

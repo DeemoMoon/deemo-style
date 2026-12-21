@@ -39,6 +39,8 @@ import {
 	SHIMMER_HIGHLIGHT_RGB,
 	BREATH_YELLOW_RGB,
 	BREATH_PURPLE_RGB,
+	HOURGLASS_TOP_RGB,
+	HOURGLASS_BOTTOM_RGB,
 	CONTEXT_CHART_COLORS,
 } from "../extensions/ui-style.modules/theme.ts";
 import {
@@ -59,6 +61,7 @@ import {
 	SAND_FLOW_INTERVALS_MS,
 	SAND_FLOW_PERIOD_MS,
 	hourglassFrame,
+	hourglassColor,
 	createSpeedWave,
 	speedWaveFrequency,
 	loopFrame,
@@ -523,6 +526,12 @@ test("hourglassFrame：两列六点，中左单点落定后翻转，按 3.55 秒
 	assert.equal(hourglassFrame(2_804), "⣶⠀");
 	assert.equal(hourglassFrame(3_549), "⠙⠋");
 	assert.equal(hourglassFrame(period + 300), "⠙⠍");
+	assert.deepEqual(hourglassColor(0), HOURGLASS_TOP_RGB, "上半部落沙用暖橙");
+	assert.deepEqual(hourglassColor(2_554), HOURGLASS_TOP_RGB, "最后一粒落到底部前不变色");
+	assert.deepEqual(hourglassColor(2_555), HOURGLASS_BOTTOM_RGB, "落到底部后切琥珀黄");
+	assert.deepEqual(hourglassColor(3_549), HOURGLASS_BOTTOM_RGB);
+	assert.deepEqual(hourglassColor(period), HOURGLASS_TOP_RGB, "下一轮翻转回到暖橙");
+	assert.deepEqual(hourglassColor(-1), HOURGLASS_BOTTOM_RGB, "负时间按循环相位处理");
 });
 
 test("speedWaveFrequency：按确认的五个锚点插值并夹限", () => {

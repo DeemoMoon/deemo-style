@@ -36,6 +36,7 @@ const {
 	PALETTE_OK,
 	PALETTE_WARN,
 	PALETTE_BAD,
+	RESET_FG,
 	ICON_BASH,
 	ICON_CLOCK,
 	ICON_THINKING,
@@ -1285,7 +1286,7 @@ test("工作中：月相转圈 + 亮黄↔暗紫滚动呼吸文案", async () =>
 	}
 });
 
-test("信息条图标：双列沙漏随任务起止，不上色、不改变速度图标或行宽", async () => {
+test("信息条图标：双列沙漏随任务起止，按落沙阶段变色、不改变速度图标或行宽", async () => {
 	let widget;
 	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	const sessionManager = {
@@ -1364,22 +1365,24 @@ test("信息条图标：双列沙漏随任务起止，不上色、不改变速�
 		assert.deepEqual([...new Set(plains.map(elapsedColumn))], [elapsedColumn(strip(idle))],
 			"从 -- 切到数字时，耗时文本起始列不变");
 
-		// 沙漏不单独上色：整行只有分隔点的 muted 色和速度图标的档位色。
+		// 整行有分隔点 muted、速度档位色，以及沙漏的上/下两种阶段色。
 		assert.deepEqual(
 			[...new Set(colors)].sort(),
 			[
 				theme.fg("muted", "").match(/\x1b\[38;2;\d+;\d+;\d+m/)?.[0] ?? "",
-				"\x1b[38;2;240;148;93m",
+				sgr(PALETTE_WARN),
+				sgr(PALETTE_SEARCH_INACTIVE),
 			].sort(),
-			`整行不应出现耗时图标专属颜色，实际 ${[...new Set(colors)].join(" | ")}`,
+			`整行颜色应为分隔点、速度档位与沙漏两阶段色，实际 ${[...new Set(colors)].join(" | ")}`,
 		);
 
-		for (const line of rawLines) {
+		for (const [index, line] of rawLines.entries()) {
 			assert.ok(line.includes(`${sgr(PALETTE_WARN)}⢂⠌\x1b[39m -- tok/s`), "无输出速度时，微波保持橙色静止");
-			// 速度字形也是盲文，但只有它紧跟 RGB；末尾的沙漏不加颜色。
 			const coloredBraille = [...line.matchAll(/\x1b\[38;2;[^m]*m([\u2800-\u28ff]+)/gu)].map((match) => match[1]);
-			assert.deepEqual(coloredBraille, ["⢂⠌"]);
+			assert.deepEqual(coloredBraille, ["⢂⠌", glyphs[index]], "速度和沙漏各自上色，不影响数字");
 		}
+		assert.ok(rawLines[25].includes(`${sgr(PALETTE_WARN)}${glyphs[25]}${RESET_FG}`), "上半部落沙为暖橙");
+		assert.ok(rawLines[26].includes(`${sgr(PALETTE_SEARCH_INACTIVE)}${glyphs[26]}${RESET_FG}`), "落到底部后为琥珀黄");
 
 		for (const h of handlers.get("agent_settled") ?? []) await h({ type: "agent_settled" }, ctx);
 		const settled = strip(renderInfo());
