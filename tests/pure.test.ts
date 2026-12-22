@@ -156,7 +156,6 @@ import {
 	colorizeDiffLine,
 	getPreviewInput,
 	normalizeForFuzzyMatch,
-	resolvePreviewPath,
 } from "../extensions/ui-style.modules/edit-preview.ts";
 import { replyStartScrollDirection } from "../extensions/ui-style.modules/reading.ts";
 import { supportedThinkingLevels, thinkingBorderRgb } from "../extensions/ui-style.modules/levels.ts";
@@ -1609,10 +1608,6 @@ test("edit-preview：与 pi edit 同语义（多编辑/fuzzy/唯一命中/重叠
 	const empty = applyPreviewEdits("abc", [{ oldText: "", newText: "x" }]);
 	assert.ok("error" in empty && empty.error.includes("为空"), JSON.stringify(empty));
 
-	// 路径归一：与 pi 的 resolveToCwd 一样支持 @ 前缀、Unicode 空格、file://
-	assert.equal(resolvePreviewPath("@src/a.ts", "/proj"), "/proj/src/a.ts");
-	assert.equal(resolvePreviewPath("a\u00A0b.ts", "/proj"), "/proj/a b.ts");
-	assert.equal(resolvePreviewPath("file:///tmp/x.ts", "/proj"), "/tmp/x.ts");
 });
 
 test("阅读辅助：回复首行在视口内时向下扫，高于视口时向上扫", () => {

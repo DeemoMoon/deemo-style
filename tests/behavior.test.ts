@@ -6,13 +6,14 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { createJiti } from "jiti";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { getCapabilities, setCapabilities, visibleWidth } from "@earendil-works/pi-tui";
 
 const jiti = createJiti(import.meta.url, { moduleCache: false });
 const piMain = await jiti.import("@earendil-works/pi-coding-agent");
@@ -612,6 +613,50 @@ test("B2/B3 edit 预览：异步、按 cwd 解析、CRLF 与 fuzzy 与 pi 同语
 		const updated = strip(panel.renderCall(args, theme, ctx).render(80).join("\n"));
 		assert.ok(updated.includes(newText), updated);
 		assert.ok(!updated.includes("执行中…"), updated);
+	}
+});
+
+test("edit 预览：路径原样与替代拼法并存时，预览必须和 Pi 编辑同一文件", { timeout: 3000 }, async () => {
+	const cwd = mkdtempSync(join(tmpdir(), "ui-style-edit-path-"));
+	const panel = resolvePanel("edit", () => undefined);
+	const editTool = piMain.createEditTool(cwd);
+	const cases = [
+		{ path: "@fixture.ts", files: ["@fixture.ts", "fixture.ts"] },
+		{ path: "会議\u3000メモ.md", files: ["会議\u3000メモ.md", "会議 メモ.md"] },
+		{ path: "fallback\u00a0space.txt", files: ["fallback space.txt"] },
+		{ path: pathToFileURL(join(cwd, "url\u3000name.txt")).href, files: ["url\u3000name.txt", "url name.txt"] },
+		{ path: "@missing.ts", files: ["missing.ts"], rejects: true },
+		{ path: "occupied\u3000name.txt", files: ["occupied name.txt"], occupied: true, rejects: true },
+	];
+	try {
+		for (const { path, files, occupied, rejects } of cases) {
+			if (occupied) mkdirSync(join(cwd, path));
+			const inputs = files.map((file, i) => ({ absolutePath: join(cwd, file), marker: `source-file-${i}` }));
+			for (const { absolutePath, marker } of inputs) writeFileSync(absolutePath, `${marker}\nold\n`);
+
+			const args = { path, edits: [{ oldText: "old", newText: "new" }] };
+			const ready = Promise.withResolvers<void>();
+			const ctx = panelContext({ args, state: {}, cwd, isPartial: true, expanded: true, invalidate: () => ready.resolve() });
+			panel.renderCall(args, theme, ctx);
+			await ready.promise;
+			const preview = strip(panel.renderCall(args, theme, ctx).render(100).join("\n"));
+			for (const { absolutePath, marker } of inputs) assert.equal(readFileSync(absolutePath, "utf8"), `${marker}\nold\n`);
+
+			if (rejects) {
+				await assert.rejects(() => editTool.execute("fixture", args), `Pi 不应改另一份文件：${path}`);
+				assert.doesNotMatch(preview, /source-file-|\+\s*\d+\s+new\b/u, preview);
+				for (const { absolutePath, marker } of inputs) assert.equal(readFileSync(absolutePath, "utf8"), `${marker}\nold\n`);
+				continue;
+			}
+			await editTool.execute("fixture", args);
+			const edited = inputs.filter(({ absolutePath, marker }) => readFileSync(absolutePath, "utf8") === `${marker}\nnew\n`);
+			const [target] = inputs;
+			assert.deepEqual(edited, [target], `Pi 必须优先编辑原名文件：${path}`);
+			assert.ok(preview.includes(target.marker) && /\+\s*\d+\s+new\b/u.test(preview), `预览必须来自 Pi 实际编辑的 ${target.absolutePath}：\n${preview}`);
+			for (const other of inputs.filter((file) => file !== target)) assert.ok(!preview.includes(other.marker), preview);
+		}
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
 	}
 });
 
@@ -6136,6 +6181,101 @@ test("历史问答视图：alt+h / /history 都注册；打开停在最近一轮
 	assert.equal(closed, 1, "Esc 应关闭面板");
 });
 
+test("历史问答视图：Windows 盘符链接按 Pi 的规则打开，POSIX 路径不改写", async (t) => {
+	const { resolveSessionMarkdownLink } = await import("../extensions/ui-style.modules/pi-host.ts");
+	const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+	const files = new Set(["D:\\shared\\笔记.md", "\\\\server\\share\\notes.md", "/mnt/d/shared/笔记.md"]);
+	// 只模拟平台与文件是否存在，路径转换和 URL 编码仍走实际 Node 实现。
+	const exists = t.mock.method(fs, "existsSync", (path) => files.has(path));
+	syncBuiltinESMExports();
+	try {
+		Object.defineProperty(process, "platform", { value: "win32" });
+		const localUrl = "file:///D:/shared/%E7%AC%94%E8%AE%B0.md";
+		for (const href of ["/d/shared/笔记.md:12", "/mnt/d/shared/笔记.md#L12-L14", "/cygdrive/d/shared/笔记.md:12:3", "D:/shared/笔记.md", "笔记.md"]) {
+			assert.equal(resolveSessionMarkdownLink(href, "D:\\shared"), localUrl, href);
+		}
+		assert.equal(resolveSessionMarkdownLink("//server/share/notes.md", "D:\\shared"), "file://server/share/notes.md");
+		assert.equal(resolveSessionMarkdownLink("/mnt/d/shared/missing.md:9", "D:\\shared"), undefined);
+
+		Object.defineProperty(process, "platform", { value: "linux" });
+		assert.equal(resolveSessionMarkdownLink("/mnt/d/shared/笔记.md:12", "/work"), "file:///mnt/d/shared/%E7%AC%94%E8%AE%B0.md");
+	} finally {
+		Object.defineProperty(process, "platform", originalPlatform);
+		exists.mock.restore();
+		syncBuiltinESMExports();
+	}
+});
+
+test("历史问答视图：会话本地链接和 URL 设置只用于历史，不外溢到 Web 结果", async () => {
+	const { setupHistoryPanel } = await import("../extensions/ui-style.modules/history-panel.ts");
+	const { ResultOverlay } = await import("../extensions/ui-style.modules/result-overlay.ts");
+	const cwd = mkdtempSync(join(tmpdir(), "ui-style-history-links-"));
+	const originalCaps = getCapabilities();
+	const file = "笔记.md";
+	const localUrl = pathToFileURL(join(cwd, file)).href;
+	const webUrl = "https://example.com/reference";
+	const body = `[第 12 行](${file}:12:3)\n\n[行号范围](${file}#L7-L9)\n\n[缺失](missing.md:2)\n\n[参考](${webUrl})`;
+	const links = (frame: string) => Array.from(frame.matchAll(/\x1b\]8;;([^\x1b\x07]+)(?:\x1b\\|\x07)/gu), (match) => match[1]);
+
+	let showLinkUrls: boolean | undefined;
+	const registered = {
+		shortcuts: new Map<string, { handler: (ctx: unknown) => Promise<void> }>(),
+		commands: new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>(),
+	};
+	setupHistoryPanel({
+		getSettings: () => ({ markdown: { showLinkUrls } }),
+		registerShortcut: (key, definition) => registered.shortcuts.set(key, definition),
+		registerCommand: (name, definition) => registered.commands.set(name, definition),
+	});
+	let frame = "";
+	const ctx = {
+		mode: "tui",
+		cwd: tmpdir(), // 与会话工作目录不同，不能从这里或 process.cwd() 解析。
+		sessionManager: {
+			getCwd: () => cwd,
+			getBranch: () => [
+				{ type: "message", message: { role: "user", content: "查看引用" } },
+				{ type: "message", message: { role: "assistant", content: [{ type: "text", text: body }] } },
+			],
+		},
+		ui: {
+			theme,
+			async custom(factory) {
+				const view = factory({ terminal: { rows: 40, columns: 100 }, requestRender() {} }, theme, {}, () => {});
+				frame = view.render(96).join("\n");
+			},
+		},
+	};
+
+	try {
+		writeFileSync(join(cwd, file), "fixture");
+		setCapabilities({ ...originalCaps, hyperlinks: true });
+		await registered.shortcuts.get("alt+h")!.handler(ctx);
+		assert.deepEqual(links(frame), [localUrl, localUrl, webUrl]);
+		assert.ok(!frame.includes(`(${file}:12:3)`), "默认不重复显示可点击链接的目标");
+		assert.ok(frame.includes("(missing.md:2)"), "缺失文件不能点击，仍保留可见目标");
+
+		showLinkUrls = true;
+		await registered.commands.get("history")!.handler("", ctx);
+		assert.deepEqual(links(frame), [localUrl, localUrl, webUrl]);
+		assert.ok(frame.includes(`(${file}:12:3)`) && frame.includes(`(${webUrl})`), "开启后保留原链接目标及行列后缀");
+
+		const webResult = new ResultOverlay({ payload: { title: "Web Fetch", body }, theme, done() {}, rows: 40, cols: 100 });
+		const webFrame = webResult.render(96).join("\n");
+		assert.deepEqual(links(webFrame), [webUrl], "Web 结果仍不把相对链接当作本地文件");
+		assert.ok(!webFrame.includes(`(${webUrl})`), "历史面板的 URL 设置不改变 Web 渲染");
+
+		showLinkUrls = false;
+		setCapabilities({ ...originalCaps, hyperlinks: false });
+		await registered.shortcuts.get("alt+h")!.handler(ctx);
+		assert.deepEqual(links(frame), []);
+		assert.ok(frame.includes(`(${file}:12:3)`), "终端不支持超链接时必须保留可读目标");
+	} finally {
+		setCapabilities(originalCaps);
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
 test("历史问答视图：轮数超上限时只渲染最近 60 轮，标题如实报，按 a 渲染全部", async () => {
 	const { openHistoryPanel } = await import("../extensions/ui-style.modules/history-panel.ts");
 
@@ -6181,6 +6321,78 @@ test("历史问答视图：轮数超上限时只渲染最近 60 轮，标题如�
 	view.handleInput("a");
 	const back = strip(view.render(80).join("\n"));
 	assert.ok(back.includes("最近 60/62 轮"), `再按 a 应切回最近 60 轮：\n${back.slice(0, 200)}`);
+});
+
+test("历史问答视图：同宽切换只排版一次，宽度变化重新排版", async () => {
+	const { openHistoryPanel } = await import("../extensions/ui-style.modules/history-panel.ts");
+	const terminal = { rows: 24, columns: process.stdout.columns || 100 };
+	const entries = Array.from({ length: 62 }, (_, i) => {
+		const no = i + 1;
+		const text = [`## 布局样本 ${no}`, ...Array.from({ length: 12 }, (_, j) => `第 ${j + 1} 段正文`)].join("\n\n");
+		return [
+			{ type: "message", message: { role: "user", content: `问题样本 ${no}` } },
+			{ type: "message", message: { role: "assistant", content: [{ type: "text", text }] } },
+		];
+	}).flat();
+
+	const headings = new Map<string, number>();
+	const measuredTheme = {
+		...theme,
+		fg(token: string, text: string) {
+			if (token === "mdHeading" && /^布局样本 \d+$/u.test(text)) {
+				headings.set(text, (headings.get(text) ?? 0) + 1);
+			}
+			return theme.fg(token, text);
+		},
+	};
+	let opened: { width: number; view: { render(width: number): string[]; handleInput(data: string): void } } | undefined;
+	const ctx = {
+		mode: "tui",
+		cwd: "/tmp",
+		sessionManager: { getBranch: () => entries },
+		ui: {
+			theme: measuredTheme,
+			async custom(factory, options) {
+				const view = factory({ terminal, requestRender() {} }, measuredTheme, {}, () => {});
+				opened = { view, width: options.overlayOptions().width };
+			},
+		},
+	};
+	await openHistoryPanel(ctx as never);
+	assert.ok(opened);
+	const { view, width } = opened;
+	const render = (columns = width) => strip(view.render(columns).join("\n"));
+
+	render();
+	assert.equal(headings.get("布局样本 62"), 1, "首屏应复用已经排好的最近 60 轮");
+	assert.equal(headings.has("布局样本 1"), false, "首屏不应提前排版更早的轮次");
+	view.handleInput("p");
+	assert.match(render(), /第 62 轮/u, "先跳到最近一轮轮次头");
+
+	headings.clear();
+	view.handleInput("a");
+	const all = render();
+	assert.match(all, /历史问答 · 62 轮/u);
+	assert.match(all, /第 62 轮/u, "切换到全部仍停在原来的轮次");
+	assert.equal(headings.get("布局样本 1"), 1, "切换计算轮次位置时排的正文应直接交给浮层");
+	assert.equal(headings.get("布局样本 62"), 1);
+
+	const narrower = width - 12;
+	const resized = view.render(narrower);
+	assert.ok(resized.every((line) => visibleWidth(line) <= narrower), "收窄后内容仍应在浮层宽度内");
+	assert.equal(headings.get("布局样本 1"), 2, "收到不同的宽度时才重新排版");
+
+	view.handleInput("G");
+	render(narrower);
+	view.handleInput("p");
+	assert.match(render(narrower), /第 62 轮/u);
+	headings.clear();
+	view.handleInput("a");
+	const back = render(narrower);
+	assert.match(back, /最近 60\/62 轮/u);
+	assert.match(back, /第 62 轮/u, "以浮层实际宽度计算位置，切回时保留当前轮次");
+	assert.equal(headings.get("布局样本 62"), 1, "窄屏切回也只排一次");
+	assert.equal(headings.has("布局样本 1"), false);
 });
 
 test("历史问答视图：定位区域按输入框上边框算（扫到 ╭ 就停在那里）", async () => {

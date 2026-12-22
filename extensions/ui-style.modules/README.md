@@ -12,7 +12,7 @@
 `block-clock.ts`（块时钟）、`block-header.ts`（共享块标题视图）、`tool-target.ts`（工具目标取数）、
 `text-preview.ts`（预览与取尾）、`connector-text.ts`（连接符拼行）、
 `text.ts`（数字/时长/Token/结果文本格式化）、`content-version.ts`（缓存键）、`content-window.ts`（统一块内容窗口）、`tail.ts`（按宽度缓存与尾窗）、
-`path-text.ts`（路径显示）、`prototype-patch.ts`（补丁槽位接缝）、`compaction-state.ts`（压缩原因与文案）、`pi-shapes.ts`（外部契约镜像）、`pi-host.ts`（pi 私有运行时接缝）。**本目录没有 barrel**（原 `core.ts` 已删）：消费者直接
+`path-text.ts`（路径显示与字面解析）、`prototype-patch.ts`（补丁槽位接缝）、`compaction-state.ts`（压缩原因与文案）、`pi-shapes.ts`（外部契约镜像）、`pi-host.ts`（pi 私有运行时接缝）。**本目录没有 barrel**（原 `core.ts` 已删）：消费者直接
 import 需要的那一个，import 语句本身就是「我要哪一层」的说明书，`export *` 的同名静默遮蔽
 也就不存在了。
 
@@ -30,7 +30,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `content-version.ts` | 内容版本号（缓存键用）：`textVersion()` 用 (长度 + 64 位内容哈希) 做键的**有界 LRU**，任意位置等长改写都换号、不依赖字符串对象身份、不存全文；`newContentVersion()` 为内部自增源 |
 | `content-window.ts` | 统一块内容窗口纯函数：运行尾 4；完成态隐藏时顶部提示 + 3 尾行；无隐藏不提示；展开全文；隐藏计数按 visual rows。 |
 | `tail.ts` | `CachedView`（按宽度缓存 + 统一截宽，`cacheKey(now)` 与渲染共用一帧时间）与 `WidthKeyCache`（宽度+签名→行）；窗口策略已统一留在 `content-window.ts` |
-| `path-text.ts` | 路径显示（`shortenPathLine` 等）：目录太长时从左侧砍、保住末尾项目名；平台大小写判断复用 `resource-patterns.ts` |
+| `path-text.ts` | 路径显示（`shortenPathLine` 等）：目录太长时从左侧砍、保住末尾项目名；`resolvePiLocalPath` 按宿主规则处理字面路径（含 Windows 盘符写法），历史链接和 `edit` 预览共用，不读盘；显示的大小写判断复用 `resource-patterns.ts` |
 | `prototype-patch.ts` | **补丁槽位接缝**：`patchPrototypeSlots`/`unpatchPrototypeSlots`/`prototypeOriginal`（原型方法或共享对象上的字段，如 `theme.selectList.selectedText`）与 `patchMapSlots`/`unpatchMapSlots`（Map 条目，如主题 `fgAnsi`/`bgAnsi` 的 token）。幂等、只恢复仍归我们所有的、任何路径都清账；原值对 Map 记在模块级 WeakMap（不污染 token 表）。时序仍由 `lifecycle.ts` 管 |
 | `compaction-state.ts` | **压缩原因**（`manual` / `threshold` / `overflow`）这个会话级可变状态 + 按原因区分的文案：压缩摘要块在事件里写、输入框 Loader 指示器补丁读（Loader 拿不到结构化 reason）。以前住在 `text.ts` 的「统一动画节拍」一节下面，与节拍无关 |
 | `pi-shapes.ts` | **pi 的形状镜像（适配器层）**：`ContextUsageLike` / `UsageLike` / `ThinkingContentLike` / `InfoMessageLike` / `ToolRenderContextLike` / `ToolResultLike` / `RenderResultOptionsLike` / `KeyHintFn`，以及 `isRecord`（外部展示数据校验）、`resolveKeyHint`（优先用渲染上下文给的 keyHint，没有才退回包里的实现）、`expandKey` / `hiddenLinesHint`（折叠提示的唯一句式 `… 还有 N 行（{键位} 展开）`）。只描述外部契约，**不 import 任何业务模块** |
@@ -49,7 +49,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `web-search-display.ts` | `web_search` 公开展示数据适配：读取 `SearchDetailsV1`，映射引擎状态、首次出现顺序和最终交付结果 |
 | `web-fetch-display.ts` | `web_fetch` 公开展示数据适配：读取 `FetchDetailsV1`，映射逐 URL 状态、请求顺序、交付/失败/省略统计和最终交付正文 |
 | `subagent-panel.ts` | **单子代理面板外壳**：标题 + 黄色任务、运行中阶段/活动与底行视图、完成态结论/候选/worktree 与底行视图、点击只读弹窗和渲染器注册；并行/链式窗口与旧块缓存已删除 |
-| `edit-preview.ts` | edit 工具的**执行中 diff 预览**：参数归一、与 pi edit 同语义的精确/fuzzy 匹配、唯一命中/重叠检查、unified diff（`+` / `-` 行用成功 / 错误色）；独立成模块便于单测 |
+| `edit-preview.ts` | edit 工具的**执行中 diff 预览**：按 Pi 1.11 的原样优先规则只读选择路径、精确/fuzzy 匹配、唯一命中/重叠检查、带行号 diff（`+` / `-` 行用成功 / 错误色）；独立成模块便于单测 |
 | `render-stats.ts` | **助手消息的渲染行数统计**：按消息时间戳记账（有界 200 条）、同毫秒用仲裁序号取最新；读者是 `reading.ts`（整轮结束后要不要跳回回复开头）。拆出来是因为**读者在别的模块** |
 | `thinking-preview.ts` | **思考块**：计时记录（`<timestamp>:<runIndex>`，上限 500）、折叠态预览视图（⎿ + 统一 4 行窗口 + 可选顶部提示，跨 `updateContent` 复用实例）、标题（思考中… / 思考 + 时钟 + 正文行数）；`applyThinkingHeaders` 把 pi 的单行标签换成这套，补丁本体仍在 `assistant.ts` |
 | `assistant.ts` | 助手消息原型补丁：悬挂缩进 / 去背景 / 删围栏行 / 图标、**鼠标坐标换算（`mapMouseToRaw`）**、子块布局分析；用 pi-tui `Container.childLines.parts` 复用刚渲染的布局量高度
@@ -83,7 +83,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `markdown-theme.ts` | **Theme → MarkdownTheme 的渲染适配**（弹窗正文共用）：`fgToken`（`theme.fg` 的可选调用版，测试桩缺方法时不炸）、`markdownThemeFor`（token 与助手消息同一套；`highlightCode` 未初始化时退回无色原文）。不 import 任何业务模块 |
 | `history-view.ts` | **历史问答视图的数据层与排版层**（纯逻辑，可单测）：`buildHistoryItems()`（分支条目 → 轮：一条 user 消息开一轮，助手正文按序并入，思考/工具只计数，累计该轮用量与耗时，压缩摘要单独成条）、`historyTraceLine()`（过程统计文案，历史视图将它放入分区线右侧，零值省略）、`capHistoryItems()`（最近 N 轮 + 丢掉的轮数）、`historyInnerWidth()`（跟终端走、上限 110）、`formatSpanShort()` / `turnTokenText()` / `formatTurnStamp()`（耗时、token、分层时间戳的纯格式）、`renderHistoryItems()`（Markdown 一次渲染 → 行 + 每轮锚点；分区线左组=轮次+时间、右组=耗时+token+过程统计，压缩摘要折叠保持 5 行，窄终端按时间优先退化；问题照搬用户消息样式、回复带主色助手图标） |
 | `command-labels.ts` | **`/` 命令菜单的中文描述**：`COMMAND_LABELS`（命令名 → 中文）+ `localizeCommandItems()`（保留 `<参数提示>`，只换描述；未收录名字原样返回）+ `setupCommandLabels()`（`session_start` 时用 `ctx.ui.addAutocompleteProvider` 叠一层，只在输入命令名时替换；带空格的参数补全透传） |
-| `history-panel.ts` | **历史问答视图面板**（`alt+h` / `/history`）：取一次 `getBranch()` 快照 → 组模型 → 只读浮层；打开停末尾、`n/p` 跳轮、`a` 取消 60 轮限制；关掉即释放，无常驻部件 |
+| `history-panel.ts` | **历史问答视图面板**（`alt+h` / `/history`）：取一次 `getBranch()` 快照 → 组模型 → 只读浮层；按会话目录解析文件链接，遵循 `markdown.showLinkUrls`；打开停末尾、`n/p` 跳轮、`a` 切换最近 60 轮与全部；正文与轮次位置共用最近一次排版，关掉即释放，无常驻部件 |
 | `reading.ts` | 阅读辅助：整轮结束后把视口带回回复开头（读 `render-stats.ts` 的行数统计） |
 | `resource-patterns.ts` | **资源匹配纯逻辑**：`isEnabledByPatterns`（`!glob` / `+path` / `-path`）、通配符编译缓存、`pathKey` 与 `CASE_INSENSITIVE_FS` 平台判断；不读文件系统、不 import theme |
 | `resource-scan.ts` | **资源扫描（发现层）**：异步读盘、各级 `AGENTS.md`/`CLAUDE.md` 发现、技能树（含 SKILL.md frontmatter）与扩展目录。已安装包入口经 `pi-host.ts` 交给 Pi 包管理器解析，保留本地文件／目录命名，不缓存、不渲染、不加载扩展 |

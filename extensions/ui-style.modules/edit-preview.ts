@@ -3,17 +3,15 @@
  *
  * 这一层只做两件事：
  *   1. 把工具参数归一成 PreviewInput；
- *   2. 用与 pi edit 工具一致的匹配语义（精确 → fuzzy、唯一命中、不重叠）
- *      在内存里试算，然后生成 unified diff。
+ *   2. 只读选择 Pi 实际会编辑的路径，再用同一匹配语义（精确 → fuzzy、唯一命中、不重叠）
+ *      在内存里试算，然后生成带行号的 diff。
  *
  * 独立成模块的原因：这些算法与 pi 的 edit-diff 语义强绑定，应该能单独
  * 测“和 pi 同语义”，而不是只能通过 TUI 行为测试间接验证。
  */
 
 import { generateDiffString } from "@earendil-works/pi-coding-agent";
-import { readFile as readFileAsync, stat as statAsync } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { lstat, readFile as readFileAsync, stat as statAsync } from "node:fs/promises";
 import {
 	fg24,
 	PALETTE_BAD,
@@ -28,7 +26,7 @@ import {
 import {
 	stripBom,
 } from "./ansi.ts";
-import { HOME } from "./path-text.ts";
+import { resolvePiLocalPath } from "./path-text.ts";
 
 /** 执行中 diff 预览读取文件的大小上限（异步读，但超大文件也没必要为预览重塑）。 */
 export const MAX_EDIT_PREVIEW_BYTES = 1_000_000;
@@ -175,17 +173,54 @@ export function colorizeDiffLine(line: string): string {
 	if (line.startsWith("@@")) return `${sgr(PALETTE_MUTED)}${line}${RESET_FG}`;
 	return line;
 }
-/** 把 edit 的路径参数变成绝对路径（与 pi 的 resolveToCwd 同口径）。 */
-export function resolvePreviewPath(path: string, cwd: string): string {
-	// pi 的 normalizePath：Unicode 空格归一、去掉 @ 前缀、支持 file://。
-	let normalized = path.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/gu, " ");
-	if (normalized.startsWith("@")) normalized = normalized.slice(1);
-	if (normalized.startsWith("file://")) return fileURLToPath(normalized);
-	if (normalized === "~") return HOME;
-	if (normalized.startsWith("~/") || normalized.startsWith("~\\")) {
-		return join(HOME, normalized.slice(2));
+const PATH_UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/gu;
+
+function pathVariants(path: string): string[] {
+	const nfd = path.normalize("NFD");
+	return [path, path.replace(/ (AM|PM)\./gi, "\u202F$1."), nfd, path.replaceAll("'", "’"), nfd.replaceAll("'", "’")];
+}
+
+function literalSpellings(path: string): string[] {
+	return [...pathVariants(path), ...pathVariants(path.replace(PATH_UNICODE_SPACES, " "))];
+}
+
+/** 与 Pi 的 readCandidates 对齐。字面路径命中时不必计算替代拼法。 */
+function* editPathCandidates(path: string, cwd: string): Generator<string> {
+	yield resolvePiLocalPath(path, cwd);
+	if (!path.startsWith("file://")) {
+		for (const spelling of literalSpellings(path).slice(1)) yield resolvePiLocalPath(spelling, cwd);
+		return;
 	}
-	return resolve(cwd, normalized);
+
+	// URL 只变换解码后的每个路径段；保留 URL 主机及编码的分隔符。
+	const url = new URL(path);
+	const segments = url.pathname.split("/").map((segment) => literalSpellings(decodeURIComponent(segment)));
+	for (let i = 1; i < segments[0]!.length; i++) {
+		if (segments.every((segment) => segment[i] === segment[0])) continue;
+		const alternate = new URL(url);
+		alternate.pathname = segments.map((segment) => encodeURIComponent(segment[i]!).replace(/%3A/gi, ":")).join("/");
+		yield resolvePiLocalPath(alternate.href, cwd);
+	}
+}
+
+async function findPreviewFile(path: string, cwd: string) {
+	let firstError: unknown;
+	const seen = new Set<string>();
+	for (const absolutePath of editPathCandidates(path, cwd)) {
+		if (seen.has(absolutePath)) continue;
+		seen.add(absolutePath);
+		let info;
+		try {
+			// 按目录项选择：原名是目录或断开的链接，也不能转去编辑另一份文件。
+			info = await lstat(absolutePath);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") throw error;
+			firstError ??= error;
+			continue;
+		}
+		return { absolutePath, info: info.isSymbolicLink() ? await statAsync(absolutePath) : info };
+	}
+	throw firstError;
 }
 
 /**
@@ -200,10 +235,7 @@ export async function computeEditPreview(
 	cwd: string,
 ): Promise<{ diff?: string } | { error: string }> {
 	try {
-		// 注意：resolvePreviewPath 也必须放进 try——它对畸形 file:// 调用 fileURLToPath()
-		// 会抛异常，在外面会让整个 async 函数 reject（调用方是 void ...then，无 catch → 崩进程）。
-		const absolutePath = resolvePreviewPath(input.path, cwd);
-		const info = await statAsync(absolutePath);
+		const { absolutePath, info } = await findPreviewFile(input.path, cwd);
 		// FIFO/设备文件 size 为 0，readFileAsync 会一直等数据、永久阻塞，直接放弃。
 		if (!info.isFile()) return {};
 		// 超大文件放弃预览：结果区的 details.diff 仍是权威来源。

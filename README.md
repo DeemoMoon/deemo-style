@@ -8,7 +8,7 @@
 
 ## 要求
 
-- pi **1.10.0** 是当前开发与验证基线；其他版本按能力探测启用或降级，不保证所有增强均可用。`bash tests/run.sh` 默认使用本机安装的 pi。
+- 需要 pi **1.11.0 或更新版本**；**1.11.0** 是当前开发与验证基线。更新版本按能力探测启用或降级。`bash tests/run.sh` 默认使用本机安装的 pi。
 - 终端需支持 24-bit 颜色；图标用 Nerd Font（不装也能用，只是图标会显示成方框）
 - 鼠标点击只在 **fullscreen（alt-screen）模式**下有效
 
@@ -38,7 +38,7 @@ pi -e /path/to/deemo-style
 `deemo-style/index.ts`，`extensions/ui-style.modules/` 映射为 `deemo-style/ui-style.modules/`：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 304 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 308 个用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 deemo-style/.deployed-from-ui-style
 # 然后在 pi 里 /reload
@@ -130,7 +130,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | `alt+i` | 打开/关闭会话信息面板 |
 | `/context` | 打开/关闭上下文占用面板（命令） |
 | `alt+r` | 打开工具 / 技能 / 扩展 / MCP 面板 |
-| `alt+h` / `/history` | 打开/关闭历史问答视图（`n`/`p` 跳上/下一轮，`a` 切全部/最近 60 轮，`g`/`G` 首尾） |
+| `alt+h` / `/history` | 打开/关闭历史问答视图（`n`/`p` 跳上/下一轮，`a` 切全部/最近 60 轮，`g`/`G` 首尾）；相对文件链接按会话工作目录解析，链接目标显示遵循 `markdown.showLinkUrls` |
 | `alt+c` | 打开/关闭兼容性自检面板（滚动：`↑↓` `PgUp`/`PgDn` `g`/`G`，`Esc` 关闭） |
 | 面板内 `Tab` / `↑↓` | 切换焦点行（会话名 / 模型 / 思考强度） |
 | 面板内 `Enter` | 会话名 → 改名；模型/思考 → 打开下拉列表 |
@@ -297,7 +297,7 @@ extensions/ui-style.modules/
 仓库根目录还有：
 
 ```
-tests/                         304 个用例（pure 159 + behavior 145）+ static-check.mjs + run.sh
+tests/                         308 个用例（pure 159 + behavior 149）+ static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
   smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载

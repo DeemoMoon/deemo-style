@@ -9,6 +9,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { openOverlay } from "./overlay.ts";
 import { panelTheme } from "./panel-chrome.ts";
+import { hostSettings, resolveSessionMarkdownLink } from "./pi-host.ts";
 import {
 	HISTORY_TURN_CAP,
 	buildHistoryItems,
@@ -16,6 +17,7 @@ import {
 	historyInnerWidth,
 	renderHistoryItems,
 	type HistoryItem,
+	type HistoryRenderResult,
 } from "./history-view.ts";
 
 /** 当前分支条目；拿不到就按空历史处理（不抛给用户）。 */
@@ -37,8 +39,13 @@ function terminalColumns(): number {
 }
 
 /** 打开历史问答视图（`alt+h`）。 */
-export async function openHistoryPanel(ctx: ExtensionContext): Promise<void> {
+export async function openHistoryPanel(ctx: ExtensionContext, pi?: Pick<ExtensionAPI, "getSettings">): Promise<void> {
 	if (ctx.mode !== "tui") return;
+	const cwd = ctx.sessionManager?.getCwd?.() || ctx.cwd;
+	const links = {
+		resolveLink: (href: string) => resolveSessionMarkdownLink(href, cwd),
+		showLinkUrls: hostSettings(pi)?.markdown?.showLinkUrls === true,
+	};
 	const theme = panelTheme(ctx);
 	const history = buildHistoryItems(branchEntries(ctx));
 	const inner = historyInnerWidth(terminalColumns());
@@ -49,17 +56,15 @@ export async function openHistoryPanel(ctx: ExtensionContext): Promise<void> {
 	let items: readonly HistoryItem[] = capped ? capped.items : history.items;
 	let dropped = capped ? capped.droppedTurns : 0;
 
-	const render = (width: number) => renderHistoryItems(items, { width, theme, turns: history.turns });
-	let anchors: number[] = [];
-	const buildView = (width: number): { lines: string[]; anchors: number[] } => {
-		if (items.length === 0) return { lines: [theme.fg("muted", "（还没有问答）")], anchors: [] };
-		const view = render(width);
-		return { lines: view.lines, anchors: view.turnStarts };
-	};
-	const build = (width: number): string[] => {
-		const view = buildView(width);
-		anchors = view.anchors;
-		return view.lines;
+	// 算轮次位置与画正文用的是同一份排版；只保留当前面板最近一次的结果。
+	let layout: { items: readonly HistoryItem[]; width: number; result: HistoryRenderResult } | undefined;
+	const layoutAt = (width: number): HistoryRenderResult => {
+		if (layout?.items === items && layout.width === width) return layout.result;
+		const result = items.length === 0
+			? { lines: [theme.fg("muted", "（还没有问答）")], turnStarts: [] }
+			: renderHistoryItems(items, { width, theme, links, turns: history.turns });
+		layout = { items, width, result };
+		return result;
 	};
 
 	await openOverlay(ctx, {
@@ -70,11 +75,12 @@ export async function openHistoryPanel(ctx: ExtensionContext): Promise<void> {
 		hint: () =>
 			`n/p 跳轮${canToggle ? (dropped > 0 ? " · a 全部" : ` · a 最近 ${HISTORY_TURN_CAP} 轮`) : ""} · ↑↓ 滚动 · PgUp/PgDn 翻页 · g/G 首尾 · Esc 关闭`,
 		innerWidth: inner,
-		lines: build(inner),
-		rebuild: build,
+		lines: layoutAt(inner).lines,
+		rebuild: (width) => layoutAt(width).lines,
 		// 翻历史默认从最近一轮往回看。
 		startAtEnd: true,
 		onKey: (data, top) => {
+			const anchors = layout?.result.turnStarts ?? [];
 			if (data === "n") {
 				const next = anchors.find((line) => line > top);
 				return next === undefined ? "handled" : { scrollTo: next };
@@ -91,9 +97,10 @@ export async function openHistoryPanel(ctx: ExtensionContext): Promise<void> {
 				const currentNo = turnNos(items)[Math.max(0, anchors.filter((line) => line <= top).length - 1)];
 				items = dropped > 0 ? history.items : capped!.items;
 				dropped = dropped > 0 ? 0 : capped!.droppedTurns;
-				const fresh = buildView(inner);
+				// 用浮层上一次实际排版的宽度，保证锚点位置与即将显示的正文一致。
+				const fresh = layoutAt(layout?.width ?? inner);
 				const targetIndex = turnNos(items).findIndex((no) => no === currentNo);
-				const target = targetIndex >= 0 ? (fresh.anchors[targetIndex] ?? 0) : 0;
+				const target = targetIndex >= 0 ? (fresh.turnStarts[targetIndex] ?? 0) : 0;
 				return { scrollTo: target, rerender: true };
 			}
 			return undefined;
@@ -106,13 +113,13 @@ export function setupHistoryPanel(pi: ExtensionAPI): void {
 	pi.registerShortcut("alt+h", {
 		description: "历史问答视图",
 		handler: async (ctx) => {
-			await openHistoryPanel(ctx);
+			await openHistoryPanel(ctx, pi);
 		},
 	});
 	pi.registerCommand("history", {
 		description: "以「问题 + 回复正文」的形式回看当前分支的历史",
 		handler: async (_args, ctx) => {
-			await openHistoryPanel(ctx);
+			await openHistoryPanel(ctx, pi);
 		},
 	});
 }

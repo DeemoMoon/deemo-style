@@ -14,7 +14,7 @@
  */
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { Markdown, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { Markdown, truncateToWidth, visibleWidth, type MarkdownTheme } from "@earendil-works/pi-tui";
 import { cleanText } from "./ansi.ts";
 import { fgToken, markdownThemeFor } from "./markdown-theme.ts";
 import { overlayInnerWidthForTerminal } from "./overlay.ts";
@@ -73,6 +73,8 @@ export interface HistoryRenderOptions {
 	width: number;
 	/** pi 的主题（正文的 Markdown 配色由它拼出，与主视图同一套 token）。 */
 	theme: Theme;
+	/** 当前会话的链接策略；不影响其它 Markdown 视图。 */
+	links?: Pick<MarkdownTheme, "resolveLink" | "showLinkUrls">;
 	/** 总轮数，用于「第 3 轮 · 共 12 轮」。 */
 	turns: number;
 	/** 当前时间（毫秒），用于「今天 / 昨天」判断；测试注入固定值。 */
@@ -345,7 +347,7 @@ export function renderHistoryItems(
 ): HistoryRenderResult {
 	const width = Math.max(20, Math.floor(options.width));
 	const theme = options.theme;
-	const markdownTheme = markdownThemeFor(theme);
+	const markdownTheme = { ...markdownThemeFor(theme), ...options.links };
 	const muted = (text: string) => fgToken(theme, "muted", text);
 	// 整条分区线只用**一个**颜色：胭脂红（深色背景亮一档、浅色背景深一档）。
 	// 不走主题 token 是有意为之——主题的 accent/borderAccent/muted 拼起来会变成

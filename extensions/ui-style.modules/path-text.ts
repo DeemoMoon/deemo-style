@@ -1,11 +1,13 @@
 /**
- * 路径显示工具（共享层）
+ * 路径文本工具（共享层）
  *
- * 只依赖字符串与可见宽度，路径显示不依赖其它业务模块。
+ * 路径显示与宿主文件路径解析均不读盘。
  */
 
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
+import { posix, win32 } from "node:path";
+import { fileURLToPath } from "node:url";
 import { CASE_INSENSITIVE_FS } from "./resource-patterns.ts";
 
 /**
@@ -13,6 +15,29 @@ import { CASE_INSENSITIVE_FS } from "./resource-patterns.ts";
  * 而路径缩写会在每个工具面板的**每一帧**被用到。
  */
 export const HOME = homedir();
+
+function expandPiLocalPath(input: string, windows: boolean): string {
+	if (windows && !input.includes("\\")) {
+		// Pi 接受 Git Bash、WSL、Cygwin 的盘符写法；不把 UNC 路径改成盘符。
+		const drive = /^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i.exec(input);
+		if (drive) return `${drive[1]!.toUpperCase()}:\\${drive[2]?.replaceAll("/", "\\") ?? ""}`;
+	}
+	if (input === "~") return HOME;
+	if (input.startsWith("~/") || (windows && input.startsWith("~\\"))) {
+		return (windows ? win32 : posix).join(HOME, input.slice(2));
+	}
+	return input.startsWith("file://") ? fileURLToPath(input, { windows }) : input;
+}
+
+/** 镜像 Pi 1.11 的字面路径解析，不检查文件存在性，也不尝试替代拼法。 */
+export function resolvePiLocalPath(input: string, cwd: string): string {
+	const windows = process.platform === "win32";
+	const path = windows ? win32 : posix;
+	const expanded = expandPiLocalPath(input, windows);
+	return path.isAbsolute(expanded)
+		? path.resolve(expanded)
+		: path.resolve(expandPiLocalPath(cwd, windows), expanded);
+}
 
 /**
  * 大小写不敏感只在大小写不敏感的文件系统上启用（Windows / macOS 默认卷）。
