@@ -10,10 +10,13 @@
  * payload 形状和 ui-style 自有视图不放在这里。
  */
 
+import { existsSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import * as Pi from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { EditorTheme, MarkdownTheme, Component } from "@earendil-works/pi-tui";
 import * as Tui from "@earendil-works/pi-tui";
+import { resolvePiLocalPath } from "./path-text.ts";
 
 const AssistantMessageComponent = Pi.AssistantMessageComponent;
 const BashExecutionComponent = Pi.BashExecutionComponent;
@@ -144,6 +147,7 @@ interface PiSelectListTheme {
 
 export interface PiSettingsSnapshot {
 	compaction?: { reserveTokens?: number; enabled?: boolean };
+	markdown?: { showLinkUrls?: boolean };
 }
 
 /** 读取 ctx 上的系统提示选项；旧宿主没有该函数或抛错时返回 undefined。 */
@@ -165,6 +169,16 @@ export function hostSettings(pi: unknown): PiSettingsSnapshot | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+/** 镜像 Pi 1.11 未导出的 Markdown 本地链接解析，不依赖其包内路径。 */
+export function resolveSessionMarkdownLink(href: string, cwd: string): string | undefined {
+	if (/^(https?|mailto|file):/iu.test(href)) return href;
+	// 行列和行范围留给可见目标；终端打开的是实际文件。
+	const file = href.replace(/(?::\d+(?::\d+)?|#L\d+(?:-L?\d+)?)$/u, "");
+	if (!file) return undefined;
+	const absolute = resolvePiLocalPath(file, cwd);
+	return existsSync(absolute) ? pathToFileURL(absolute, { windows: process.platform === "win32" }).href : undefined;
 }
 
 interface PackageResolutionProbe {
