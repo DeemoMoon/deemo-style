@@ -3,7 +3,7 @@
  * 以及标题、状态行、底行、候选信息这些纯函数。并行 / 链式布局已删除。
  */
 
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import {
 	ICON_CLOCK,
 	mixRgb,
@@ -24,7 +24,8 @@ import { formatTokens } from "./text.ts";
 import { hitRateText } from "./context-bar.ts";
 import { isRecord } from "./pi-shapes.ts";
 import { oneLine } from "./text-preview.ts";
-import { toolDisplayName } from "./tool-target.ts";
+import { shortenHome } from "./path-text.ts";
+import { isPathTarget, targetText, toolDisplayName } from "./tool-target.ts";
 
 // ---- 图标与常量 -------------------------------------------------------------
 
@@ -37,10 +38,15 @@ const ICON_TIMER = ICON_CLOCK;
 
 /** 子代理标题色（注册工具族色）。 */
 export const ACCENT_SUBAGENT: Rgb = PALETTE_TOOL_REGISTERED;
-/** 任务描述行颜色：警告色，和标题 / 结论区分。 */
-export const TASK_TEXT_RGB: Rgb = PALETTE_WARN;
+const DIM_BLACK: Rgb = [0, 0, 0];
+const MARK_DIM = 0.25;
+
+/** 任务描述行颜色：暖黄向黑压暗一档（暗黄），与当前操作的亮黄箭头区分。 */
+export const TASK_TEXT_RGB: Rgb = mixRgb(PALETTE_WARN, DIM_BLACK, MARK_DIM);
 export const TASK_WRAP_OPEN = "「";
 export const TASK_WRAP_CLOSE = "」";
+/** 任务默认折叠时保留的行数（看头部，展开显示全文）。 */
+export const TASK_PREVIEW_ROWS = 2;
 /** 完成态结论保留的行数（看头部）。 */
 export const RESULT_CONCLUSION_LINES = 4;
 
@@ -193,8 +199,6 @@ export interface StatusMark {
 	kind: StatusKind;
 }
 
-const MARK_DIM = 0.25;
-const DIM_BLACK: Rgb = [0, 0, 0];
 const MARK_COLORS: Record<StatusKind, Rgb> = {
 	queued: mixRgb(PALETTE_TOOL_REGISTERED, DIM_BLACK, MARK_DIM),
 	running: mixRgb(PALETTE_WARN, DIM_BLACK, MARK_DIM),
@@ -269,13 +273,52 @@ interface SubagentStatusRow {
 	text: string;
 }
 
-function activityLabel(activity: SubagentActivityLike): string {
-	const name = oneLine(toolDisplayName(activity.tool));
-	const target = activity.target === undefined ? "" : oneLine(activity.target);
-	return target ? `${name} · ${target}` : name;
+/**
+ * 路径目标排版：正常预算用 targetText（home 缩写 + `…/` 保末尾段）；
+ * 极窄到 last segment 都放不下时，用 `…` 加 basename 后缀，始终左省略保尾、不超 budget。
+ */
+function formatPathTarget(raw: string, budget: number): string {
+	const normalized = shortenHome(raw).replace(/\\/gu, "/");
+	if (visibleWidth(normalized) <= budget) return normalized;
+	const viaTarget = targetText({ kind: "path", text: raw }, budget) ?? "";
+	if (viaTarget.startsWith("…") && visibleWidth(viaTarget) <= budget) return viaTarget;
+	const parts = normalized.split("/").filter(Boolean);
+	const base = parts[parts.length - 1] ?? normalized;
+	const avail = Math.max(0, budget - visibleWidth("…"));
+	const chars = Array.from(base);
+	let used = 0;
+	let keepFrom = chars.length;
+	for (let i = chars.length - 1; i >= 0; i -= 1) {
+		const w = visibleWidth(chars[i]!);
+		if (used + w > avail) break;
+		used += w;
+		keepFrom = i;
+	}
+	const tail = chars.slice(keepFrom).join("");
+	return `…${tail}`;
 }
 
-export function progressRows(progress: SubagentProgressLike, now = Date.now()): SubagentStatusRow[] {
+function formatActivityTarget(tool: string, raw: string, budget: number): string {
+	if (!isPathTarget(tool, raw)) return targetText({ kind: "text", text: raw }, budget) ?? "";
+	if (budget >= Number.MAX_SAFE_INTEGER / 2) return shortenHome(raw);
+	return formatPathTarget(raw, budget);
+}
+
+function activityRowText(mark: string, label: string, activity: SubagentActivityLike, contentWidth: number | undefined): string {
+	const name = oneLine(toolDisplayName(activity.tool));
+	const head = `${label}：${name}`;
+	const maxTextWidth = contentWidth === undefined ? Number.MAX_SAFE_INTEGER : contentWidth - visibleWidth(mark) - 1;
+	if (maxTextWidth <= 0) return "";
+	const raw = activity.target === undefined ? "" : oneLine(activity.target);
+	const budget = maxTextWidth - visibleWidth(head) - 3;
+	if (!raw || budget <= 0) return truncateToWidth(head, Math.max(1, maxTextWidth), "…");
+	const target = formatActivityTarget(activity.tool, raw, budget);
+	const full = target ? `${head} · ${target}` : head;
+	return contentWidth === undefined ? full : truncateToWidth(full, Math.max(1, maxTextWidth), "…");
+}
+
+/** contentWidth：可选，mark + 空格 + 正文的可见宽度预算；给了就按预算缩短目标。 */
+export function progressRows(progress: SubagentProgressLike, now = Date.now(), contentWidth?: number): SubagentStatusRow[] {
 	const warn: Rgb = PALETTE_WARN;
 	if (progress.phase === "queued") return [{ mark: sandFlowFrame(now), color: PALETTE_TOOL_REGISTERED, text: "排队中" }];
 	const loop = loopFrame(now);
@@ -283,42 +326,61 @@ export function progressRows(progress: SubagentProgressLike, now = Date.now()): 
 	if (progress.phase === "creating-worktree") return [{ mark: loop, color: warn, text: "创建 worktree" }];
 	if (progress.phase === "creating-candidate") return [{ mark: loop, color: warn, text: "生成候选提交" }];
 	const rows: SubagentStatusRow[] = [];
-	if (progress.current) rows.push({ mark: loop, color: warn, text: `当前：${activityLabel(progress.current)}` });
-	else rows.push({ mark: loop, color: warn, text: "等待子 Pi" });
+	if (progress.current) {
+		rows.push({ mark: loop, color: warn, text: activityRowText(loop, "当前", progress.current, contentWidth) });
+	} else rows.push({ mark: loop, color: warn, text: "等待子 Pi" });
 	if (progress.recent) {
-		rows.push(progress.recent.status === "completed"
-			? { mark: "✔", color: PALETTE_OK, text: `最近：${activityLabel(progress.recent)}` }
-			: { mark: "✘", color: PALETTE_BAD, text: `最近：${activityLabel(progress.recent)}` });
+		const done = progress.recent.status === "completed";
+		rows.push({
+			mark: done ? "✔" : "✘",
+			color: done ? PALETTE_OK : PALETTE_BAD,
+			text: activityRowText(done ? "✔" : "✘", "最近", progress.recent, contentWidth),
+		});
 	}
 	return rows;
 }
 
 // ---- 底行与结果 -------------------------------------------------------------
 
-/** 底行：输入/输出 token · 模型 · 思考档 · 缓存命中率；展开追加总量与费用。 */
+/**
+ * 底行：输入/输出 token · 模型 · 思考档 · 缓存命中率；展开追加总量与费用。
+ * 给了 maxWidth（返回文本的可见宽度上限）时按「先丢费用/总量 → 丢思考档 → 缩模型名 → 丢模型名」
+ * 的顺序让位，保证 token 与命中率不被长模型名挤掉。
+ */
 export function subagentFooterText(
 	usage: SubagentUsageLike | undefined,
 	model: string | undefined,
 	thinkingLevel: string | undefined,
 	expanded = false,
+	maxWidth?: number,
 ): string {
 	const muted = (text: string): string => `${sgr(PALETTE_MUTED)}${text}${RESET_FG}`;
-	const parts: string[] = [];
-	if (usage) {
-		parts.push(muted(`${ICON_TOKEN_IN} ${formatTokens(usage.input)}`));
-		parts.push(muted(`${ICON_TOKEN_OUT} ${formatTokens(usage.output)}`));
-	}
-	if (model) parts.push(muted(oneLine(model)));
-	if (thinkingLevel) parts.push(muted(oneLine(thinkingLevel)));
+	const join = (items: readonly string[]) => items.map(muted).join(muted(" · "));
+	const tokens: string[] = usage
+		? [`${ICON_TOKEN_IN} ${formatTokens(usage.input)}`, `${ICON_TOKEN_OUT} ${formatTokens(usage.output)}`]
+		: [];
+	const tail: string[] = [];
 	if (usage) {
 		const rate = usage.cacheHitRate === undefined ? undefined : usage.cacheHitRate * 100;
-		parts.push(muted(hitRateText(rate)));
+		tail.push(hitRateText(rate));
 	}
-	if (expanded && usage) {
-		parts.push(muted(`总 ${formatTokens(usage.totalTokens)} tok`));
-		parts.push(muted(`费用 $${usage.cost.total.toFixed(4)}`));
-	}
-	return parts.join(muted(" · "));
+	const extras: string[] = expanded && usage
+		? [`总 ${formatTokens(usage.totalTokens)} tok`, `费用 $${usage.cost.total.toFixed(4)}`]
+		: [];
+	const modelFull = model ? oneLine(model) : undefined;
+	const modelShort = modelFull && modelFull.includes("/") ? modelFull.slice(modelFull.lastIndexOf("/") + 1) : modelFull;
+	const thinking = thinkingLevel ? oneLine(thinkingLevel) : undefined;
+
+	const candidates: string[][] = [
+		[...tokens, ...(modelFull ? [modelFull] : []), ...(thinking ? [thinking] : []), ...tail, ...extras],
+		[...tokens, ...(modelFull ? [modelFull] : []), ...(thinking ? [thinking] : []), ...tail],
+		[...tokens, ...(modelFull ? [modelFull] : []), ...tail],
+		[...tokens, ...(modelShort ? [modelShort] : []), ...tail],
+		[...tokens, ...tail],
+	];
+	if (maxWidth === undefined) return join(candidates[0] ?? []);
+	const picked = candidates.find((items) => visibleWidth(join(items)) <= maxWidth) ?? candidates[candidates.length - 1]!;
+	return truncateToWidth(join(picked), Math.max(0, maxWidth), "…");
 }
 
 export function resultText(result: SubagentResultLike): string {

@@ -31,25 +31,48 @@ pi -e /path/to/deemo-style
 
 装完在 pi 里执行 `/reload`（或重启）。
 
-### 本机开发：仓库是唯一真源
+### 本机开发：settings 直接加载仓库源码（推荐）
 
-直接改 `~/.pi/agent/extensions/deemo-style/` 是不行的——那里是**部署产物**，没有版本控制，
-下次同步就覆盖。开发和发布走仓库；同步时仓库的 `extensions/ui-style.ts` 映射为
-`deemo-style/index.ts`，`extensions/ui-style.modules/` 映射为 `deemo-style/ui-style.modules/`：
+本地开发**不用把文件复制到 `~/.pi/agent/extensions/`**。在 `~/.pi/agent/settings.json`
+顶层的 `extensions` 数组里加上仓库入口文件的绝对路径（保留数组里已有的其它条目）：
+
+```json
+{
+  "extensions": [
+    "/绝对路径/deemo-style/extensions/ui-style.ts"
+  ]
+}
+```
+
+改完代码跑测试后在 Pi 里执行 `/reload` 即可（Pi 用 `moduleCache: false` 的 jiti 加载扩展，
+`reload` 时也会清空扩展缓存），不用同步复制文件。
+
+**不要同时保留另一份加载来源**：如果 `~/.pi/agent/extensions/deemo-style/` 里还有复制部署的目录，
+或已经用 `pi install` 安装过本包，先卸载/移走那一处再启用 settings 直挂。Pi 不会因为 settings
+里写了仓库路径就跳过 `~/.pi/agent/extensions/` 的自动发现；两份会同时执行，快捷键和原型补丁叠两次。
+也不要靠 `extensions` 里的 `!` / `-` 排除项去压住旧目录：Pi 运行时虽会跳过旧目录，本扩展启动页的
+本地扫描仍会把它列出来。
 
 ```bash
 bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 全量用例
-bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
-bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 deemo-style/.deployed-from-ui-style
 # 然后在 pi 里 /reload
+```
+
+如果确实要把仓库**复制**进用户目录独立部署（不直挂源码），才使用同步脚本；复制模式下同样不要
+再用 settings 直挂或 `pi install`：
+
+```bash
+bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
+bash scripts/sync-to-live.sh --apply # 备份 → 覆盖到 ~/.pi/agent/extensions/deemo-style/ → 校验
+bash scripts/check-drift.sh          # 检查仓库与上述复制部署目录是否一致（exit 0/1）
 ```
 
 | 脚本 | 用途 |
 |---|---|
 | `tests/run.sh` | 静态检查 + 单测/行为测试（不写 `~/.pi/agent`） |
-| `scripts/sync-to-live.sh` | 仓库 → `~/.pi/agent/extensions/deemo-style/`（默认 dry-run、先备份、同步后校验） |
-| `scripts/check-drift.sh` | 仓库 ⇄ 部署目录一致性（不一致 exit 1） |
-| `scripts/smoke.sh` | 全链路：测试 + 干净 agent 目录安装 + 真实加载 |
+| `scripts/sync-to-live.sh` | （可选复制模式）仓库 → `~/.pi/agent/extensions/deemo-style/`（默认 dry-run、先备份、同步后校验） |
+| `scripts/check-drift.sh` | （可选复制模式）仓库与复制部署目录一致性检查（复用 `sync-to-live.sh --dry-run`，一致 exit 0、不一致 exit 1） |
+| `scripts/smoke.sh` | 全链路：测试 + 干净 agent 目录安装 + 真实加载（已单独跑过测试可加 `UI_STYLE_SKIP_TESTS=1`） |
 | `scripts/hooks/pre-commit` | 提交前跑测试（`git config core.hooksPath scripts/hooks`） |
 
 ### 本仓库没有 `package.json`（有意为之）
@@ -96,8 +119,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
   本扩展的 `CachedView`（`tail.ts`）遵守这条约定；补丁点（用户消息 / 助手消息 /
   `!` 命令框）也有对应的回归测试。
 
-⚠️ **不要和手工复制的副本同时存在**。如果你之前把 `ui-style.ts` 直接放进 `<agent-dir>/extensions/`（旧平铺布局），
-请先删掉旧的 `ui-style.ts` 和 `ui-style.modules/`，只保留 `<agent-dir>/extensions/deemo-style/`，否则两个实例会互相摘补丁。
+⚠️ **只保留一种加载方式**（settings 直挂、`pi install`、复制部署三选一）。如果你之前把 `ui-style.ts` 直接放进 `<agent-dir>/extensions/`（旧平铺布局），请先删掉旧的 `ui-style.ts` 和 `ui-style.modules/`：用 settings 直挂就**不要**再保留 `<agent-dir>/extensions/deemo-style/`，只有选复制部署时才保留那个目录，否则两份实例会互相摘补丁。
 
 ## 它做了什么
 
@@ -110,7 +132,7 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | 工具面板 | bash / read / write / edit / grep / find / ls / powershell / codemode / web 统一视觉：图标 + 工具名 + `⏱ 耗时` + `· N 行`；target 或 query/URL 与结果同属一个内容窗口，不进标题、不另画参数行；内置工具一色、注册工具另一色；运行中取尾 4 个 visual rows，完成态有隐藏时为顶部提示 + 3 个尾部 visual rows；展开显示全文（`write` 运行中显示完整的已知内容，web 保留段间空行）；`ls` 展开保留圆角框，路径与结果都在框内（大输出仍有上限）；标准工具显示时钟；`Codemode` 运行中显示 Pi 推送的子调用状态（运行中用 star_pulse 星脉冲，原位更新，折叠取尾 4 行，展开看全部），顶层无 partial 时显示星脉冲加「执行中」，完成后由最终结果接管 |
 | `!` 命令 | `Bash` 图标 + 内置工具族色圆角框整块包裹（`!!` 用唯一灰）；同样有耗时；折叠 20 行，隐藏内容另加 1 行统一提示 |
 | 技能横幅 | 标题 `图标 技能名 · N tok`（摘要色）；折叠优先显示技能 frontmatter 描述，正文最多 3 个 visual rows，有隐藏时为提示 + 3 行，缺失时回退正文前 3 行；展开保留同一个标题、显示技能全文（没有 `[skill]` 与重复的技能名） |
-| 摘要 / 子代理 / diff | 压缩块标题用压缩色 `#6E4D7E`，分支摘要块 / 技能横幅标题用摘要色 `#AD6598`；单子代理标题与状态标记用注册工具色 / 状态三色、任务行用警告色；排队标题与排队进度行用 sand_flow 沙流，运行标题状态标记用 star_pulse 星脉冲、运行进度行用 `↺ ↻ ⟳ ⟲`；显示排队 / 阶段 / 当前与最近文件操作，底行显示 token、模型、思考档与缓存命中率；完成后显示结论或失败原因、候选提交（折叠短 SHA，展开完整）与 worktree（展开），只支持单代理；diff 的 `+` / `-` 行用成功 / 错误色 |
+| 摘要 / 子代理 / diff | 压缩块标题用压缩色 `#6E4D7E`，分支摘要块 / 技能横幅标题用摘要色 `#AD6598`；单子代理标题与状态标记用注册工具色 / 状态三色、任务用暗黄（默认 2 行预览、超出有隐藏提示）；排队标题与排队进度行用 sand_flow 沙流，运行标题状态标记用 star_pulse 星脉冲、运行进度行用 `↺ ↻ ⟳ ⟲`；显示排队 / 阶段 / 当前与最近文件操作（路径 home 缩写、窄宽保末尾），底行显示 token、模型、思考档与缓存命中率（窄屏优先保住 token 与命中率）；完成后显示结论或失败原因（默认头部 4 行）、候选提交（折叠短 SHA，展开完整）与 worktree（展开）；标题「查看结果」开只读弹窗，点其它位置就地展开完整任务与结论，只支持单代理；diff 的 `+` / `-` 行用成功 / 错误色 |
 | 输入框 | 圆角边框（**边框色随思考等级**：off 终端默认 / minimal·low 青 / medium·high 黄 / xhigh·max 红（思考档位专用 `THINKING_BORDER_*`，不与状态三色共用）；bash 模式用 `bashMode`）+ `❯`/`⌘`/`»` 输入符号；输入框上方的工作中、摘要生成中、三种压缩状态与自动重试均为月相转圈 + 亮黄 ↔ 暗紫呼吸文案，重试保留次数/倒计时 |
 | 信息条（输入框上方） | 输入 token、本轮输出完整计数（窄屏缩写）、按近 3 秒实时 `~tok/s` 变速的四列微波、首字延迟与耗时；工具等待时微波停、沙漏继续（最后一粒进入下半部时由暖橙切琥珀黄，全部回到上半部时切回）；任务结束显示整轮有可测流式时长的平均速度 |
 | 状态栏（输入框下方） | 第一行左侧为模型(供应商) / 思考强度 / 缓存命中率，右侧为上下文百分比 + ▣ 色条；两侧分别贴左右边缘，中间留空，右侧色条最低保留 25 格（终端极窄时安全降级），左侧变长后右侧区域动态扩展；整条状态栏右侧再留 1 列，右缘落在**输入框右边框内侧**。第二行左侧为会话名 / git / 目录，右侧为技能计数，`Skill` 的 `S` 与第一行 `Ctx` 的 `C` 同列；窄屏对齐实际显示的上下文文案，放不下则隐藏技能计数。**费用与总 token 已移到会话信息面板（`alt+i`）**。**颜色只表达“离危险多远”**：上下文 <70 绿 / <90 橙 / ≥90 红（色条整条一色，不渐变）；缓存命中率只在 ≥90% 用成功绿高亮，其余中性；思考档位文字不上色。**第二行用 `Skill(已载/启用)` 报告技能**：已载 = 正文注入过当前分支（数字取绿）；启用 = 名称和描述进入当前系统提示、但未载。两组互斥，不扫描磁盘、不显示总数；启用未知写 `-`，两项都为零时隐藏。当前启用与已载技能的名单见 `alt+r` |
@@ -143,12 +165,9 @@ pi install C:\Users\<你>\Downloads\deemo-style
 
 ### 安装形态（重要）
 
-只保留一种加载路径：把入口部署为 `~/.pi/agent/extensions/deemo-style/index.ts`，模块放在 `~/.pi/agent/extensions/deemo-style/ui-style.modules/`（vendored），**不要同时 `pi install` 这个包**。两份实例会造成：
+三种加载方式——`settings.json` 的 `extensions` 直挂仓库的 `extensions/ui-style.ts`、`pi install` 安装包、复制到 `~/.pi/agent/extensions/deemo-style/index.ts`——**只选一种，不要同时启用**。两份实例都会执行工厂函数并注册原型补丁与快捷键，行为会叠加且难以排查。
 
-- `keyHint` 各读各的 keybindings（重复实例会让消息块使用不同的键位上下文，正常单实例部署不会发生）；
-- 同名扩展重复加载，行为不确定。
-
-消息块（技能横幅/摘要）没有 `ToolRenderContext`，只能直接用包里的 `keyHint`；vendored 部署是它与 pi 同实例的前提。
+消息块（技能横幅/摘要）没有 `ToolRenderContext`，直接用包里的 `keyHint`；Pi 的扩展加载器会把 `@earendil-works/pi-coding-agent` 映射到宿主自身，因此上面任一**单一**加载方式都能与 Pi 同实例。
 
 ## 开关
 
@@ -220,8 +239,8 @@ extensions/ui-style.modules/  按功能拆分的模块（共享层 + 各块 / �
 tests/                        pure/behavior 测试 + static-check.mjs + run.sh
 scripts/
   lib/pi-package.sh           找 pi 包目录与依赖目录（run.sh / smoke.sh 共用）
-  sync-to-live.sh             仓库 → ~/.pi/agent/extensions/deemo-style/（默认 dry-run）
-  check-drift.sh              仓库 ⇄ 部署目录一致性
+  sync-to-live.sh             （可选复制部署）仓库 → ~/.pi/agent/extensions/deemo-style/
+  check-drift.sh              （可选复制部署）复用 sync-to-live --dry-run 检查一致性
   smoke.sh                    测试 + 干净 agent 目录安装 + 真实加载
   hooks/pre-commit            提交前跑 tests/run.sh
 docs/                         ui-style-contract.md + adr/ + agents/

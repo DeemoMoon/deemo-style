@@ -5,12 +5,14 @@
 
 import {
 	truncateToWidth,
+	visibleWidth,
 	type Component,
 	type TuiMouseEvent,
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
-import { RESET_FG, sgr } from "./theme.ts";
+import { RESET_FG, contentWidthOf, sgr } from "./theme.ts";
+import { stripAnsi } from "./ansi.ts";
 import type { ThemeLike } from "./theme.ts";
 import { resultOutput } from "./text.ts";
 import { clockText, getTimerState, touchClock } from "./block-clock.ts";
@@ -32,6 +34,7 @@ import {
 	progressMark,
 	progressRows,
 	RESULT_CONCLUSION_LINES,
+	ACCENT_SUBAGENT,
 	resultMark,
 	resultText,
 	roleFromArgs,
@@ -46,6 +49,34 @@ import {
 interface SubagentPanelState extends BlockClock {
 	/** 最近一次由 renderResult 观测到的标题状态标记。 */
 	mark?: StatusMark;
+	/** 本地鼠标切换的展开态；宿主 Ctrl+O / setExpanded 变化时由 effectiveExpanded 收敛回来。 */
+	expanded?: boolean;
+	lastHostExpanded?: boolean;
+	/** 有终态结果时标题提供「查看结果」弹窗入口；运行时清空。 */
+	result?: SubagentResultLike;
+}
+
+function effectiveExpanded(state: SubagentPanelState, hostExpanded: boolean): boolean {
+	if (state.lastHostExpanded !== hostExpanded) {
+		state.lastHostExpanded = hostExpanded;
+		state.expanded = hostExpanded;
+	}
+	return state.expanded ?? hostExpanded;
+}
+
+function toggleLocalExpanded(state: SubagentPanelState, context: ToolRenderContextLike): void {
+	state.expanded = !effectiveExpanded(state, context.expanded);
+	context.invalidate();
+}
+
+function openResultFor(state: SubagentPanelState): void {
+	const result = state.result;
+	if (result) void showChildResultOverlay(result, clockText(state)).catch(() => {});
+}
+
+/** 只响应鼠标抬起合成的 click：press 放行让宿主合成一次 click，避免一次点击处理两次。 */
+function isLeftClick(event: TuiMouseEvent): boolean {
+	return event.type === "click" && event.button === "left";
 }
 
 /** 单行视图：按宽度截断，用于无 details 的文本回退。 */
@@ -66,37 +97,87 @@ class LineView extends CachedView {
 	}
 }
 
-/** 调用区标题 + 完整黄色任务行；标题状态从 renderResult 缓存的 state 惰性读取。 */
+/**
+ * 调用区标题 + 暗黄任务行（默认 2 行窗口，展开看全文）。
+ * 有终态结果时标题末尾画 `查看结果` 入口：点入口开只读弹窗，点其它位置就地切换展开。
+ */
 class HeaderView extends CachedView {
 	private readonly title: (now: number, width?: number) => string;
 	private readonly task: () => string | undefined;
+	private readonly options: {
+		expanded: () => boolean;
+		showResult: () => boolean;
+		openResult: () => void;
+		toggleExpand: () => void;
+		keyHint?: (key: string, fallback: string) => string;
+	};
+	private actionRange?: { start: number; end: number };
 
-	constructor(title: (now: number, width?: number) => string, task: () => string | undefined) {
+	constructor(
+		title: (now: number, width?: number) => string,
+		task: () => string | undefined,
+		options: HeaderView["options"],
+	) {
 		super();
 		this.title = title;
 		this.task = task;
+		this.options = options;
 	}
 
 	protected override cacheKey(now: number): string {
-		return `${this.title(now)}\u0000${this.task() ?? ""}`;
+		return [
+			this.title(now),
+			this.task() ?? "",
+			this.options.expanded() ? 1 : 0,
+			this.options.showResult() ? 1 : 0,
+		].join("\u0000");
 	}
 
 	protected renderLines(width: number): string[] {
-		const lines = [truncateToWidth(this.title(this.renderNow, width), Math.max(1, width), "…")];
+		const base = this.title(this.renderNow, width);
+		this.actionRange = undefined;
+		let headLine = base;
+		if (this.options.showResult()) {
+			const plainWidth = visibleWidth(stripAnsi(base));
+			const action = [" · [查看结果 ↗]", " · ↗"].find(
+				(item) => plainWidth + visibleWidth(item) <= width,
+			);
+			if (action !== undefined) {
+				headLine = `${base}${sgr(ACCENT_SUBAGENT)}${action}${RESET_FG}`;
+				const start = plainWidth + visibleWidth(" · ");
+				this.actionRange = { start, end: plainWidth + visibleWidth(action) };
+			}
+		}
+		const head = truncateToWidth(headLine, Math.max(1, width), "…");
 		const task = this.task();
-		return task === undefined ? lines : [...lines, ...taskLines(task, width)];
+		return task === undefined
+			? [head]
+			: [head, ...taskLines(task, width, { expanded: this.options.expanded(), keyHint: this.options.keyHint })];
+	}
+
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		if (!isLeftClick(event)) return undefined;
+		const range = this.actionRange;
+		if (range && event.y === 0 && event.x >= range.start && event.x < range.end) {
+			this.options.openResult();
+			return { handled: true };
+		}
+		this.options.toggleExpand();
+		return { handled: true };
 	}
 }
 
-/** 运行中正文：阶段 / 当前操作 / 最近操作 + 底行；任务由调用区负责。 */
+/** 运行中正文：阶段 / 当前操作 / 最近操作 + 底行；任务由调用区负责。点击切换任务展开。 */
 class RunningView extends CachedView {
 	private readonly progress: SubagentProgressLike;
 	private readonly theme: ThemeLike;
+	private readonly onToggle: () => void;
 
-	constructor(progress: SubagentProgressLike, theme: ThemeLike) {
+	constructor(progress: SubagentProgressLike, theme: ThemeLike, onToggle: () => void) {
 		super();
 		this.progress = progress;
 		this.theme = theme;
+		this.onToggle = onToggle;
 	}
 
 	protected override cacheKey(now: number): string {
@@ -104,17 +185,24 @@ class RunningView extends CachedView {
 	}
 
 	protected renderLines(width: number): string[] {
-		const rows = progressRows(this.progress, this.renderNow).map((row) =>
+		const contentWidth = contentWidthOf(width);
+		const rows = progressRows(this.progress, this.renderNow, contentWidth).map((row) =>
 			`${sgr(row.color)}${row.mark}${RESET_FG} ${this.theme.fg("text", row.text)}`,
 		);
-		const lines = connectorLines(rows, { width, useFirst: false, wrap: false });
-		const footer = subagentFooterText(this.progress.usage, this.progress.model, this.progress.thinkingLevel);
+		const lines = connectorLines(rows, { width, contentWidth, useFirst: false, wrap: false });
+		const footer = subagentFooterText(this.progress.usage, this.progress.model, this.progress.thinkingLevel, false, contentWidth);
 		if (footer) lines.push(footerLine(footer));
 		return lines;
 	}
+
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		if (!isLeftClick(event)) return undefined;
+		this.onToggle();
+		return { handled: true };
+	}
 }
 
-/** 完成态正文：候选/工作区信息 + 结论窗口 + 底行；点击整块打开只读结论弹窗。 */
+/** 完成态正文：候选/工作区信息 + 结论窗口 + 底行；点标题「查看结果」入口开弹窗，点其它位置就地切换展开。 */
 class ResultView extends CachedView {
 	private readonly result: SubagentResultLike;
 	private readonly state: SubagentPanelState;
@@ -122,13 +210,21 @@ class ResultView extends CachedView {
 	private readonly expanded: boolean;
 	private readonly body: string;
 	private readonly bodyVersion: number;
+	private readonly onToggle: () => void;
 
-	constructor(result: SubagentResultLike, state: SubagentPanelState, theme: ThemeLike, expanded: boolean) {
+	constructor(
+		result: SubagentResultLike,
+		state: SubagentPanelState,
+		theme: ThemeLike,
+		expanded: boolean,
+		onToggle: () => void,
+	) {
 		super();
 		this.result = result;
 		this.state = state;
 		this.theme = theme;
 		this.expanded = expanded;
+		this.onToggle = onToggle;
 		this.body = resultText(result);
 		this.bodyVersion = textVersion(this.body);
 	}
@@ -176,15 +272,15 @@ class ResultView extends CachedView {
 					: (line) => theme.fg("error", line),
 			useFirst: false,
 		}));
-		const footer = subagentFooterText(this.result.usage, this.result.model, this.result.thinkingLevel, this.expanded);
+		const contentWidth = contentWidthOf(width);
+		const footer = subagentFooterText(this.result.usage, this.result.model, this.result.thinkingLevel, this.expanded, contentWidth);
 		if (footer) lines.push(footerLine(footer));
 		return lines;
 	}
 
 	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
-		if (event.type === "wheel") return undefined;
-		if (event.type !== "press" || event.button !== "left") return undefined;
-		void showChildResultOverlay(this.result, clockText(this.state)).catch(() => {});
+		if (!isLeftClick(event)) return undefined;
+		this.onToggle();
 		return { handled: true };
 	}
 }
@@ -214,6 +310,13 @@ export function subagentPanel(): {
 					return subagentTitle(role, mark, state, mark.kind === "running", now, width);
 				},
 				() => task,
+				{
+					expanded: () => effectiveExpanded(state, context.expanded),
+					showResult: () => state.result !== undefined,
+					openResult: () => openResultFor(state),
+					toggleExpand: () => toggleLocalExpanded(state, context),
+					...(context.keyHint ? { keyHint: context.keyHint } : {}),
+				},
 			);
 		},
 
@@ -227,6 +330,7 @@ export function subagentPanel(): {
 			touchClock(state, options.isPartial);
 			const details = isSubagentDetails(result.details) ? result.details : undefined;
 			if (!details) {
+				state.result = undefined;
 				if (options.isPartial) {
 					state.mark = { kind: "running" };
 					return new LineView(() => "");
@@ -236,10 +340,18 @@ export function subagentPanel(): {
 			}
 			if (isSubagentProgress(details)) {
 				state.mark = progressMark(details);
-				return new RunningView(details, theme);
+				state.result = undefined;
+				return new RunningView(details, theme, () => toggleLocalExpanded(state, context));
 			}
 			state.mark = resultMark(details);
-			return new ResultView(details, state, theme, options.expanded);
+			state.result = details;
+			return new ResultView(
+				details,
+				state,
+				theme,
+				effectiveExpanded(state, context.expanded),
+				() => toggleLocalExpanded(state, context),
+			);
 		},
 	};
 }

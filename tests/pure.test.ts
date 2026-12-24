@@ -2098,6 +2098,104 @@ test("textVersion：LRU 不抖动（同一文本反复查询恒同号）+ 大量
 	assert.equal(typeof textVersion("fresh-after-churn"), "number");
 });
 
+test("子代理：任务默认 2 行预览与暗黄、路径缩短、底行窄屏防挤压", async () => {
+	const { taskLines } = await import("../extensions/ui-style.modules/subagent-block.ts");
+	const task = Array.from({ length: 10 }, (_, i) => `第 ${i + 1} 行任务说明`).join("\n");
+	const collapsedTask = taskLines(task, 80, { expanded: false });
+	const plainCollapsed = collapsedTask.map(stripAnsi);
+	const hintLine = plainCollapsed.find((line) => line.includes("还有"));
+	assert.ok(hintLine && /还有 \d+ 行/.test(hintLine), `2 行预览外应有隐藏行提示：${plainCollapsed.join("\n")}`);
+	const bodyRows = collapsedTask.slice(0, collapsedTask.indexOf(collapsedTask.find((l) => l.includes("还有")) ?? collapsedTask.length));
+	assert.equal(bodyRows.length, 2, "默认只显示 2 行任务内容");
+	assert.ok(!plainCollapsed.some((line) => line.includes("第 10 行")), "折叠时不应渲染全部任务");
+	assert.ok(collapsedTask[0]!.includes(sgr(TASK_TEXT_RGB)), "任务正文用暗黄 TASK_TEXT_RGB");
+	if (hintLine) {
+		const rawHint = collapsedTask[collapsedTask.indexOf(collapsedTask.find((l) => l.includes("还有"))!)];
+		assert.ok(rawHint.includes(sgr(PALETTE_MUTED)), "隐藏提示用 muted 色");
+	}
+
+	const expandedTask = taskLines(task, 80, { expanded: true });
+	assert.ok(expandedTask.some((line) => stripAnsi(line).includes("第 10 行")), "展开后应包含完整任务最后一行");
+	assert.ok(!expandedTask.some((line) => stripAnsi(line).includes("还有")), "展开后不应有隐藏行提示");
+	assert.equal(taskLines("短任务", 80, { expanded: false }).length, 1, "短任务不触发预览窗口");
+
+	const homePrefix = homedir().endsWith("/") ? homedir() : `${homedir()}/`;
+	const longPath = `${homePrefix}projects/deep/nested-directory/subagent-panel.ts`;
+	const pathRow = progressRows({
+		role: "researcher", status: "running", phase: "child",
+		current: { tool: "read", target: longPath },
+	}, 0, 36)[0]!;
+	const pathText = stripAnsi(pathRow.text);
+	assert.ok(pathText.includes("~") || pathText.includes("…"), `长路径应做 home 缩写或省略：${pathText}`);
+	assert.ok(pathText.endsWith("subagent-panel.ts"), `窄宽时路径应保末尾文件名：${pathText}`);
+	const pathLine = `${pathRow.mark} ${pathRow.text}`;
+	assert.ok(visibleWidth(pathLine) <= 36, `目标部分不能超过给定内容预算 36：${visibleWidth(pathLine)}`);
+
+	const usage = {
+		input: 1200, output: 340, cacheRead: 800, cacheWrite: 0, totalTokens: 2340, cacheHitRate: 0.4,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.0022 },
+	};
+	const narrowFooter = stripAnsi(subagentFooterText(usage, "provider/extremely-long-model-name-2026-preview", "medium", false, 40));
+	assert.ok(visibleWidth(narrowFooter) <= 40, `窄屏底行不应超宽：${visibleWidth(narrowFooter)}`);
+	assert.ok(narrowFooter.includes("40.0%") && narrowFooter.includes("340"), `窄屏底行必须保住 token 与命中率：${narrowFooter}`);
+});
+
+test("子代理：底行逐级降级顺序、命令/模式右截断、极窄路径左省略保尾且不超预算", () => {
+	const usage = {
+		input: 1200, output: 340, cacheRead: 800, cacheWrite: 0, totalTokens: 2340, cacheHitRate: 0.4,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.0022 },
+	};
+	const model = "provider/extremely-long-model-name-preview";
+	const thinking = "high";
+	const full = subagentFooterText(usage, model, thinking, true, undefined);
+	// 选一个宽度，使「完整放不下、只丢 extras 后放得下」
+	const withoutExtrasOnly = stripAnsi(subagentFooterText(usage, model, thinking, true, undefined))
+		.replace(/ · 总 [^ ]+ tok · 费用 \$[^ ]+$/, "");
+	const wStep1 = visibleWidth(withoutExtrasOnly);
+	assert.ok(visibleWidth(stripAnsi(full)) > wStep1, "夹具必须满足完整态超宽");
+	const step1 = stripAnsi(subagentFooterText(usage, model, thinking, true, wStep1));
+	assert.ok(step1.includes("high") && !step1.includes("费用") && !step1.includes("总 "), `第 2 步只能丢费用/总量，保留思考档：${step1}`);
+
+	// 第 3 步（丢思考档）应发生在缩模型名之前
+	const withoutThinkingOnly = step1.replace(/ · high/, "");
+	const wStep2 = visibleWidth(withoutThinkingOnly);
+	const step2 = stripAnsi(subagentFooterText(usage, model, thinking, true, wStep2));
+	assert.ok(!step2.includes("high") && step2.includes("extremely-long-model-name-preview"), `第 3 步只丢思考档、保留全模型名：${step2}`);
+
+	// 命令与模式即使以 ./、/、~ 开头也按文本右截断
+	const bashRow = progressRows({
+		role: "implementer", status: "running", phase: "child",
+		current: { tool: "bash", target: "./scripts/deploy-production.sh --region us-east-1" },
+	}, 0, 30)[0]!;
+	const bashText = stripAnsi(bashRow.text);
+	assert.ok(bashText.startsWith("当前：Bash · ./scripts/"), `bash 命令应保留开头右截断：${bashText}`);
+	assert.ok(bashText.endsWith("…"), `bash 命令截断应带末尾省略号：${bashText}`);
+	assert.ok(!bashText.includes("us-east-1"), `bash 命令不应走左省略保尾：${bashText}`);
+
+	const grepRow = progressRows({
+		role: "researcher", status: "running", phase: "child",
+		current: { tool: "grep", target: "/foo/bar/baz-pattern-name" },
+	}, 0, 28)[0]!;
+	assert.ok(stripAnsi(grepRow.text).startsWith("当前：Grep · /foo/bar"), `grep 模式右截断：${grepRow.text}`);
+
+	// 极窄内容预算下路径仍左省略保尾，且 mark + 空格 + text 不超预算
+	const home = homedir().endsWith("/") ? homedir() : `${homedir()}/`;
+	const longPath = `${home}projects/deep/directory/subagent-panel.ts`;
+	for (const contentWidth of [10, 14, 18, 22, 30, 40]) {
+		const row = progressRows({
+			role: "researcher", status: "running", phase: "child",
+			current: { tool: "read", target: longPath },
+		}, 0, contentWidth)[0]!;
+		const rowLine = `${row.mark} ${row.text}`;
+		assert.ok(visibleWidth(rowLine) <= contentWidth, `contentWidth=${contentWidth} 超预算：${visibleWidth(rowLine)} > ${contentWidth}`);
+		if (contentWidth >= 14) {
+			const target = stripAnsi(row.text).split(" · ")[1] ?? "";
+			assert.ok(!target.endsWith("…") || target.startsWith("…"), `窄路径应左省略而非右省略：${target}`);
+			if (contentWidth >= 22) assert.ok(target.endsWith(".ts"), `contentWidth=${contentWidth} 应保文件名末尾：${target}`);
+		}
+	}
+});
+
 test("子代理：新版单代理 details 校验、状态行、底行与候选摘要",  () => {
 	const strip = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
 	assert.equal(isSubagentDetails({ role: "scout", status: "queued", phase: "queued" }), true);
@@ -3310,11 +3408,12 @@ test("摘要块：压缩标题用压缩色 PALETTE_COMPACTION，分支摘要仍�
 	assert.ok(!branch.includes("177;142;250"), "不再用旧的紫色 ACCENT_VIOLET");
 });
 
-test("子代理：标题用注册工具色、任务行用警告色、成功/失败状态用成功绿/错误红",  () => {
+test("子代理：标题用注册工具色、任务行用暗黄、成功/失败状态用成功绿/错误红",  () => {
 	const title = subagentTitle("scout", { kind: "ok" }, { startedAt: 1_000, endedAt: 1_500 }, false);
 	assert.deepEqual(ACCENT_SUBAGENT, PALETTE_TOOL_REGISTERED, "子代理标题色 = 注册工具色");
 	assert.ok(title.includes(sgr(PALETTE_TOOL_REGISTERED)), `标题应用注册工具色：${JSON.stringify(title)}`);
-	assert.deepEqual(TASK_TEXT_RGB, PALETTE_WARN, "任务行 = 警告色");
+	assert.notDeepEqual(TASK_TEXT_RGB, PALETTE_WARN, "任务行暗黄应与当前操作亮黄箭头区分开");
+	assert.ok(TASK_TEXT_RGB.every((ch, i) => ch < PALETTE_WARN[i]!), `任务色应向黑压暗：${JSON.stringify(TASK_TEXT_RGB)}`);
 	const dim = (rgb: typeof PALETTE_OK) => mixRgb(rgb, [0, 0, 0], 0.25);
 	assert.ok(statusMarkText({ kind: "ok" }).includes(sgr(PALETTE_OK) + "✔"));
 	assert.ok(statusMarkText({ kind: "fail" }).includes(sgr(PALETTE_BAD) + "✘"));

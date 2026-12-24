@@ -111,6 +111,17 @@ function looksLikePath(text: string): boolean {
 }
 
 /**
+ * 目标字符串按路径还是文本排版（供已提取 target 的进度行等调用，与 toolTarget 同一套工具分类）：
+ * bash/powershell/codemode 命令与 grep/find 模式永远按文本；读/写/编辑/ls 按路径；未知工具看字符串形状。
+ */
+export function isPathTarget(toolName: string, text: string): boolean {
+	const name = toolName.toLowerCase();
+	if (name === "bash" || name === "powershell" || name === "codemode" || name === "grep" || name === "find") return false;
+	if (isCoreTool(name)) return true;
+	return looksLikePath(text);
+}
+
+/**
  * 一次工具调用的目标；没有可用目标时返回 undefined（标题与正文都不追加目标）。
  *
  * web 工具显式返回 undefined：`site:… lang:…` 这类 query 和 URL 可能很长，

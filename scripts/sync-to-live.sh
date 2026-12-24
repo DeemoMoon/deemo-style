@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # 把仓库里的 ui-style 扩展同步到本机 pi 的扩展目录。
+# 仅用于「复制部署」方式：若 settings.json 的 extensions 已直接指向仓库源码，
+# 不要再用本脚本（否则旧部署目录会被自动发现，造成两份实例同时加载）。
 #
 #   部署目录（<agent>/extensions/deemo-style）是**产物**，改动一律先回仓库。
 #   仓库 → 部署是单向的；这个脚本只负责下行。

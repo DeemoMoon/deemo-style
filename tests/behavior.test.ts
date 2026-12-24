@@ -4034,18 +4034,23 @@ test("subagent 单代理：任务完整换行、运行中标题高光覆盖状�
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer(fn) { resolver = fn; } });
 	const panel = resolver("subagent", () => undefined);
-	const task = "在某个目录里确认一个常量的值，用纯文本回答，不要表格。";
+	const task = "在某个目录里确认一个常量的值，用纯文本回答，不要表格，并补充详细边界说明。";
 	const args = { role: "reviewer", task };
 	const tool = new piMain.ToolExecutionComponent("subagent", "sub-task", args, {}, panel, { requestRender() {} }, "/tmp");
 	tool.markExecutionStarted();
 	const callLines = tool.render(40);
-	const taskText = callLines.map(strip).filter((line) => line.includes("「") || line.includes("」") || line.includes("确认一个常量") || line.includes("不要表格")).join("");
-	assert.ok(taskText.includes(TASK_WRAP_OPEN), "任务应带开引号");
-	assert.ok(taskText.includes(TASK_WRAP_CLOSE), "任务应带闭引号");
-	assert.ok(taskText.replace(/\s+/g, "").includes("在某个目录里确认一个常量的值"), "任务内容完整");
-	assert.ok(taskText.replace(/\s+/g, "").includes("不要表格。"), "任务结尾完整");
+	const previewTaskLines = callLines.map(strip).filter((line) => line.includes("⎿") || line.includes("还有") || line.includes("确认一个常量"));
+	assert.ok(previewTaskLines.some((line) => line.includes(TASK_WRAP_OPEN)), "任务应带开引号");
+	assert.ok(previewTaskLines.some((line) => line.includes("还有")), "长任务折叠时应有隐藏行提示");
+	assert.ok(!previewTaskLines.some((line) => line.includes("并补充详细边界说明")), "折叠时任务结尾不应挤进 2 行预览之外");
 	const rawTask = callLines.find((line) => strip(line).includes(TASK_WRAP_OPEN)) ?? "";
-	assert.ok(rawTask.includes(sgr(TASK_TEXT_RGB)), "任务应使用警告色");
+	assert.ok(rawTask.includes(sgr(TASK_TEXT_RGB)), "任务应使用暗黄 TASK_TEXT_RGB");
+	assert.ok(previewTaskLines.every((line) => visibleWidth(line) <= 40), "预览任务行不超宽");
+
+	tool.setExpanded(true);
+	const fullTaskText = tool.render(40).map(strip).join("\n");
+	assert.ok(fullTaskText.includes(TASK_WRAP_CLOSE) && fullTaskText.replace(/\s+/g, "").includes("并补充详细边界说明。"), "展开后必须能看到完整任务结尾");
+	assert.ok(!fullTaskText.split("\n").some((line) => line.includes("还有") && line.includes("展开")), "任务展开后无隐藏行提示");
 
 	tool.updateResult({
 		content: [{ type: "text", text: "" }],
@@ -4077,10 +4082,9 @@ test("subagent 单代理：任务完整换行、运行中标题高光覆盖状�
 	}
 });
 
-test("子代理结果弹窗：点击结果块打开只读结论，连点只开一次，滚轮不拦截", async () => {
+test("子代理点击交互：点查看结果开弹窗不展开，点任务/结论就地展开收起，运行中也能点开任务", async () => {
 	const { registerSubagentPanel } = await import("../extensions/ui-style.modules/subagent-panel.ts");
 	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
-	const { showChildResultOverlay } = await import("../extensions/ui-style.modules/subagent-result-overlay.ts");
 	let resolver;
 	registerSubagentPanel({ registerToolRenderer(fn) { resolver = fn; } });
 	const panel = resolver("subagent", () => undefined);
@@ -4092,46 +4096,81 @@ test("子代理结果弹窗：点击结果块打开只读结论，连点只开�
 		},
 	});
 	try {
-		const result = subagentResult({ output: "结论：单个子代理也要能点开弹窗。", usage: subagentUsage() });
-		const view = panel.renderResult(
-			{ content: [{ type: "text", text: "RAW" }], details: result, isError: false },
-			{ expanded: false, isPartial: false },
-			theme,
-			panelContext({ isPartial: false }),
+		const longTask = Array.from({ length: 12 }, (_, i) => `任务段落 ${i + 1} 说明文字`).join("\n");
+		const conclusion = Array.from({ length: 8 }, (_, i) => `结论第 ${i + 1} 行`).join("\n");
+		const tool = new piMain.ToolExecutionComponent(
+			"subagent", "sub-click", { role: "reviewer", task: longTask }, {},
+			panel, { requestRender() {} }, "/tmp",
 		);
-		const lines = view.render(100).map(strip);
-		view.render(100);
-		const press = view.handleMouse?.({
-			type: "press", button: "left", x: 4, y: 0, width: 100, height: lines.length,
+		tool.markExecutionStarted();
+		const click = (y, x, type = "click") => tool.handleMouse({
+			type, button: "left", x, y, width: 100, height: 30, screenX: x, screenY: y,
 		});
-		assert.deepEqual(press, { handled: true }, "点击结果块应打开弹窗");
-		assert.equal(
-			view.handleMouse?.({ type: "click", button: "left", x: 4, y: 0, width: 100, height: lines.length }),
-			undefined,
-			"同一次点击的 click 事件不应再开弹窗",
-		);
-		assert.equal(
-			view.handleMouse?.({ type: "wheel", wheelDelta: -1, x: 4, y: 0, width: 100, height: lines.length }),
-			undefined,
-			"滚轮应交给 Pi",
-		);
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		assert.equal(opened.length, 1, "只应打开一个弹窗");
-		const popup = opened[0].render(80).map(strip).join("\n");
-		assert.match(popup, /子代理 · reviewer/);
-		assert.match(popup, /结论：单个子代理也要能点开弹窗。/);
-		assert.doesNotMatch(popup, /RAW|候选提交|Worktree/);
 
-		overlayMod.setOverlayUiForTest({
-			onTerminalInput: () => () => {},
-			custom: async (factory) => {
-				opened.push(factory({ terminal: { rows: 30 } }, { fg: (_t, x) => x }, {}, () => {}));
-			},
+		// ① 运行中：默认任务只有预览；点非入口区域就地展开完整任务，不开弹窗
+		tool.updateResult({
+			content: [{ type: "text", text: "" }],
+			details: subagentProgress({ phase: "child", current: { tool: "read", target: "src/index.ts" } }),
+			isError: false,
+		}, true);
+		const runningLines = tool.render(100).map(strip);
+		assert.ok(runningLines.some((l) => l.includes("还有")), "运行中默认折叠长任务");
+		assert.doesNotMatch(runningLines.join("\n"), /查看结果/, "运行中不显示查看结果入口");
+		const pressResult = click(0, 4, "press");
+		assert.notDeepEqual(pressResult, { handled: true }, "press 不抢先处理，避免一次点击触发两次");
+		const taskRowY = runningLines.findIndex((l) => l.includes("⎿") || l.includes("「"));
+		assert.ok(taskRowY > 0, "应找到任务行");
+		assert.equal(click(taskRowY, 4)?.handled, true, "点击任务行切换就地展开");
+		const expandedRunning = tool.render(100).map(strip).join("\n");
+		assert.ok(expandedRunning.includes("任务段落 12 说明文字"), `运行中点击后应展开完整任务：${expandedRunning}`);
+		assert.equal(opened.length, 0, "就地展开不应打开弹窗");
+
+		// ② 完成后：标题带查看结果；点正文就地展开，点查看结果才开弹窗
+		const tool2 = new piMain.ToolExecutionComponent(
+			"subagent", "sub-final-click", { role: "reviewer", task: longTask }, {},
+			panel, { requestRender() {} }, "/tmp",
+		);
+		tool2.markExecutionStarted();
+		tool2.updateResult({
+			content: [{ type: "text", text: "RAW-FALLBACK" }],
+			details: subagentResult({ output: conclusion, usage: subagentUsage() }),
+			isError: false,
 		});
-		await showChildResultOverlay(result);
-		assert.equal(opened.length, 2, "直接调用也应打开弹窗");
-		await showChildResultOverlay(result);
-		assert.equal(opened.length, 2, "连点只应打开一个弹窗");
+		const clickAt = (y, x, type = "click") => tool2.handleMouse({
+			type, button: "left", x, y, width: 100, height: 40, screenX: x, screenY: y,
+		});
+		const folded = tool2.render(100).map(strip);
+		const titleY = folded.findIndex((l) => l.includes("查看结果"));
+		assert.ok(titleY >= 0, `完成态标题应含查看结果：${folded.slice(0, 3).join("\n")}`);
+		assert.ok(folded.some((l) => l.includes("还有")), "完成态默认折叠长任务和结论");
+		assert.ok(!folded.some((l) => l.includes("结论第 8 行")), "完成态折叠时结论在窗口内截断");
+
+		const bodyY = folded.findIndex((l) => l.includes("结论第 1 行"));
+		assert.ok(bodyY > 0);
+		assert.equal(clickAt(bodyY, 4)?.handled, true, "点结论正文就地展开");
+		const expandedText = tool2.render(100).map(strip).join("\n");
+		assert.ok(expandedText.includes("结论第 8 行") && expandedText.includes("任务段落 12 说明文字"), "就地展开后显示完整结论与完整任务");
+		assert.equal(opened.length, 0, "点正文不开弹窗");
+
+		// 点查看结果开弹窗，但不改变已展开/折叠状态（先折叠再点入口验证）
+		const bodyYAfter = tool2.render(100).map(strip).findIndex((l) => l.includes("结论第 1 行"));
+		clickAt(bodyYAfter, 4);
+		assert.ok(!tool2.render(100).map(strip).join("\n").includes("结论第 8 行"), "再次点正文切回折叠");
+		const titleRowText = tool2.render(100).map(strip)[titleY];
+		const entryX = visibleWidth(titleRowText.slice(0, titleRowText.indexOf("查看结果")) + "查看".length) + 1;
+		assert.equal(clickAt(titleY, entryX)?.handled, true, "点查看结果入口");
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		assert.equal(opened.length, 1, "只开一个弹窗");
+		assert.ok(!tool2.render(100).map(strip).join("\n").includes("结论第 8 行"), "打开弹窗不改变折叠状态");
+		const popup = opened[0].render(80).map(strip).join("\n");
+		assert.match(popup, /结论第 1 行[\s\S]*结论第 8 行/);
+		assert.doesNotMatch(popup, /RAW-FALLBACK/);
+		assert.equal(clickAt(bodyY, 4, "wheel"), undefined, "滚轮交还 Pi");
+
+		// ③ 窄屏：标题入口按宽度降级或隐藏，不产生超宽行、不报错
+		for (const w of [16, 24, 32]) {
+			for (const line of tool2.render(w)) assert.ok(visibleWidth(line) <= w, `width=${w} 超宽：${visibleWidth(line)}`);
+		}
 	} finally {
 		overlayMod.setOverlayUiForTest(undefined);
 	}

@@ -1,7 +1,8 @@
 # ui-style.modules
 
-`../ui-style.ts` 的实现代码。仓库入口仍是 `extensions/ui-style.ts`；本机同步部署时映射为
-`<agent-dir>/extensions/deemo-style/index.ts`（pi 只认 `extensions/*.ts` 和
+`../ui-style.ts` 的实现代码。仓库入口仍是 `extensions/ui-style.ts`（三种加载方式三选一：
+`settings.json` 的 `extensions` 直挂本文件、`pi install` 本包、或用 `scripts/sync-to-live.sh`
+复制映射为 `<agent-dir>/extensions/deemo-style/index.ts`；pi 只认 `extensions/*.ts` 和
 `extensions/<dir>/index.ts`；本目录**故意**没有 `index.ts` / `package.json`，
 所以不会被当成第二个扩展加载）。
 
@@ -23,7 +24,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `theme-palette.ts` | **统一色板注入**：`applyThemePalette(theme)` / `restoreThemePalette()` 把新色板写进/还原 pi `Theme` 的 `fgAnsi`/`bgAnsi` token（主色、唯一灰、状态三色、`md*`、`userMessageText/Bg`）；`setupThemePalette(pi)` 把它接到 `session_start` 注入 / `session_shutdown` 还原，由独立 `FEATURES.themePalette` 控制（与用户消息样式解耦）。用户金是唯一深/浅双值色（`userColorFor(theme.appearance)`；其余 token 单值）；复用 `patchMapSlots` 槽位记账、多个 Theme 实例逐个还原；token 清单由 `themePaletteFgTokens` / `themePaletteBgTokens` 的键派生，`refreshThemePalette` 只在 token 表（`fgAnsi`/`bgAnsi`，随 Theme 实例一起新建）变化时重写——pi 的 `ui.theme` 是稳定代理，换主题时对象不变，按它判重会漏刷 |
 | `block-clock.ts` | **块时钟**：`BlockClock` / `getTimerState`（只存时间戳，耗时渲染时现算；`TimerState` 为内部别名）、`touchClock`（幂等打点）、`clockElapsedMs` / `clockText` / `execClockText` / `liveClockText`（首帧阈值 + 定格）、`liveTitle` / `blockTitle`（统一块标题） |
 | `block-header.ts` | **共享块标题视图**：`BlockHeaderView`（带缓存，每帧现取耗时/行数，running 时整行扫光）、`layoutBlockHeader`（决定标题片段、错误标记和可点击入口是否放得下）、`blockHeaderLine`（按布局拼行、不改类别色）。工具 target 不在标题重复，而由内容窗口渲染 |
-| `tool-target.ts` | **工具 target 取数（纯逻辑）**：`toolTarget`（按工具名 + args 取路径 / 命令首行 / pattern，未知工具回退首个非空字符串参数，web 显式不给 target）、`targetText`（路径 home 缩写 + 左省略保末尾、自由文本折叠空白 + 右截断，用于 `⎿` 内容首部）、`toolDisplayName`（已知工具的统一显示名，未知工具保留原名）、`toolAccent` / `isCoreTool`（内置工具族 vs 注册工具族） |
+| `tool-target.ts` | **工具 target 取数（纯逻辑）**：`toolTarget`（按工具名 + args 取路径 / 命令首行 / pattern，未知工具回退首个非空字符串参数，web 显式不给 target）、`isPathTarget`（进度行等已提取 target 复用的路径/文本判定）、`targetText`（路径 home 缩写 + 左省略保末尾、自由文本折叠空白 + 右截断，用于 `⎿` 内容首部）、`toolDisplayName`（已知工具的统一显示名，未知工具保留原名）、`toolAccent` / `isCoreTool`（内置工具族 vs 注册工具族） |
 | `text-preview.ts` | **纯文本处理**：`takeTail`（字符/字节、按行/按 SGR/代理对对齐）、`normalizeNewlines` / `oneLine` / `shortenTail` / `countTextLines` |
 | `connector-text.ts` | **⎿ 连接符拼行**：`connectorLines` 按宽度换行或截断，拼缩进、连接符和可选 hang 前缀 |
 | `text.ts` | 数字/时长格式化（`formatDuration` / `formatPanelDuration` / `formatTokens` / `trimZero`）、上下文占用缓存（`contextUsageCached`）、`promptTokens` / `cacheHitRateFromTotals`、工具输出取文本（`resultOutput` + 按对象缓存）、宽度与 LRU 工具（`fitToWidth` / `lruGet` / `lruSet` / `truncateBold`）、`setText`。**不含**预览/取尾、块时钟、连接符拼行（已拆） |
@@ -41,14 +42,14 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `panel-kit.ts` | **普通工具块生命周期**：`createToolPanel` 负责目标、计时、调用区/结果区、空态与行数。运行时调用区挂载正文，partial 只更新同一个窗口；完成时结果区接管。折叠 partial 只清洗尾部 8 Ki 字符，行窗口交给 `content-window.ts` |
 | `subagent-data.ts` | 单子代理**数据层**：progress/result 形状与运行期校验、标题/状态标记/阶段状态行/底行/候选摘要纯函数；只接受单代理 details，旧并行/链式形状退回文本 |
 | `summary-blocks.ts` | **压缩摘要 / 分支摘要块**（原型补丁）：统一图标 + 标题色按块区分（压缩 `PALETTE_COMPACTION`、分支摘要 `PALETTE_SUMMARY`）+ `⎿` 统一 4 行内容窗口 + 全文展开；压缩标题带可信的 before/after token 与减少百分比，另有压缩中指示（widget，「压缩中 + 扫光 + 耗时」，提示用警告色） |
-| `subagent-block.ts` | 单子代理行拼装：完整警告色「任务」、统一正文窗口与底行连接符；任务与正文分别由标题/结果视图组合 |
+| `subagent-block.ts` | 单子代理行拼装：暗黄「任务」（默认 2 行预览 + `hiddenLinesHint` 提示，展开全文）、统一正文窗口与底行连接符；任务与正文分别由标题/结果视图组合 |
 | `result-overlay.ts` | 共享只读结果弹窗（鼠标/键盘/滚轮、会话及失败清理）；结构化 Search / Fetch 入口通过现有 Widget 或 Footer 提供的公开 `TUI.mode` 确认鼠标路由 |
 | `subagent-result-overlay.ts` | 单子代理结论 / 失败原因弹窗适配 |
 | `codemode-display.ts` | `Codemode` 子调用进度适配：读取 Pi 推送的 `details.calls`，用共享正文窗口显示状态，已知工具沿用统一显示名，完成后交回最终结果 |
 | `status-display.ts` | **结构化工具块共享状态层**：统一状态行对齐、状态符号/旋转节拍/配色、已知耗时和展开诊断，并通过 `ToolBodyView` 的预格式化行模式复用连接符与缓存；`createStatusPresentation` 统一标题摘要、结果入口与弹窗失败回退。Search / Fetch 只各自解释自己的数据契约 |
 | `web-search-display.ts` | `web_search` 公开展示数据适配：读取 v1 展示数据 `SearchDetails`，映射引擎状态、首次出现顺序和最终交付结果 |
 | `web-fetch-display.ts` | `web_fetch` 公开展示数据适配：读取 v1 展示数据 `FetchDetails`，映射逐 URL 状态、请求顺序、交付/失败/省略统计和最终交付正文 |
-| `subagent-panel.ts` | **单子代理面板外壳**：标题 + 黄色任务、运行中阶段/活动与底行视图、完成态结论/候选/worktree 与底行视图、点击只读弹窗和渲染器注册；并行/链式窗口与旧块缓存已删除 |
+| `subagent-panel.ts` | **单子代理面板外壳**：标题（终态含「查看结果」入口）+ 暗黄任务预览/全文、运行中阶段/活动与底行视图、完成态结论/候选/worktree 与底行视图；点入口开只读弹窗、点其它位置就地切换任务与结论展开（复用 self shell 内展开同步）；并行/链式窗口与旧块缓存已删除 |
 | `edit-preview.ts` | edit 工具的**执行中 diff 预览**：按 Pi 1.11 的原样优先规则只读选择路径、精确/fuzzy 匹配、唯一命中/重叠检查、带行号 diff（`+` / `-` 行用成功 / 错误色）；独立成模块便于单测 |
 | `render-stats.ts` | **助手消息的渲染行数统计**：按消息时间戳记账（有界 200 条）、同毫秒用仲裁序号取最新；读者是 `reading.ts`（整轮结束后要不要跳回回复开头）。拆出来是因为**读者在别的模块** |
 | `thinking-preview.ts` | **思考块**：计时记录（`<timestamp>:<runIndex>`，上限 500）、折叠态预览视图（⎿ + 统一 4 行窗口 + 可选顶部提示，跨 `updateContent` 复用实例）、标题（思考中… / 思考 + 时钟 + 正文行数）；`applyThinkingHeaders` 把 pi 的单行标签换成这套，补丁本体仍在 `assistant.ts` |

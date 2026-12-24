@@ -26,7 +26,7 @@ import {
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 // 消息块（原型补丁）没有 ToolRenderContext 的 keyHint：提示句式走 pi-shapes 的
-// hiddenLinesHint（内部退回包里的实现，vendored 部署下与 pi 同实例）。
+// hiddenLinesHint（内部用包里的实现；Pi 加载器将包映射到宿主实例，任一单一加载方式均同实例）。
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import {
 	ICON_SKILL,
