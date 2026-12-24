@@ -38,7 +38,7 @@ pi -e /path/to/deemo-style
 `deemo-style/index.ts`，`extensions/ui-style.modules/` 映射为 `deemo-style/ui-style.modules/`：
 
 ```bash
-bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 308 个用例
+bash tests/run.sh                    # 静态检查 + 类型检查(有 tsc 时) + 全量用例
 bash scripts/sync-to-live.sh         # dry-run：exit 0=一致 / 2=有差异
 bash scripts/sync-to-live.sh --apply # 备份 → 覆盖 → 逐文件校验 → 写 deemo-style/.deployed-from-ui-style
 # 然后在 pi 里 /reload
@@ -132,12 +132,12 @@ pi install C:\Users\<你>\Downloads\deemo-style
 | `alt+r` | 打开工具 / 技能 / 扩展 / MCP 面板 |
 | `alt+h` / `/history` | 打开/关闭历史问答视图（`n`/`p` 跳上/下一轮，`a` 切全部/最近 60 轮，`g`/`G` 首尾）；相对文件链接按会话工作目录解析，链接目标显示遵循 `markdown.showLinkUrls` |
 | `alt+c` | 打开/关闭兼容性自检面板（滚动：`↑↓` `PgUp`/`PgDn` `g`/`G`，`Esc` 关闭） |
-| 面板内 `Tab` / `↑↓` | 切换焦点行（会话名 / 模型 / 思考强度） |
-| 面板内 `Enter` | 会话名 → 改名；模型/思考 → 打开下拉列表 |
-| 面板内 `←→` | 快速切换模型 / 思考档位 |
-| 面板内 `r` | 重新取一次数据快照 |
-| 面板内 `Esc` | 关闭（下拉打开时先收起下拉） |
-| 面板内鼠标 | 点行聚焦、点模型/思考的值展开下拉、点 `‹ ›` 快切、双击会话名改名、滚轮滚动 |
+| `alt+i` 内 `Tab` / `↑↓` | 切换焦点行（会话名 / 模型 / 思考强度） |
+| `alt+i` 内 `Enter` | 会话名 → 改名；模型/思考 → 打开下拉列表 |
+| `alt+i` 内 `←→` | 快速切换模型 / 思考档位 |
+| `alt+i` 内 `r` | 重新取一次数据快照 |
+| `alt+i` 内 `Esc` | 关闭（下拉打开时先收起下拉） |
+| `alt+i` 内鼠标 | 点行聚焦、点模型/思考的值展开下拉、点 `‹ ›` 快切、双击会话名改名、滚轮滚动 |
 
 面板里的修改通过 Pi 的 setter（`setModel` / `setThinkingLevel` / `setSessionName`）应用到当前会话。Pi 会按其规则在会话记录中保存变更，不会因此改写 `settings.json` 里的全局默认值。
 
@@ -215,102 +215,22 @@ git tag v<版本> && git push origin v<版本>
 ## 目录结构
 
 ```
-extensions/ui-style.ts                入口
-extensions/ui-style.modules/
-  ansi.ts           ANSI / 控制字符清洗（stripAnsi / cleanText / hasVisibleText / stripBom）
-  theme.ts          FEATURES 开关 / 对齐 / 配色 / 图标 / 连接符 / 颜色基元
-  theme-palette.ts  统一色板注入（apply/restore；独立 FEATURES.themePalette 开关接线）
-  motion.ts         动画层：节拍 / 缓存粒度 / 观感参数 + 标题扫光
-  block-clock.ts    块时钟（计时状态 + 耗时/标题展示口径）
-  text.ts           数字/时长格式化、上下文缓存、工具输出、宽度与 LRU 工具
-  text-preview.ts   取尾（字符·字节·行·SGR 对齐） / 换行归一 / 行数
-  connector-text.ts ⎿ 连接符拼行（换行/截断）
-  content-version.ts 内容版本号（缓存键用，有界 LRU + 内容哈希）
-  content-window.ts 统一块内容窗口（运行尾 4 / 完成提示 + 3 / 展开全文）
-  tail.ts           按宽度缓存（CachedView / WidthKeyCache）
-  path-text.ts      路径显示（home 缩写、从左侧截断）
-  block-header.ts   共享块标题视图（身份 + 时钟 + 正文行数；target 不重复进标题）
-  tool-target.ts    工具 target 取数与内容首部格式化（路径 / 命令首行 / pattern / 未知工具首参数）
-  prototype-patch.ts 补丁槽位接缝（原型/共享对象字段 + 主题 token）
-  compaction-state.ts 压缩原因（manual/threshold/overflow）与文案
-  pi-shapes.ts      pi 外部契约的形状镜像（usage / 工具渲染上下文 / keyHint）
-  （无 barrel：共享层 18 个模块由消费者直接 import）
-  levels.ts         思考档位（顺序 / 模型能力过滤）
-  context-bar.ts    上下文色条 + 档位阈值
-  session-stats.ts  会话统计口径（token / 费用 / 缓存 / 用时）
-  skill-status.ts  分支已载与系统提示启用的共享技能口径 + 状态栏计数
-  context-panel.ts   上下文占用面板（`/context` 命令）+ 注册
-  context-panel-view.ts 上下文面板纯逻辑（七类/可选 upstream、格子分配、明细）
-  context-contract.ts   /context 七类与 upstream 的唯一分类契约（key/顺序/标签/颜色）
-  context-capture.ts    /context 捕获状态机（请求/原始 usage/消息/失败重置）
-  context-snapshot.ts 发送前请求快照解析、字符估算与实报校准
-  resources-panel.ts 工具/技能/扩展/MCP 面板（`alt+r`）+ 注册
-  resources-evidence.ts 资源面板宿主证据 adapter（工具/扩展/MCP/分支/系统提示）
-  resources-panel-view.ts 资源面板纯逻辑（分支调用 / 技能分组 / 窄屏排版）
-  panel-views.ts    工具块正文视图（⎿ 窗口、ls 圆角框）与标题/正文组合
-  panel-kit.ts      普通工具块生命周期（调用区/结果区、计时、正文与空态）
-  panels.ts         本地与 web 工具的取数、配置和渲染器注册
-  edit-preview.ts   edit 工具的执行中 diff 预览（与 pi edit 语义对齐）
-  render-stats.ts   助手消息的渲染行数统计（reading.ts 跳回开头时读）
-  thinking-preview.ts 思考块：计时 / 折叠预览 / 标题
-  assistant.ts      助手消息（原型补丁）
-  user-message.ts   用户消息（原型补丁 + markdown 变换）
-  skill-banner.ts   技能横幅（原型补丁）
-  bash-exec.ts      `!` 命令框（原型补丁）
-  summary-blocks.ts 压缩 / 分支摘要块（原型补丁 + 压缩中指示）
-  subagent-data.ts  单子代理数据层（纯函数，可单测）
-  subagent-block.ts 单子代理行拼装（任务 / 正文窗口 / 底行）
-  subagent-panel.ts 单子代理面板外壳 / 渲染器注册
-  result-overlay.ts         共享只读结果弹窗
-  subagent-result-overlay.ts 单子代理结论 / 原因弹窗适配
-  codemode-display.ts       Codemode 子调用进度适配
-  status-display.ts         结构化工具块的共享状态行、标题摘要与结果入口
-  web-search-display.ts     搜索状态与最终交付结果适配
-  web-fetch-display.ts      抓取逐 URL 状态与最终交付结果适配
-  editor.ts         输入框 + 工作中动画
-  tps-estimator.ts  输出估算（多语字符基线 + 按模型校准）、近窗测速、整轮平均与首字延迟
-  infobar.ts        输入框上方信息条
-  statusline.ts     输入框下方状态栏
-  git-status-poller.ts 状态栏 git 状态轮询（缓存 / TTL / 失败退避 / 旧 cwd 与 dispose）
-  resource-scan.ts  启动资源扫描（提示词文件 / 技能 / 扩展）
-  resource-patterns.ts 资源匹配纯逻辑（settings 规则 / pathKey / 平台判断）
-  resource-cache.ts 按 cwd 缓存启动资源，供启动页和状态栏使用
-  startup-view.ts   启动页渲染（logo + 清单）
-  startup.ts        启动页生命周期
-  overlay.ts        overlay 基建（浮层外框 / 滚动 / 导航键）
-  panel-chrome.ts   浮窗共享 chrome（外框 / 滚动 / 宽度 / 正文前缀几何）
-  compat-check.ts   兼容性自检（alt+c）：探测私有零件、能力接缝与 feature 安装计划
-  pi-host.ts        pi 私有运行时接缝（原型 / 私有字段 / Theme token / 布局树 / 能力计划）
-  info-panel.ts     会话信息面板（alt+i，组件与交互）
-  info-panel-view.ts 信息面板的数据与纯渲染层（纯函数 / panel 自有统计 collector）
-  info-panel-dropdown.ts 下拉的纯逻辑（选项生成 / 过滤 / 可见行数）
-  info-panel-mouse.ts    鼠标命中分类（坐标换算 → 动作，纯函数）
-  reading.ts        长回复结束后跳回开头
-  markdown-theme.ts 主题取色 + Markdown 主题拼装（弹窗正文共用的渲染适配）
-  history-view.ts   历史问答视图：条目 → 轮（纯逻辑，可单测）
-  history-panel.ts  历史问答视图面板（alt+h / /history）
-  command-labels.ts `/` 命令菜单的中文描述（官方补全器扩展点）
-  lifecycle.ts      原型补丁的 session 生命周期
-  extension.ts      默认导出：按 FEATURES 注册一切
-```
-
-仓库根目录还有：
-
-```
-tests/                         308 个用例（pure 159 + behavior 149）+ static-check.mjs + run.sh
+extensions/ui-style.ts        扩展入口
+extensions/ui-style.modules/  按功能拆分的模块（共享层 + 各块 / 面板；模块表见 extensions/ui-style.modules/README.md）
+tests/                        pure/behavior 测试 + static-check.mjs + run.sh
 scripts/
-  lib/pi-package.sh            找 pi 包目录与依赖目录（run.sh 与 smoke.sh 共用）
-  smoke.sh                     测试 + 干净 agent 目录安装 + 真实加载
-  sync-to-live.sh              仓库 → ~/.pi/agent/extensions/deemo-style/（默认 dry-run）
-  check-drift.sh               仓库 ⇄ 部署目录一致性
-  hooks/pre-commit             提交前跑 tests/run.sh
-docs/
-  adr/                         架构决策记录（补丁槽位接缝 / 无 barrel / 模型切换状态 / 浮窗布局）
-  agents/                      给 agent 的仓库约定（issue tracker / triage 标签 / 域文档）
-.scratch/                       工单与 spec（本地 markdown tracker，见 docs/agents/issue-tracker.md）
-GLOSSARY.md                    这套代码里自造概念的固定叫法
-CHANGELOG.md                   更新说明（版本靠 git tag 表达）
+  lib/pi-package.sh           找 pi 包目录与依赖目录（run.sh / smoke.sh 共用）
+  sync-to-live.sh             仓库 → ~/.pi/agent/extensions/deemo-style/（默认 dry-run）
+  check-drift.sh              仓库 ⇄ 部署目录一致性
+  smoke.sh                    测试 + 干净 agent 目录安装 + 真实加载
+  hooks/pre-commit            提交前跑 tests/run.sh
+docs/                         ui-style-contract.md + adr/ + agents/
+.scratch/                     进行中的工单与 spec（完结后清理，历史在 git）
+GLOSSARY.md                   自造概念术语表
+CHANGELOG.md                  更新说明（版本靠 git tag 表达）
 ```
+
+`.scratch/` 只放进行中的工单 / spec，完结后清理（历史在 git）；规范入口见 `docs/agents/issue-tracker.md`。
 
 ## 测试
 

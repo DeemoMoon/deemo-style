@@ -245,20 +245,7 @@ function restoreSelectListThemes(): void {
 	}
 }
 
-/** pi 缺少 CustomEditor 导出时仅作为加载期占位；安装计划会阻止实例注册。 */
-class FallbackEditor {
-	borderColor: (text: string) => string = (text) => text;
-	constructor(..._args: unknown[]) {}
-	render(_width: number): string[] { return []; }
-	handleMouse(_event: TuiMouseEvent): TuiMouseEventResult | undefined { return undefined; }
-	setPaddingX(_padding: number): void {}
-	getText(): string { return ""; }
-	["setText"](_text: string): void {}
-	["handleInput"](_data: string): void {}
-	invalidate(): void {}
-}
-
-const EditorBase = (Pi.CustomEditor ?? FallbackEditor) as typeof FallbackEditor;
+const EditorBase = Pi.CustomEditor!;
 
 class RoundedEditor extends EditorBase {
 	/** 主题的默认边框色（off / 未知档位用它 → 在 system 主题下就是终端配色）。 */

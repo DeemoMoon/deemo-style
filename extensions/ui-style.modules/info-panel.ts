@@ -51,7 +51,7 @@ import {
 	preservedIndex,
 	dropdownCapacity,
 } from "./info-panel-dropdown.ts";
-import { classifyPanelMouse } from "./info-panel-mouse.ts";
+import { classifyPanelMouse, dropdownInnerWidth } from "./info-panel-mouse.ts";
 import { supportedThinkingLevels } from "./levels.ts";
 import { FRAME_EXTRA, clampScroll, framePanel } from "./panel-chrome.ts";
 
@@ -102,7 +102,7 @@ class SessionInfoPanel implements Component {
 	/** 箭头列（下拉打开时用来算 x 偏移） */
 	private hits: { field?: EditableField; arrowsCol?: number; valueCol?: number }[] = [];
 	/**
-	 * 刚切换成功的模型（**渲染状态**，规则在 `reconcileModel` 里；见工单 05 的结论）。
+	 * 刚切换成功的模型（**渲染状态**，规则在 `reconcileModel` 里）。
 	 * `ctx.model` 是实时值，但在 setModel 落地的同一 tick 里可能还是旧值；
 	 * 记一份本地权威值，等 ctx 追上后自动失效，避免"按 → 一直停在同一个模型"。
 	 */
@@ -195,13 +195,6 @@ class SessionInfoPanel implements Component {
 		};
 	}
 
-	/** 下拉内部宽度（两边留白 + 边框） */
-	private dropdownInner(inner: number): number {
-		// 内容区 = inner - (左右各 DROPDOWN_PAD + 两边边框 + 两个内空格)
-		// = inner - 6；dropdownLines 的 total 也按这个值算，保证顶/中/底等宽。
-		return Math.max(1, inner - DROPDOWN_PAD * 2 - 2);
-	}
-
 	/**
 	 * 把 SelectList 渲染成"带框的一小段内容行"：
 	 * 顶边 + 选中项 + 底边（底边里嵌操作提示和位置）。
@@ -209,7 +202,9 @@ class SessionInfoPanel implements Component {
 	private dropdownLines(inner: number): string[] {
 		const state = this.dropdown;
 		if (!state) return [];
-		const boxInner = this.dropdownInner(inner);
+		// 内容区 = inner - (左右各 DROPDOWN_PAD + 两边边框 + 两个内空格)
+		// = inner - 6；dropdownLines 的 total 也按这个值算，保证顶/中/底等宽。
+		const boxInner = dropdownInnerWidth(inner);
 		const body = state.list.render(boxInner);
 		const total = boxInner + DROPDOWN_PAD * 2 + 2;
 		const left = " ".repeat(DROPDOWN_PAD);
@@ -821,7 +816,7 @@ function currentGitBranch(cwd: string): Promise<string | undefined> {
 }
 
 /** 打开信息面板（命令与快捷键共用）。 */
-export async function showSessionInfoPanel(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
+async function showSessionInfoPanel(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
 	if (ctx.mode !== "tui") return;
 
 	// Git 分支名：打开面板时取一次（非仓库/失败 → undefined，行显示 --）。

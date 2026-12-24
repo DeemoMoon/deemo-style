@@ -147,8 +147,8 @@ function dfsCycle(file) {
 for (const f of files) if ((color.get(f) ?? 0) === 0) dfsCycle(f);
 
 // ---- 文档一致性（retro 2026-12-12）-----------------------------------------
-// 本轮出现 4 次「文档里的数字/清单与代码脱节」，全部靠人工评审抓到。把机械可判的
-// 三类钉住：用例数、目录结构清单、颜色字面量唯一出处。
+// 只钉有防回归价值的约束：共享层声明、颜色字面量唯一出处、旧色名禁用。
+// 不在 README 硬编码用例数或逐文件目录树（每次增删测试/移动模块都要手改文档）。
 const docsProblems = [];
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const readDoc = (rel) => {
@@ -159,31 +159,7 @@ const readDoc = (rel) => {
 	}
 };
 
-// 1) README 写的用例数 = tests/*.test.ts 里 test( 的条数
-const testDir = fileURLToPath(new URL("./", import.meta.url));
-let testCount = 0;
-for (const name of readdirSync(testDir).filter((n) => n.endsWith(".test.ts"))) {
-	testCount += [...readFileSync(join(testDir, name), "utf8").matchAll(/^test\(/gmu)].length;
-}
-const rootReadme = readDoc("README.md");
-for (const m of rootReadme.matchAll(/(\d+)\s*个用例/gu)) {
-	if (Number(m[1]) !== testCount) {
-		docsProblems.push(`README.md: 写「${m[1]} 个用例」，实际 ${testCount}`);
-	}
-}
-
-// 2) 根 README 的目录结构清单 = 实际模块文件（漏列/多列都报）
-const listed = new Set();
-const structure = rootReadme.match(/```\nextensions\/ui-style\.ts[\s\S]*?```/u)?.[0] ?? "";
-for (const m of structure.matchAll(/^ {2}([a-z0-9-]+\.ts)\s/gmu)) listed.add(m[1]);
-for (const file of files) {
-	if (!listed.has(file)) docsProblems.push(`README.md: 目录结构里漏了 ${file}`);
-}
-for (const file of listed) {
-	if (!files.includes(file)) docsProblems.push(`README.md: 目录结构里列了不存在的 ${file}`);
-}
-
-// 3) modules/README 的「共享层 N 个」= 那一段里列出的、实际存在的模块数
+// 1) modules/README 的「共享层 N 个」= 那一段里列出的、实际存在的模块数
 const modulesReadme = readDoc("extensions/ui-style.modules/README.md");
 const sharedDecl = modulesReadme.match(/共享层是\s*(\d+)\s*个/u);
 if (sharedDecl) {
@@ -204,7 +180,7 @@ if (sharedDecl) {
 	}
 }
 
-// 4) 同一个颜色字面量不许出现在两个以上模块文件里（唯一出处是 theme.ts）
+// 2) 同一个颜色字面量不许出现在两个以上模块文件里（唯一出处是 theme.ts）
 const colorOwners = new Map();
 for (const file of files) {
 	for (const m of sources.get(file).matchAll(/\\x1b\[(?:38|48);2;\d+;\d+;\d+m/gu)) {
@@ -220,7 +196,7 @@ for (const [literal, owners] of colorOwners) {
 	}
 }
 
-// 5) 旧色常量 / 旧名字不得再被引用（ticket 11 契约收缩）：唯一颜色来源只剩
+// 3) 旧色常量 / 旧名字不得再被引用：唯一颜色来源只剩
 //    `PALETTE_*` 与主题层「装饰/图表色」的 Rgb 常量。按整词匹配，`PALETTE_MUTED` /
 //    `CARMINE_ON_DARK_RGB` 这类新名不会被误伤（下划线是词字符）。
 const OLD_COLOR_NAMES = [
@@ -262,5 +238,5 @@ if (problems.length > 0 || unusedImports.length > 0 || cycles.length > 0 || docs
 }
 console.log(
 	`静态检查通过：${files.length} 个模块，没有「用了别的模块的导出却没 import」、未使用的 import 或循环依赖；` +
-		`文档一致性通过（${testCount} 个用例、目录结构清单、共享层计数、颜色字面量唯一出处）`,
+		`文档一致性通过（共享层计数、颜色字面量唯一出处、旧色名禁用）`,
 );

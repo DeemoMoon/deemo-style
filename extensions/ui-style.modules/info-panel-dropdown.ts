@@ -16,7 +16,7 @@ import type { ModelLike, SessionInfoView } from "./info-panel-view.ts";
 import { DROPDOWN_MAX_VISIBLE, modelKey } from "./info-panel-view.ts";
 
 /** `SelectList` 吃的最小项形状（与 pi-tui 的 `SelectItem` 同构，但不必依赖它）。 */
-export interface DropdownItem {
+interface DropdownItem {
 	value: string;
 	label: string;
 	/** 右侧的灰色说明（provider / 上下文窗口 / 推理标记，或思考档位的中文名）。 */

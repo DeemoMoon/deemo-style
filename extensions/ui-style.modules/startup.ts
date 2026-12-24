@@ -1,7 +1,7 @@
 /**
  * 十二、启动页（logo + 上下文 / 技能 / 扩展资源清单）——**只剩生命周期接线**。
  *
- * 三件事已经各归其位（工单 04）：
+ * 三件事已经各归其位：
  *   - 扫描（读盘 / 解析 settings / 技能树及已安装包的扩展）→ `resource-scan.ts`
  *   - 按 cwd 和项目可信状态缓存扫描 → `resource-cache.ts`
  *   - logo 与清单的渲染、`StartupHeader` → `startup-view.ts`

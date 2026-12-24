@@ -13,7 +13,7 @@ import { blockTitle } from "./block-clock.ts";
 import { shimmerFrame } from "./motion.ts";
 import { CachedView } from "./tail.ts";
 
-export interface BlockHeaderSpec {
+interface BlockHeaderSpec {
 	/** 前缀图标；"" 或 undefined 表示不带。 */
 	icon?: string;
 	label: string;
@@ -30,7 +30,7 @@ export interface BlockHeaderParts {
 }
 
 /** 降级后实际画出来的标题内容。 */
-export interface BlockHeaderLayout {
+interface BlockHeaderLayout {
 	clock?: string;
 	lines?: string;
 	summary?: string;
@@ -38,7 +38,7 @@ export interface BlockHeaderLayout {
 	errorMark?: true;
 }
 
-export interface BlockHeaderRenderOptions {
+interface BlockHeaderRenderOptions {
 	/** running 时整行扫光（需要 startedAt）。 */
 	running: boolean;
 	startedAt?: number;

@@ -10,7 +10,7 @@ export interface McpToolSource {
 	member: string;
 }
 
-export interface ResourceEvidence {
+interface ResourceEvidence {
 	entries: readonly unknown[] | undefined;
 	systemPrompt: string | undefined;
 	/** 仅列能从当前运行时核实的扩展，不能当作完整名单。 */

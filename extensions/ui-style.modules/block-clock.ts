@@ -34,7 +34,7 @@ export interface BlockClock {
 }
 
 /** 面板计时状态（各面板的附加字段由子接口补上）。 */
-export type TimerState = BlockClock;
+type TimerState = BlockClock;
 
 export function getTimerState(context: { state: unknown }): TimerState {
 	if (!context.state || typeof context.state !== "object") {

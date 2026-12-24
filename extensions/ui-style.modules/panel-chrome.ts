@@ -10,12 +10,12 @@ import { fitToWidth } from "./text.ts";
 /** 边框 + 左右各一列内边距。 */
 export const FRAME_EXTRA = 4;
 /** 终端太窄时留出的余量（避免贴边）。 */
-export const TERMINAL_MARGIN = 4;
+const TERMINAL_MARGIN = 4;
 /** framePanel 的正文行前缀 “│ ” 占 2 列；鼠标坐标是整行坐标，要补上它。 */
 export const ROW_PREFIX_WIDTH = 2;
 
 /** 拿不到 ctx 主题时的兜底（测试桩 / 非 TUI 场景）。 */
-export const FALLBACK_THEME = { fg: (_token: string, text: string): string => text } as unknown as Theme;
+const FALLBACK_THEME = { fg: (_token: string, text: string): string => text } as unknown as Theme;
 
 /** 取当前面板主题；缺失时返回无样式兜底。 */
 export function panelTheme(ctx: { ui?: { theme?: Theme } }): Theme {

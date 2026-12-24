@@ -151,14 +151,14 @@ function isAssistantCacheValid(
  * （历史重放），此时没有可信耗时，只显示“思考”不显示时间。
  */
 /** 鼠标换算所需的布局信息（就是渲染缓存里那三样）。 */
-export interface MouseLayoutLike {
+interface MouseLayoutLike {
 	rawLineOf: readonly number[];
 	lineShift: readonly number[];
 	rawHeight: number;
 }
 
 /** 换算后的坐标（可直接展开进行原生事件）。 */
-export interface RawMouseTarget {
+interface RawMouseTarget {
 	x: number;
 	y: number;
 	width: number;

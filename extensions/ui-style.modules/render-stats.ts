@@ -8,7 +8,7 @@
  */
 
 /** 记账只需要组件上的这两个字段（不依赖完整的运行时原型形状）。 */
-export interface RenderedLineSource {
+interface RenderedLineSource {
 	/** 扩展在 `updateContent` 里记下的数字时间戳。 */
 	__piAssistantStyleTimestamp?: number;
 	/** pi 组件自己的时间戳：历史条目是 ISO 字符串，流式期间是 undefined。 */

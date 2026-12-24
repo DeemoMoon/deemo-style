@@ -13,7 +13,7 @@ import {
 	PALETTE_TOOL_REGISTERED, RESET_FG, sgr, type Rgb,
 } from "./theme.ts";
 
-export type StatusTone = "pending" | "running" | "completed" | "failed" | "skipped" | "cancelled";
+type StatusTone = "pending" | "running" | "completed" | "failed" | "skipped" | "cancelled";
 
 const STATUS_STYLE: Record<StatusTone, { mark: string; color: Rgb }> = {
 	pending: { mark: SAND_FLOW_FRAMES[0]!, color: PALETTE_TOOL_REGISTERED },
@@ -42,7 +42,7 @@ export interface StatusDiagnostic {
 	tone?: "muted" | "error";
 }
 
-export interface StatusViewOptions {
+interface StatusViewOptions {
 	theme: Theme;
 	expanded: boolean;
 	running: boolean;
@@ -88,13 +88,13 @@ function statusRows(options: StatusViewOptions, now: number, width: number): str
 	return rows;
 }
 
-export interface StatusResultPayload {
+interface StatusResultPayload {
 	hasResults: boolean;
 	title: string;
 	body: string;
 }
 
-export interface StatusPresentationInput {
+interface StatusPresentationInput {
 	status: "running" | "completed" | "failed" | "cancelled";
 	elapsedMs: number;
 	body: Omit<StatusViewOptions, "theme" | "expanded" | "running">;
@@ -102,7 +102,7 @@ export interface StatusPresentationInput {
 	result?: StatusResultPayload;
 }
 
-export type StatusReader = (
+type StatusReader = (
 	result: ToolResultLike,
 	frame: RenderResultOptionsLike,
 	theme: Theme,

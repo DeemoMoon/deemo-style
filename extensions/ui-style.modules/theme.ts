@@ -115,8 +115,9 @@ export function perCharGradient(
 //   块族（思考块 / 工具面板 / 技能横幅 / `!` 命令框 / 信息条 / 状态栏 / 输入符号）：
 //     统一从第 BLOCK_INDENT_WIDTH 列开始，正好落在消息族图标右侧一列。
 //
-// 两族唯一的纽带就是「块族首列 = 消息族图标右侧」这句话；下面的 GUTTER /
-// UI_INDENT / CHROME_PAD / USER_PAD_SHIFT / PROMPT_WIDTH 都是派生值，不要单独改。
+// 两族唯一的纽带就是「块族首列 = 消息族图标右侧」这句话；本文件下面的 GUTTER /
+// UI_INDENT / CHROME_PAD 都是派生值，不要单独改（PROMPT_WIDTH 在 editor.ts、
+// USER_PAD_SHIFT 在 user-message.ts，各自按同一套对齐数派生）。
 
 /** 消息族：图标 + 其后 1 个空格的宽度（用户 \uE370 与助手 \uE22C 共用）。 */
 const MESSAGE_ICON_WIDTH = 2;
@@ -163,8 +164,8 @@ export const CARMINE_ON_LIGHT_RGB: Rgb = [166, 38, 57];
 
 // ---- 统一色板（唯一颜色来源；全部 Rgb 元组） ---------------------------
 //
-// 「唯一灰 + 身份色 + 状态三色 + 类别色」的唯一来源（旧色常量已随 ticket 11 删除）。
-// 值见 `.scratch/ui-consistency/spec.md`（文档写十六进制，代码写 Rgb）。
+// 「唯一灰 + 身份色 + 状态三色 + 类别色」的唯一来源（旧色常量已删除）；
+// 色板值以本文件为准（文档里的十六进制只是同一颜色的另一种写法，代码统一写 Rgb）。
 //
 // ⚠ 色板是唯一颜色来源（除下方「装饰/图表色」例外）；注入见 `theme-palette.ts`，
 // 由 `FEATURES.themePalette` 独立开关接线（与用户消息样式解耦）。
@@ -270,9 +271,9 @@ export const SKILL_PREVIEW_LINES = 3;
  * 区域宽度 - PREVIEW_CONNECTOR_WIDTH。
  */
 const PREVIEW_CONNECTOR_LEAD = "  ";
-export const PREVIEW_CONNECTOR_GAP = "  ";
+const PREVIEW_CONNECTOR_GAP = "  ";
 /** 连接符占用的总列数（前导空格 + ⎿ + 后置空格）。 */
-export const PREVIEW_CONNECTOR_WIDTH = PREVIEW_CONNECTOR_LEAD.length + 1 + PREVIEW_CONNECTOR_GAP.length;
+const PREVIEW_CONNECTOR_WIDTH = PREVIEW_CONNECTOR_LEAD.length + 1 + PREVIEW_CONNECTOR_GAP.length;
 
 /**
  * 块正文可用宽度 = 宽 - 块缩进 - nest 缩进 - `⎿` 连接符 - hang（续行前缀多缩进）- extra。

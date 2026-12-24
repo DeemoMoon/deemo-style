@@ -26,12 +26,12 @@ import { themePaletteAppearance } from "./pi-host.ts";
 /** 默认只渲染最近多少轮（超过时按 `a` 才渲染全部）。 */
 export const HISTORY_TURN_CAP = 60;
 /** 阅读视图内宽上限：比其它面板（74/90）宽，读代码才够用。 */
-export const HISTORY_MAX_INNER = 110;
+const HISTORY_MAX_INNER = 110;
 /** 压缩摘要的折叠行数（历史问答视图保持原有 5 行口径）。 */
 const SUMMARY_PREVIEW_LINES = 5;
 
 /** 一轮问答。 */
-export interface HistoryTurn {
+interface HistoryTurn {
 	kind: "turn";
 	/** 从 1 开始的轮次（与 `session-stats` 的 `turnCount` 同口径）。 */
 	no: number;
@@ -54,7 +54,7 @@ export interface HistoryTurn {
 }
 
 /** 压缩分隔条目。 */
-export interface HistoryCompaction {
+interface HistoryCompaction {
 	kind: "compaction";
 	summary: string;
 	tokensBefore?: number;
@@ -63,12 +63,12 @@ export interface HistoryCompaction {
 export type HistoryItem = HistoryTurn | HistoryCompaction;
 
 /** `buildHistoryItems` 的结果：条目 + 总轮数（截断后总轮数仍然要用）。 */
-export interface HistoryDoc {
+interface HistoryDoc {
 	items: HistoryItem[];
 	turns: number;
 }
 
-export interface HistoryRenderOptions {
+interface HistoryRenderOptions {
 	/** 内容宽度（不含浮层边框）。 */
 	width: number;
 	/** pi 的主题（正文的 Markdown 配色由它拼出，与主视图同一套 token）。 */
@@ -242,7 +242,7 @@ export function buildHistoryItems(entries: readonly unknown[]): HistoryDoc {
 }
 
 /** 过程统计：只报非零次数，均为零时返回空串；视图去掉旧前缀并放入分区线右组。 */
-export function historyTraceLine(toolCalls: number, thoughtRuns: number): string {
+function historyTraceLine(toolCalls: number, thoughtRuns: number): string {
 	const parts: string[] = [];
 	if (toolCalls > 0) parts.push(`${toolCalls} 次工具调用`);
 	if (thoughtRuns > 0) parts.push(`${thoughtRuns} 段思考`);
@@ -281,7 +281,7 @@ const pad2 = (value: number): string => String(value).padStart(2, "0");
  *
  * `bare=true` 时给窄终端用的短格式：当天 `14:05`，其它 `1-2 14:05`（跨年带年份）。
  */
-export function formatTurnStamp(at: string | undefined, now: number, bare = false): string {
+function formatTurnStamp(at: string | undefined, now: number, bare = false): string {
 	if (!at) return "";
 	const date = new Date(at);
 	if (Number.isNaN(date.getTime())) return "";

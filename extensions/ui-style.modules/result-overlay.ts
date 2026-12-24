@@ -285,7 +285,7 @@ function isMouseFragment(data: string): boolean {
 }
 
 /** 滚轮方向：-1 向上、+1 向下；不是滚轮返回 undefined。 */
-export function wheelDirection(data: string): number | undefined {
+function wheelDirection(data: string): number | undefined {
 	const match = SGR_MOUSE.exec(data);
 	if (!match) return undefined;
 	const button = Number(match[1]);
@@ -366,13 +366,7 @@ export async function showResultOverlay(payload: OverlayPayload): Promise<void> 
 			const uiWithInput = ui as unknown as {
 				onTerminalInput?: (handler: (data: string) => unknown) => () => void;
 			};
-			unsubscribe =
-				uiWithInput.onTerminalInput?.(handle) ??
-				(
-					tui as unknown as {
-						addInputListener?: (handler: (data: string) => unknown) => () => void;
-					}
-				).addInputListener?.(handle);
+			unsubscribe = uiWithInput.onTerminalInput?.(handle);
 
 			component = new ResultOverlay({ payload, theme, done: close, cols, rows });
 			overlay = component;

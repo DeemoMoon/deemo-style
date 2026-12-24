@@ -14,13 +14,13 @@ import {
 import { HOME } from "./path-text.ts";
 import { isRecord } from "./pi-shapes.ts";
 
-export interface SnapshotItem {
+interface SnapshotItem {
 	label: string;
 	tokens: number;
 	unknown?: boolean;
 }
 
-export interface SnapshotCategory {
+interface SnapshotCategory {
 	key: ContextCategoryKey;
 	label: string;
 	tokens: number;

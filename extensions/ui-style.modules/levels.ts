@@ -14,9 +14,9 @@ import { THINKING_BORDER_CYAN, THINKING_BORDER_RED, THINKING_BORDER_YELLOW } fro
 import type { Rgb } from "./theme.ts";
 
 /** 从低到高的全部档位（pi 的定义顺序）。 */
-export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
-export type ThinkingLevelName = (typeof THINKING_LEVELS)[number];
+type ThinkingLevelName = (typeof THINKING_LEVELS)[number];
 
 /**
  * 思考档位 → 输入框边框色（思考档位专用三色，四档映射）：
@@ -45,7 +45,7 @@ export function thinkingBorderRgb(level: string | undefined): Rgb | undefined {
 }
 
 /** 模型能力的形状（只要有这两个字段就够判档位）。 */
-export interface ThinkingModelLike {
+interface ThinkingModelLike {
 	reasoning?: boolean;
 	thinkingLevelMap?: Record<string, unknown> | null;
 }
@@ -58,8 +58,9 @@ export interface ThinkingModelLike {
  * ⚠ 这是**规则副本**：`pi-coding-agent` 的入口没有导出 `getSupportedThinkingLevels`
  * （扩展 API 只有 get/setThinkingLevel，没有"可用档位列表"），扩展里也不该去
  * 依赖 pi-ai 的内部子路径，所以这里抄一份。
- * 对照版本：**pi-ai 1.6.1** 的 `dist/models.js` 的 `getSupportedThinkingLevels()`
- * （`clampThinkingLevel()` 在同一个文件里）。升级 pi 时如果档位列表行为变了，先看这里。
+ * 对照版本：**pi-ai 1.11.0** 的 `dist/models.js` 的 `getSupportedThinkingLevels()`
+ * （`clampThinkingLevel()` 在同一个文件里；已核对两者逻辑完全一致）。副本仍需保留：
+ * 扩展入口未导出 `getSupportedThinkingLevels`。升级 pi 时如果档位列表行为变了，先看这里。
  */
 export function supportedThinkingLevels(model: ThinkingModelLike | undefined): ThinkingLevelName[] {
 	if (!model?.reasoning) return ["off"];

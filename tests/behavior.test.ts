@@ -26,6 +26,11 @@ const extension = await jiti.import(fileURLToPath(new URL("../extensions/ui-styl
 const { SHIMMER_PERIOD_MS, SAND_FLOW_FRAMES, LOOP_FRAMES } = await jiti.import("../extensions/ui-style.modules/motion.ts");
 const {
 	PALETTE_MUTED,
+	PALETTE_ACCENT,
+	PALETTE_USER_DARK,
+	THINKING_BORDER_CYAN,
+	THINKING_BORDER_YELLOW,
+	THINKING_BORDER_RED,
 	PALETTE_THINK,
 	PALETTE_TOOL_CORE,
 	PALETTE_TOOL_REGISTERED,
@@ -148,6 +153,25 @@ function panelContext(overrides = {}) {
 		isPartial: false,
 		expanded: false,
 		invalidate() {},
+		...overrides,
+	};
+}
+
+function sessionManagerMock(overrides = {}) {
+	return {
+		getCwd: () => "/tmp",
+		getSessionId: () => "session-1",
+		getSessionName: () => "演示会话",
+		getLeafId: () => "leaf-1",
+		getBranch: () => [],
+		getEntries: () => [],
+		getLeafEntry: () => undefined,
+		getEntry: () => undefined,
+		getLabel: () => undefined,
+		getHeader: () => null,
+		getTree: () => [],
+		buildContextEntries: () => [],
+		buildSessionProjection: () => ({}),
 		...overrides,
 	};
 }
@@ -1048,21 +1072,9 @@ test("session_start 接线：状态栏 / 信息条 / 输入框 / 启动页都能
 		getAvailableProviderCount: () => 1,
 		onBranchChange: () => () => {},
 	};
-	const sessionManager = {
+	const sessionManager = sessionManagerMock({
 		getCwd: () => cwd,
-		getSessionId: () => "session-1",
-		getSessionName: () => "演示会话",
-		getLeafId: () => "leaf-1",
-		getBranch: () => [],
-		getEntries: () => [],
-		getLeafEntry: () => undefined,
-		getEntry: () => undefined,
-		getLabel: () => undefined,
-		getHeader: () => null,
-		getTree: () => [],
-		buildContextEntries: () => [],
-		buildSessionProjection: () => ({}),
-	};
+	});
 	const ui = {
 		theme,
 		setHeader(factory) {
@@ -1257,21 +1269,12 @@ test("工作中：月相转圈 + 亮黄↔暗紫滚动呼吸文案", async () =>
 	let indicator;
 	const tui = { requestRender() {}, terminal: { rows: 60 } };
 	let branch = [];
-	const sessionManager = {
-		getCwd: () => "/tmp",
+	const sessionManager = sessionManagerMock({
 		getSessionId: () => "s",
 		getSessionName: () => "",
 		getLeafId: () => "l",
 		getBranch: () => branch,
-		getEntries: () => [],
-		getLeafEntry: () => undefined,
-		getEntry: () => undefined,
-		getLabel: () => undefined,
-		getHeader: () => null,
-		getTree: () => [],
-		buildContextEntries: () => [],
-		buildSessionProjection: () => ({}),
-	};
+	});
 	const ui = {
 		theme,
 		setHeader() {},
@@ -1334,21 +1337,11 @@ test("工作中：月相转圈 + 亮黄↔暗紫滚动呼吸文案", async () =>
 test("信息条图标：双列沙漏随任务起止，按落沙阶段变色、不改变速度图标或行宽", async () => {
 	let widget;
 	const tui = { requestRender() {}, terminal: { rows: 60 } };
-	const sessionManager = {
-		getCwd: () => "/tmp",
+	const sessionManager = sessionManagerMock({
 		getSessionId: () => "s",
 		getSessionName: () => "",
 		getLeafId: () => "l",
-		getBranch: () => [],
-		getEntries: () => [],
-		getLeafEntry: () => undefined,
-		getEntry: () => undefined,
-		getLabel: () => undefined,
-		getHeader: () => null,
-		getTree: () => [],
-		buildContextEntries: () => [],
-		buildSessionProjection: () => ({}),
-	};
+	});
 	const ui = {
 		theme,
 		setHeader() {},
@@ -1564,21 +1557,11 @@ test("状态栏档位文字不单独上色（走主题 text 色，档位色交�
 		getAvailableProviderCount: () => 1,
 		onBranchChange: () => () => {},
 	};
-	const sessionManager = {
-		getCwd: () => "/tmp",
+	const sessionManager = sessionManagerMock({
 		getSessionId: () => "session-level",
 		getSessionName: () => "档位用例",
 		getLeafId: () => "leaf-level",
-		getBranch: () => [],
-		getEntries: () => [],
-		getLeafEntry: () => undefined,
-		getEntry: () => undefined,
-		getLabel: () => undefined,
-		getHeader: () => null,
-		getTree: () => [],
-		buildContextEntries: () => [],
-		buildSessionProjection: () => ({}),
-	};
+	});
 	const ctx = {
 		mode: "tui",
 		cwd: "/tmp",
@@ -1650,21 +1633,14 @@ test("状态栏第二行：Skill 只计互斥的已载与启用，S 与上方 Ct
 		getAvailableProviderCount: () => 1,
 		onBranchChange: () => () => {},
 	};
-	const sessionManager = {
+	const sessionManager = sessionManagerMock({
 		getCwd: () => cwd,
 		getSessionId: () => "session-skill-count",
 		getSessionName: () => "技能计数用例",
 		getLeafId: () => leafId,
 		getBranch: () => branch,
 		getEntries: () => branch,
-		getLeafEntry: () => undefined,
-		getEntry: () => undefined,
-		getLabel: () => undefined,
-		getHeader: () => null,
-		getTree: () => [],
-		buildContextEntries: () => [],
-		buildSessionProjection: () => ({}),
-	};
+	});
 	const ctx = {
 		mode: "tui",
 		cwd,
@@ -1712,7 +1688,7 @@ test("状态栏第二行：Skill 只计互斥的已载与启用，S 与上方 Ct
 		leafId = "leaf-loaded";
 		await refresh("message_end");
 		assert.match(line2(), /Skill\(2\/1\)/, "重叠项只算已载，重复加载按名称去重");
-		assert.match(footer.render(120)[1] ?? "", /Skill\(\x1b\[38;2;58;176;140m2\x1b\[39m\/1\)/);
+		assert.ok(footer.render(120)[1]?.includes(`\x1b[38;2;${PALETTE_OK.join(";")}m2\x1b[39m`), "Skill 已载应为成功绿");
 		assert.doesNotMatch(line2(), /in-prompt|manual|pending/);
 
 		systemPrompt = undefined;
@@ -1781,19 +1757,19 @@ test("输入框边框按思考档位上色（off 默认 / low 青 / high 黄 / m
 
 		assert.equal(borderRgb("off"), undefined, "off 用终端默认边框色");
 		assert.equal(borderRgb("bogus"), undefined, "未知档位退回默认色");
-		assert.equal(borderRgb("minimal"), "99,187,208", "minimal = 青");
-		assert.equal(borderRgb("low"), "99,187,208", "low = 青");
-		assert.equal(borderRgb("medium"), "227,179,65", "medium = 黄");
-		assert.equal(borderRgb("high"), "227,179,65", "high = 黄");
-		assert.equal(borderRgb("xhigh"), "240,63,36", "xhigh = 红");
-		assert.equal(borderRgb("max"), "240,63,36", "max = 红");
+		const cyan = THINKING_BORDER_CYAN.join(",");
+		const yellow = THINKING_BORDER_YELLOW.join(",");
+		const red = THINKING_BORDER_RED.join(",");
+		for (const [lvl, rgb] of [["minimal", cyan], ["low", cyan], ["medium", yellow], ["high", yellow], ["xhigh", red], ["max", red]] as const) {
+			assert.equal(borderRgb(lvl), rgb, `${lvl} 边框色`);
+		}
 
 		// pi 自己写 borderColor 会被忽略（颜色以我们的档位映射为准）
 		level = "low";
 		const editor = factory(tui, theme, { matches: () => false });
 		editor.borderColor = (text) => `\u001b[38;2;9;9;9m${text}\u001b[39m`;
 		const frame = editor.render(40)[0] ?? "";
-		assert.ok(frame.includes("38;2;99;187;208"), `仍应是 low 的青：${JSON.stringify(frame)}`);
+		assert.ok(frame.includes(`38;2;${THINKING_BORDER_CYAN.join(";")}`), `仍应是 low 的青：${JSON.stringify(frame)}`);
 		assert.ok(!frame.includes("38;2;9;9;9"), "不该采用 pi 写入的 ramp 色");
 
 		// bash 模式（! 开头）：边框仍走 bashMode（测试主题 → 100,100,100），但 `»` 用内置工具族色
@@ -1804,19 +1780,19 @@ test("输入框边框按思考档位上色（off 默认 / low 青 / high 黄 / m
 		const bashFrame = bashLines[0] ?? "";
 		assert.ok(bashFrame.includes("38;2;100;100;100"), `bash 边框应走 bashMode：${JSON.stringify(bashFrame)}`);
 		const promptLine = bashLines.find((line) => line.includes("»")) ?? "";
-		assert.ok(promptLine.includes("38;2;123;192;146"), `» 应使用内置工具族色：${JSON.stringify(promptLine)}`);
+		assert.ok(promptLine.includes(`38;2;${PALETTE_TOOL_CORE.join(";")}`), `» 应使用内置工具族色：${JSON.stringify(promptLine)}`);
 
 		// 输入符号：`❯` 用用户色（深色外观 PALETTE_USER_DARK），`/`（⌘）用主色（PALETTE_ACCENT）
 		level = "off";
 		const normal = factory(tui, theme, { matches: () => false });
 		normal.setText?.("hello");
 		const normalPrompt = normal.render(40).find((line) => line.includes("❯")) ?? "";
-		assert.ok(normalPrompt.includes("38;2;235;177;13"), `❯ 应使用用户色：${JSON.stringify(normalPrompt)}`);
+		assert.ok(normalPrompt.includes(`38;2;${PALETTE_USER_DARK.join(";")}`), `❯ 应使用用户色：${JSON.stringify(normalPrompt)}`);
 
 		const cmd = factory(tui, theme, { matches: () => false });
 		cmd.setText?.("/help");
 		const cmdPrompt = cmd.render(40).find((line) => line.includes("⌘")) ?? "";
-		assert.ok(cmdPrompt.includes("38;2;99;187;208"), `⌘ 应使用主色：${JSON.stringify(cmdPrompt)}`);
+		assert.ok(cmdPrompt.includes(`38;2;${PALETTE_ACCENT.join(";")}`), `⌘ 应使用主色：${JSON.stringify(cmdPrompt)}`);
 	} finally {
 		for (const handler of localHandlers.get("session_shutdown") ?? []) {
 			await handler({ type: "session_shutdown" });
@@ -2285,21 +2261,12 @@ test("阅读辅助：整轮结束按条件跳回回复开头（跟随 + 长回�
 			jumps.push(direction);
 		},
 	};
-	const sessionManager = {
-		getCwd: () => "/tmp",
+	const sessionManager = sessionManagerMock({
 		getSessionId: () => "s",
 		getSessionName: () => "",
 		getLeafId: () => "l",
 		getBranch: () => branch,
-		getEntries: () => [],
-		getLeafEntry: () => undefined,
-		getEntry: () => undefined,
-		getLabel: () => undefined,
-		getHeader: () => null,
-		getTree: () => [],
-		buildContextEntries: () => [],
-		buildSessionProjection: () => ({}),
-	};
+	});
 	const ui = {
 		theme,
 		setHeader() {},
@@ -2540,14 +2507,12 @@ test("会话信息面板：会话名按 code point 截到 80（不切代理对�
 	piStub.reset();
 	// code unit 第 80 位正好落在第一只猫的代理对中间：按 code unit 切会存下半截
 	const longName = `${'a'.repeat(79)}🐱🐱`;
-	const sessionManager = {
+	const sessionManager = sessionManagerMock({
 		getCwd: () => "/tmp/demo",
 		getSessionId: () => "s1",
 		getSessionName: () => longName,
 		getLeafId: () => "e1",
-		getBranch: () => [],
-		getEntries: () => [],
-	};
+	});
 	const panel = await openInfoPanel(sessionManager);
 	panel.handleInput("\r"); // 焦点默认在会话名 → 进编辑态
 	panel.handleInput("\r"); // 提交
@@ -2562,14 +2527,12 @@ test("会话信息面板：会话名按 code point 截到 80（不切代理对�
 });
 
 test("会话信息面板：Tab 切焦点、←→ 改模型/思考、Enter 改名", async () => {
-	const sessionManager = {
+	const sessionManager = sessionManagerMock({
 		getCwd: () => "/tmp/demo",
 		getSessionId: () => "s1",
 		getSessionName: () => "旧名字",
 		getLeafId: () => "e1",
-		getBranch: () => [],
-		getEntries: () => [],
-	};
+	});
 	piStub.reset();
 	piStub.thinkingLevel = "medium";
 	const calls = piStub.calls;
@@ -2703,14 +2666,12 @@ async function openPanelForTest(options = {}) {
 	];
 	// `availableModels` 只换「可切换的模型列表」，当前模型仍是 models[0]（空列表场景要用）。
 	const available = options.availableModels ?? models;
-	const sessionManager = {
+	const sessionManager = sessionManagerMock({
 		getCwd: () => "/home/u/proj",
 		getSessionId: () => "01JC",
 		getSessionName: () => "会话名",
 		getLeafId: () => "e",
-		getBranch: () => [],
-		getEntries: () => [],
-	};
+	});
 	const ctx = {
 		mode: "tui",
 		cwd: "/home/u/proj",
@@ -3763,10 +3724,10 @@ test("状态栏缓存命中率：有缓存数据时必须渲染成功，≥90% �
 	}, "有缓存数据时渲染不能崩（hitRateMuted 必须已导入）");
 	const text = strip(lines.join("\n"));
 	assert.match(text, /Cache\s+90\.0%/, `应显示 90.0%：\n${text}`);
-	// 命中率只有"高"才高亮：90% 命中用成功绿（150;194;78），不出现橙/红
-	assert.ok(lines.join("").includes("38;2;58;176;140"), "90% 命中应着成功绿");
-	assert.ok(!lines.join("").includes("38;2;240;148;93"), "命中率不该用橙");
-	assert.ok(!lines.join("").includes("38;2;240;90;70"), "命中率不该用红");
+	// 命中率只有"高"才高亮：90% 命中用成功绿（PALETTE_OK），不出现橙/红
+	assert.ok(lines.join("").includes(`38;2;${PALETTE_OK.join(";")}`), "90% 命中应着成功绿");
+	assert.ok(!lines.join("").includes(`38;2;${PALETTE_WARN.join(";")}`), "命中率不该用橙");
+	assert.ok(!lines.join("").includes(`38;2;${PALETTE_BAD.join(";")}`), "命中率不该用红");
 });
 
 test("状态栏：上下文色条在第一行右侧、短左侧时至少 25 格（未占用格子默认色）", async () => {
@@ -3777,21 +3738,11 @@ test("状态栏：上下文色条在第一行右侧、短左侧时至少 25 格�
 		getAvailableProviderCount: () => 1,
 		onBranchChange: () => () => {},
 	};
-	const sessionManager = {
-		getCwd: () => "/tmp",
+	const sessionManager = sessionManagerMock({
 		getSessionId: () => "session-bartail",
 		getSessionName: () => "二次审计",
 		getLeafId: () => "leaf-bartail",
-		getBranch: () => [],
-		getEntries: () => [],
-		getLeafEntry: () => undefined,
-		getEntry: () => undefined,
-		getLabel: () => undefined,
-		getHeader: () => null,
-		getTree: () => [],
-		buildContextEntries: () => [],
-		buildSessionProjection: () => ({}),
-	};
+	});
 	let footer;
 	const ctx = {
 		mode: "tui",
@@ -4785,7 +4736,7 @@ test("信息面板：显示会话创建的具体日期时间（拿不到时退�
 		models: [],
 		modelIndex: -1,
 		// wallMs（首条→最后一条）只有 1 分钟，但会话创建于 2026-11-19 10:00:00
-		stats: { ...base, wallMs: 60_000, sessionAgeMs: 2 * 60 * 60_000, createdAt },
+		stats: { ...base, wallMs: 60_000, createdAt },
 	};
 	const text = buildSessionInfoRows(view, theme, 100)
 		.map((row) => strip(row.text))
@@ -4797,7 +4748,7 @@ test("信息面板：显示会话创建的具体日期时间（拿不到时退�
 
 	// 拿不到创建时间（createdAt = 0）→ 退回相对时长 wallMs
 	const fallback = buildSessionInfoRows(
-		{ ...view, stats: { ...base, wallMs: 60_000, sessionAgeMs: 0, createdAt: 0 } },
+		{ ...view, stats: { ...base, wallMs: 60_000, createdAt: 0 } },
 		theme,
 		100,
 	);
@@ -4994,7 +4945,7 @@ function structuredFetch(patch = {}) {
 	};
 }
 
-test("Search：真实工具块从标题入口打开最终结果，点其它位置仍展开", async () => {
+async function exerciseTitleOverlayCase(spec) {
 	const { registerToolRenderers } = await import("../extensions/ui-style.modules/panels.ts");
 	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
 	let resolve;
@@ -5007,19 +4958,16 @@ test("Search：真实工具块从标题入口打开最终结果，点其它位�
 	});
 	try {
 		const tool = new piMain.ToolExecutionComponent(
-			"web_search", "structured-search", { query: "Pi 工具渲染" }, {},
-			resolve("web_search", () => undefined), { requestRender() {} }, "/tmp",
+			spec.toolName, spec.id, spec.args, {},
+			resolve(spec.toolName, () => undefined), { requestRender() {} }, "/tmp",
 		);
-		tool.updateResult({ content: [{ type: "text", text: "RAW-RESULT-TEXT" }], details: structuredSearch(), isError: false });
+		tool.updateResult({ content: [{ type: "text", text: spec.rawText }], details: spec.details, isError: false });
 		const width = 100;
 		const rows = tool.render(width).map(strip);
-		const y = rows.findIndex((row) => row.includes("Search"));
+		const y = rows.findIndex((row) => row.includes(spec.label));
 		const title = rows[y];
-		assert.match(title, /Search.*2\.3s.*最终交付 1 条.*查看结果/);
-		assert.equal(rows.filter((row) => row.includes("最终交付")).length, 1);
-		assert.match(rows.join("\n"), /⎿.*Pi 工具渲染[\s\S]*✔.*Exa.*6 条/);
-		assert.doesNotMatch(rows.join("\n"), /RAW-RESULT-TEXT|PI-RESULT-TITLE/);
-
+		assert.match(title, spec.titleRe);
+		if (spec.checkBody) spec.checkBody(rows);
 		const click = (x) => tool.handleMouse({ type: "click", button: "left", x, y, width, height: rows.length, screenX: x, screenY: y });
 		assert.equal(click(4)?.handled, true, "标题其它位置仍由宿主展开");
 		assert.equal(opened.length, 0);
@@ -5028,15 +4976,14 @@ test("Search：真实工具块从标题入口打开最终结果，点其它位�
 		assert.equal(click(x)?.handled, true);
 		assert.equal(opened.length, 1);
 		const popup = opened[0].render(width).map(strip).join("\n");
-		assert.match(popup, /PI-RESULT-TITLE/);
-		assert.match(popup, /Sample snippet/);
-		assert.doesNotMatch(popup, /RAW-RESULT-TEXT|Exa.*完成/);
+		for (const re of spec.popupHas) assert.match(popup, re);
+		for (const re of spec.popupNot) assert.doesNotMatch(popup, re);
 		opened[0].handleInput("q");
 
 		const narrow = 18;
 		const compact = tool.render(narrow).map(strip);
 		assert.ok(compact.every((row) => visibleWidth(row) <= narrow));
-		assert.match(compact[y], /Search.*↗/);
+		assert.match(compact[y], spec.compactTitleRe);
 		const arrowX = visibleWidth(compact[y].slice(0, compact[y].indexOf("↗")));
 		assert.equal(tool.handleMouse({ type: "click", button: "left", x: arrowX, y, width: narrow,
 			height: compact.length, screenX: arrowX, screenY: y })?.handled, true);
@@ -5050,13 +4997,13 @@ test("Search：真实工具块从标题入口打开最终结果，点其它位�
 		await new Promise((resolve) => setImmediate(resolve));
 		const afterFallback = tool.render(width).map(strip).join("\n");
 		assert.doesNotMatch(afterFallback, /查看结果/);
-		assert.match(afterFallback, /RAW-RESULT-TEXT/);
+		assert.match(afterFallback, spec.rawAfterFallback);
 	} finally {
 		overlayMod.setOverlayUiForTest(undefined);
 	}
-});
+}
 
-test("Search：regular 或窄到没有入口时，原展开操作仍能读取结果", async () => {
+async function exerciseWebFallbackCase(toolName, id, args, details, middleWord) {
 	const { registerToolRenderers } = await import("../extensions/ui-style.modules/panels.ts");
 	const { setOverlayUiForTest } = await import("../extensions/ui-style.modules/result-overlay.ts");
 	let resolve;
@@ -5064,16 +5011,16 @@ test("Search：regular 或窄到没有入口时，原展开操作仍能读取结
 	try {
 		for (const [mode, width] of [["fullscreen", 11], ["regular", 100]]) {
 			setOverlayUiForTest({ custom: async () => assert.fail("不应试图打开弹窗") }, { mode });
-			const tool = new piMain.ToolExecutionComponent("web_search", "keyboard-search", { query: "Pi 工具渲染" },
-				{}, resolve("web_search", () => undefined), { requestRender() {} }, "/tmp");
+			const tool = new piMain.ToolExecutionComponent(toolName, id, args,
+				{}, resolve(toolName, () => undefined), { requestRender() {} }, "/tmp");
 			tool.updateResult({
-				content: [{ type: "text", text: "raw\n\nhit\n\n1\n\n2\n\n3\n\n4" }],
-				details: structuredSearch(), isError: false,
+				content: [{ type: "text", text: `raw\n\n${middleWord}\n\n1\n\n2\n\n3\n\n4` }],
+				details, isError: false,
 			});
 			assert.doesNotMatch(tool.render(width).map(strip).join("\n"), /查看结果|↗/);
 			tool.setExpanded(true);
 			const rows = tool.render(width).map(strip);
-			assert.match(rows.join("\n"), /raw[\s\S]*hit/, `[${mode}, ${width}] 展开退回文本`);
+			assert.match(rows.join("\n"), new RegExp(`raw[\\s\\S]*${middleWord}`), `[${mode}, ${width}] 展开退回文本`);
 			assert.ok(rows.every((row) => visibleWidth(row) <= width));
 			if (mode === "fullscreen") {
 				const resized = tool.render(100).map(strip).join("\n");
@@ -5084,6 +5031,28 @@ test("Search：regular 或窄到没有入口时，原展开操作仍能读取结
 	} finally {
 		setOverlayUiForTest(undefined);
 	}
+}
+
+const SEARCH_OVERLAY_SPEC = {
+	toolName: "web_search", id: "structured-search", args: { query: "Pi 工具渲染" },
+	label: "Search", rawText: "RAW-RESULT-TEXT",
+	details: null, // filled lazily so structuredSearch() is defined
+	titleRe: /Search.*2\.3s.*最终交付 1 条.*查看结果/,
+	checkBody(rows) {
+		assert.equal(rows.filter((row) => row.includes("最终交付")).length, 1);
+		assert.match(rows.join("\n"), /⎿.*Pi 工具渲染[\s\S]*✔.*Exa.*6 条/);
+		assert.doesNotMatch(rows.join("\n"), /RAW-RESULT-TEXT|PI-RESULT-TITLE/);
+	},
+	popupHas: [/PI-RESULT-TITLE/, /Sample snippet/], popupNot: [/RAW-RESULT-TEXT|Exa.*完成/],
+	compactTitleRe: /Search.*↗/, rawAfterFallback: /RAW-RESULT-TEXT/,
+};
+
+test("Search：真实工具块从标题入口打开最终结果，点其它位置仍展开", async () => {
+	await exerciseTitleOverlayCase({ ...SEARCH_OVERLAY_SPEC, details: structuredSearch() });
+});
+
+test("Search：regular 或窄到没有入口时，原展开操作仍能读取结果", async () => {
+	await exerciseWebFallbackCase("web_search", "keyboard-search", { query: "Pi 工具渲染" }, structuredSearch(), "hit");
 });
 
 test("结果弹窗：宿主在 factory 之后拒绝挂载，立即恢复普通输入", async () => {
@@ -5425,93 +5394,23 @@ test("Fetch：失败、取消和零交付不提供结果入口，窄屏与未知
 });
 
 test("Fetch：真实工具块从标题入口打开最终交付结果，点其它位置仍展开", async () => {
-	const { registerToolRenderers } = await import("../extensions/ui-style.modules/panels.ts");
-	const overlayMod = await import("../extensions/ui-style.modules/result-overlay.ts");
-	let resolve;
-	registerToolRenderers({ registerToolRenderer(fn) { resolve = fn; } });
-	const opened = [];
-	overlayMod.setOverlayUiForTest({
-		custom: async (factory) => {
-			opened.push(factory({ terminal: { columns: 100, rows: 24 } }, theme, {}, () => {}));
-		},
-	});
-	try {
-		const tool = new piMain.ToolExecutionComponent("web_fetch", "fetch-overlay", { urls: ["https://a.example/1", "https://b.example/2"] }, {},
-			resolve("web_fetch", () => undefined), { requestRender() {} }, "/tmp");
-		const details = structuredFetch({ pages: [
+	await exerciseTitleOverlayCase({
+		toolName: "web_fetch", id: "fetch-overlay",
+		args: { urls: ["https://a.example/1", "https://b.example/2"] },
+		label: "Fetch", rawText: "RAW-FETCH-RESULT",
+		details: structuredFetch({ pages: [
 			{ url: "https://a.example/1", status: "completed", title: "PAGE-A", finalUrl: "https://a.example/final", content: "BODY-A", attempts: [] },
 			{ url: "https://b.example/2", status: "failed", reason: "FAIL-DETAIL", attempts: [] },
-		] });
-		tool.updateResult({ content: [{ type: "text", text: "RAW-FETCH-RESULT" }], details, isError: false });
-		const width = 100;
-		const rows = tool.render(width).map(strip);
-		const y = rows.findIndex((row) => row.includes("Fetch"));
-		assert.match(rows[y], /Fetch.*交付 1 页.*1 页失败.*查看结果/);
-		const click = (x) => tool.handleMouse({ type: "click", button: "left", x, y, width, height: rows.length, screenX: x, screenY: y });
-		assert.equal(click(4)?.handled, true, "标题其它位置仍由宿主展开");
-		assert.equal(opened.length, 0);
-		const currentTitle = strip(tool.render(width)[y]);
-		const x = visibleWidth(currentTitle.slice(0, currentTitle.indexOf("查看结果")));
-		assert.equal(click(x)?.handled, true);
-		assert.equal(opened.length, 1);
-		const popup = opened[0].render(width).map(strip).join("\n");
-		assert.match(popup, /PAGE-A/);
-		assert.match(popup, /BODY-A/);
-		assert.match(popup, /a\.example\/final/);
-		assert.doesNotMatch(popup, /FAIL-DETAIL|RAW-FETCH-RESULT|抓取中/);
-		opened[0].handleInput("q");
-
-		const narrow = 18;
-		const compact = tool.render(narrow).map(strip);
-		assert.ok(compact.every((row) => visibleWidth(row) <= narrow));
-		assert.match(compact[y], /Fetch.*↗/);
-		const arrowX = visibleWidth(compact[y].slice(0, compact[y].indexOf("↗")));
-		assert.equal(tool.handleMouse({ type: "click", button: "left", x: arrowX, y, width: narrow,
-			height: compact.length, screenX: arrowX, screenY: y })?.handled, true);
-		assert.equal(opened.length, 2);
-		opened[1].handleInput("q");
-
-		overlayMod.setOverlayUiForTest({ custom: async () => { throw new Error("overlay not supported"); } });
-		tool.setExpanded(false);
-		const beforeFallback = strip(tool.render(width)[y]);
-		click(visibleWidth(beforeFallback.slice(0, beforeFallback.indexOf("查看结果"))));
-		await new Promise((resolve) => setImmediate(resolve));
-		const afterFallback = tool.render(width).map(strip).join("\n");
-		assert.doesNotMatch(afterFallback, /查看结果/);
-		assert.match(afterFallback, /RAW-FETCH-RESULT/);
-	} finally {
-		overlayMod.setOverlayUiForTest(undefined);
-	}
+		] }),
+		titleRe: /Fetch.*交付 1 页.*1 页失败.*查看结果/,
+		checkBody() {},
+		popupHas: [/PAGE-A/, /BODY-A/, /a\.example\/final/], popupNot: [/FAIL-DETAIL|RAW-FETCH-RESULT|抓取中/],
+		compactTitleRe: /Fetch.*↗/, rawAfterFallback: /RAW-FETCH-RESULT/,
+	});
 });
 
 test("Fetch：regular 或窄到没有入口时，原展开操作仍能读取结果", async () => {
-	const { registerToolRenderers } = await import("../extensions/ui-style.modules/panels.ts");
-	const { setOverlayUiForTest } = await import("../extensions/ui-style.modules/result-overlay.ts");
-	let resolve;
-	registerToolRenderers({ registerToolRenderer(fn) { resolve = fn; } });
-	try {
-		for (const [mode, width] of [["fullscreen", 11], ["regular", 100]]) {
-			setOverlayUiForTest({ custom: async () => assert.fail("不应试图打开弹窗") }, { mode });
-			const tool = new piMain.ToolExecutionComponent("web_fetch", "keyboard-fetch", { url: "https://example.com" },
-				{}, resolve("web_fetch", () => undefined), { requestRender() {} }, "/tmp");
-			tool.updateResult({
-				content: [{ type: "text", text: "raw\n\nbody\n\n1\n\n2\n\n3\n\n4" }],
-				details: structuredFetch(), isError: false,
-			});
-			assert.doesNotMatch(tool.render(width).map(strip).join("\n"), /查看结果|↗/);
-			tool.setExpanded(true);
-			const rows = tool.render(width).map(strip);
-			assert.match(rows.join("\n"), /raw[\s\S]*body/, `[${mode}, ${width}] 展开退回文本`);
-			assert.ok(rows.every((row) => visibleWidth(row) <= width));
-			if (mode === "fullscreen") {
-				const resized = tool.render(100).map(strip).join("\n");
-				assert.match(resized, /查看结果/);
-				assert.doesNotMatch(resized, /raw/);
-			}
-		}
-	} finally {
-		setOverlayUiForTest(undefined);
-	}
+	await exerciseWebFallbackCase("web_fetch", "keyboard-fetch", { url: "https://example.com" }, structuredFetch(), "body");
 });
 
 test("web 工具：展开保留段间空行，折叠不计空行", () => {

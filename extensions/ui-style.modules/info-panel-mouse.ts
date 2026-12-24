@@ -15,7 +15,7 @@ import { ARROW_LEFT, ARROW_ZONE, DROPDOWN_PAD } from "./info-panel-view.ts";
 import { FRAME_EXTRA, ROW_PREFIX_WIDTH } from "./panel-chrome.ts";
 
 /** 鼠标事件里本模块用到的字段（与 pi-tui 的 `TuiMouseEvent` 同构）。 */
-export interface PanelMouseEventLike {
+interface PanelMouseEventLike {
 	type?: string;
 	button?: string;
 	x: number;
@@ -25,7 +25,7 @@ export interface PanelMouseEventLike {
 }
 
 /** 一行内容里的可命中区域（就是面板 rebuild() 填的 `hits`）。 */
-export interface MouseHitCell {
+interface MouseHitCell {
 	field?: EditableField;
 	/** `‹ ›` 箭头在该行里的起始列（相对 row.text）。 */
 	arrowsCol?: number;
@@ -33,7 +33,7 @@ export interface MouseHitCell {
 	valueCol?: number;
 }
 
-export interface PanelMouseLayout {
+interface PanelMouseLayout {
 	/** 内容可视行数（`panelViewport` 的结果）。 */
 	viewport: number;
 	/** 当前滚动位置。 */
@@ -47,7 +47,7 @@ export interface PanelMouseLayout {
 	dropdown?: { start: number; end: number };
 }
 
-export type PanelMouseAction =
+type PanelMouseAction =
 	| { kind: "scroll"; delta: number }
 	| {
 			/** 转发给下拉列表（x/y/width/height 已换算成列表自己的坐标）。 */

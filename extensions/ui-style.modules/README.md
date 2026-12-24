@@ -21,19 +21,19 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `ansi.ts` | **ANSI / 控制字符层**：`stripAnsi`（只剥 ESC 序列）/ `cleanText`（剥完再归一换行、展开制表符、删 C0 控制字符）/ `hasVisibleText`（剥后是否还有非空白）/ `stripBackgroundSgr`（只剥背景色参数，保留前景/OSC/宽度）/ `stripBom`。拼这些正则的**源码片段**（`OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `CONTROL_CHARS`）是模块私有的，全仓只此一份；`LEADING_CONTROL` / `LEADING_SPACES` 仍导出，因为两个渲染模块要按同一个口径切「行首控制序列 + 缩进」。纯字符串、零依赖 |
 | `theme.ts` | `FEATURES` 开关、对齐系统、配色/图标常量、`⎿` 连接符、颜色基元（`sgr` / `fg24` / `mixRgb` / `perCharGradient`）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（`prototype-patch.ts`）与扫光/节拍（`motion.ts`）；把 pi `Theme` 拼成 Markdown 主题的渲染适配在 `markdown-theme.ts` |
 | `theme-palette.ts` | **统一色板注入**：`applyThemePalette(theme)` / `restoreThemePalette()` 把新色板写进/还原 pi `Theme` 的 `fgAnsi`/`bgAnsi` token（主色、唯一灰、状态三色、`md*`、`userMessageText/Bg`）；`setupThemePalette(pi)` 把它接到 `session_start` 注入 / `session_shutdown` 还原，由独立 `FEATURES.themePalette` 控制（与用户消息样式解耦）。用户金是唯一深/浅双值色（`userColorFor(theme.appearance)`；其余 token 单值）；复用 `patchMapSlots` 槽位记账、多个 Theme 实例逐个还原；token 清单由 `themePaletteFgTokens` / `themePaletteBgTokens` 的键派生，`refreshThemePalette` 只在 token 表（`fgAnsi`/`bgAnsi`，随 Theme 实例一起新建）变化时重写——pi 的 `ui.theme` 是稳定代理，换主题时对象不变，按它判重会漏刷 |
-| `block-clock.ts` | **块时钟**：`BlockClock` / `TimerState` / `getTimerState`（只存时间戳，耗时渲染时现算）、`touchClock`（幂等打点）、`clockElapsedMs` / `clockText` / `execClockText` / `liveClockText`（首帧阈值 + 定格）、`liveTitle` / `blockTitle`（统一块标题） |
+| `block-clock.ts` | **块时钟**：`BlockClock` / `getTimerState`（只存时间戳，耗时渲染时现算；`TimerState` 为内部别名）、`touchClock`（幂等打点）、`clockElapsedMs` / `clockText` / `execClockText` / `liveClockText`（首帧阈值 + 定格）、`liveTitle` / `blockTitle`（统一块标题） |
 | `block-header.ts` | **共享块标题视图**：`BlockHeaderView`（带缓存，每帧现取耗时/行数，running 时整行扫光）、`layoutBlockHeader`（决定标题片段、错误标记和可点击入口是否放得下）、`blockHeaderLine`（按布局拼行、不改类别色）。工具 target 不在标题重复，而由内容窗口渲染 |
 | `tool-target.ts` | **工具 target 取数（纯逻辑）**：`toolTarget`（按工具名 + args 取路径 / 命令首行 / pattern，未知工具回退首个非空字符串参数，web 显式不给 target）、`targetText`（路径 home 缩写 + 左省略保末尾、自由文本折叠空白 + 右截断，用于 `⎿` 内容首部）、`toolDisplayName`（已知工具的统一显示名，未知工具保留原名）、`toolAccent` / `isCoreTool`（内置工具族 vs 注册工具族） |
 | `text-preview.ts` | **纯文本处理**：`takeTail`（字符/字节、按行/按 SGR/代理对对齐）、`normalizeNewlines` / `oneLine` / `shortenTail` / `countTextLines` |
 | `connector-text.ts` | **⎿ 连接符拼行**：`connectorLines` 按宽度换行或截断，拼缩进、连接符和可选 hang 前缀 |
 | `text.ts` | 数字/时长格式化（`formatDuration` / `formatPanelDuration` / `formatTokens` / `trimZero`）、上下文占用缓存（`contextUsageCached`）、`promptTokens` / `cacheHitRateFromTotals`、工具输出取文本（`resultOutput` + 按对象缓存）、宽度与 LRU 工具（`fitToWidth` / `lruGet` / `lruSet` / `truncateBold`）、`setText`。**不含**预览/取尾、块时钟、连接符拼行（已拆） |
-| `content-version.ts` | 内容版本号（缓存键用）：`textVersion()` 用 (长度 + 64 位内容哈希) 做键的**有界 LRU**，任意位置等长改写都换号、不依赖字符串对象身份、不存全文；`newContentVersion()` 为内部自增源 |
+| `content-version.ts` | 内容版本号（缓存键用）：`textVersion()` 用 (长度 + 64 位内容哈希) 做键的**有界 LRU**，任意位置等长改写都换号、不依赖字符串对象身份、不存全文；`newContentVersion()` 是模块内部自增源 |
 | `content-window.ts` | 统一块内容窗口纯函数：运行尾 4；完成态隐藏时顶部提示 + 3 尾行；无隐藏不提示；展开全文；隐藏计数按 visual rows。 |
 | `tail.ts` | `CachedView`（按宽度缓存 + 统一截宽，`cacheKey(now)` 与渲染共用一帧时间）与 `WidthKeyCache`（宽度+签名→行）；窗口策略已统一留在 `content-window.ts` |
 | `path-text.ts` | 路径显示（`shortenPathLine` 等）：目录太长时从左侧砍、保住末尾项目名；`resolvePiLocalPath` 按宿主规则处理字面路径（含 Windows 盘符写法），历史链接和 `edit` 预览共用，不读盘；显示的大小写判断复用 `resource-patterns.ts` |
 | `prototype-patch.ts` | **补丁槽位接缝**：`patchPrototypeSlots`/`unpatchPrototypeSlots`/`prototypeOriginal`（原型方法或共享对象上的字段，如 `theme.selectList.selectedText`）与 `patchMapSlots`/`unpatchMapSlots`（Map 条目，如主题 `fgAnsi`/`bgAnsi` 的 token）。幂等、只恢复仍归我们所有的、任何路径都清账；原值对 Map 记在模块级 WeakMap（不污染 token 表）。时序仍由 `lifecycle.ts` 管 |
 | `compaction-state.ts` | **压缩原因**（`manual` / `threshold` / `overflow`）这个会话级可变状态 + 按原因区分的文案：压缩摘要块在事件里写、输入框 Loader 指示器补丁读（Loader 拿不到结构化 reason）。以前住在 `text.ts` 的「统一动画节拍」一节下面，与节拍无关 |
-| `pi-shapes.ts` | **pi 的形状镜像（适配器层）**：`ContextUsageLike` / `UsageLike` / `ThinkingContentLike` / `InfoMessageLike` / `ToolRenderContextLike` / `ToolResultLike` / `RenderResultOptionsLike` / `KeyHintFn`，以及 `isRecord`（外部展示数据校验）、`resolveKeyHint`（优先用渲染上下文给的 keyHint，没有才退回包里的实现）、`expandKey` / `hiddenLinesHint`（折叠提示的唯一句式 `… 还有 N 行（{键位} 展开）`）。只描述外部契约，**不 import 任何业务模块** |
+| `pi-shapes.ts` | **pi 的形状镜像（适配器层）**：`ContextUsageLike` / `UsageLike` / `ThinkingContentLike` / `InfoMessageLike` / `ToolRenderContextLike` / `ToolResultLike` / `RenderResultOptionsLike`，以及 `isRecord`（外部展示数据校验）与 `hiddenLinesHint`（折叠提示的唯一句式 `… 还有 N 行（{键位} 展开）`；内部 `resolveKeyHint` 优先用渲染上下文给的 keyHint，没有才退回包里的实现，内部 `expandKey` 提供默认键位回退）。只描述外部契约，**不 import 任何业务模块** |
 | `pi-host.ts` | **pi 私有运行时接缝与能力计划**：集中保存内置组件原型、私有实例字段、pi-tui 布局树、Theme token Map、Loader / Editor 内部字段的窄形状和 accessor；提供静态能力探测与 `required` / `enhanced` / `optional` 分级的 feature 安装计划；`systemPromptOptions` / `hostSettings` 也在这里读取；`resolveInstalledExtensionEntries` 封装启动页的只读包解析，与能力计划共享跳过安装的能力探测。不承载 UI 业务规则，也不把私有实现伪装成稳定公有 API |
 | `motion.ts` | **动画层**，数分三类：**节拍**（`ANIMATION_TICK_MS`，唯一旋钮 + `subscribeAnimationTick` 的单例定时器）、**缓存粒度**（`SIGNATURE_TICK_MS` = 节拍、`SIGNATURE_TICK_FAST_MS` = 节拍 ÷2，不许出现第三个数）、**观感参数**（扫光周期、思考快照节拍、月相/呼吸/星脉冲/沙流/双列沙漏及其两阶段色/四列微波/循环箭头）。另有标题扫光族（`shimmerPosition` / `shimmerFrame` / `shimmerText` + SGR 量化缓存），固定周期标记和扫光按时间选帧；沙漏的字形和阶段色同帧选取；`createSpeedWave()` 为信息条实例保留相位与速率，变速从当前相位继续。不为单个动画新开定时器 |
 | `panels.ts` | **工具配置与注册**：本地及 web 工具、未知兜底；write 取被写入内容、edit 提供异步 diff、web 取 query/URL。这里不再决定调用区和结果区如何分工 |
@@ -46,8 +46,8 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `subagent-result-overlay.ts` | 单子代理结论 / 失败原因弹窗适配 |
 | `codemode-display.ts` | `Codemode` 子调用进度适配：读取 Pi 推送的 `details.calls`，用共享正文窗口显示状态，已知工具沿用统一显示名，完成后交回最终结果 |
 | `status-display.ts` | **结构化工具块共享状态层**：统一状态行对齐、状态符号/旋转节拍/配色、已知耗时和展开诊断，并通过 `ToolBodyView` 的预格式化行模式复用连接符与缓存；`createStatusPresentation` 统一标题摘要、结果入口与弹窗失败回退。Search / Fetch 只各自解释自己的数据契约 |
-| `web-search-display.ts` | `web_search` 公开展示数据适配：读取 `SearchDetailsV1`，映射引擎状态、首次出现顺序和最终交付结果 |
-| `web-fetch-display.ts` | `web_fetch` 公开展示数据适配：读取 `FetchDetailsV1`，映射逐 URL 状态、请求顺序、交付/失败/省略统计和最终交付正文 |
+| `web-search-display.ts` | `web_search` 公开展示数据适配：读取 v1 展示数据 `SearchDetails`，映射引擎状态、首次出现顺序和最终交付结果 |
+| `web-fetch-display.ts` | `web_fetch` 公开展示数据适配：读取 v1 展示数据 `FetchDetails`，映射逐 URL 状态、请求顺序、交付/失败/省略统计和最终交付正文 |
 | `subagent-panel.ts` | **单子代理面板外壳**：标题 + 黄色任务、运行中阶段/活动与底行视图、完成态结论/候选/worktree 与底行视图、点击只读弹窗和渲染器注册；并行/链式窗口与旧块缓存已删除 |
 | `edit-preview.ts` | edit 工具的**执行中 diff 预览**：按 Pi 1.11 的原样优先规则只读选择路径、精确/fuzzy 匹配、唯一命中/重叠检查、带行号 diff（`+` / `-` 行用成功 / 错误色）；独立成模块便于单测 |
 | `render-stats.ts` | **助手消息的渲染行数统计**：按消息时间戳记账（有界 200 条）、同毫秒用仲裁序号取最新；读者是 `reading.ts`（整轮结束后要不要跳回回复开头）。拆出来是因为**读者在别的模块** |
@@ -175,4 +175,4 @@ bash tests/run.sh   # 在仓库根目录
 - **绝不输出超宽行**：所有行最后都过 `truncateToWidth`（`CachedView` 统一做）；
   pi 遇到宽于终端的行会直接报错停掉 TUI。
 - **对齐只有两个数字**：`MESSAGE_ICON_WIDTH` / `BLOCK_INDENT_WIDTH`，其余
-  （`GUTTER` / `UI_INDENT` / `CHROME_PAD` / `PROMPT_WIDTH`）都是派生值。
+  （`GUTTER` / `UI_INDENT` / `CHROME_PAD`）由 `theme.ts` 派生，`PROMPT_WIDTH` 在 `editor.ts` 按同一套对齐数派生。

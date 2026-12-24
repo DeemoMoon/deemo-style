@@ -13,35 +13,39 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 // keyHint() 会读全局主题（pi 进程里本来就已经初始化），测试里补一下。
 initTheme("dark");
 import {
-	chromeLine,
-	mixRgb,
-	contentWidthOf,
 	BOLD_OFF,
 	BOLD_ON,
+	BREATH_PURPLE_RGB,
+	BREATH_YELLOW_RGB,
+	CARMINE_ON_DARK_RGB,
 	CHROME_PAD,
-	sgr,
-	PALETTE_MUTED,
-	UI_INDENT,
+	CONTEXT_CHART_COLORS,
+	GUTTER,
+	HOURGLASS_BOTTOM_RGB,
+	HOURGLASS_TOP_RGB,
+	ICON_ASSISTANT_MESSAGE,
+	ICON_USER_MESSAGE,
 	PALETTE_ACCENT,
-	PALETTE_USER_DARK,
-	PALETTE_USER_LIGHT,
-	userColorFor,
-	PALETTE_OK,
-	PALETTE_WARN,
 	PALETTE_BAD,
+	PALETTE_COMPACTION,
+	PALETTE_MUTED,
+	PALETTE_OK,
+	PALETTE_SUMMARY,
 	PALETTE_THINK,
 	PALETTE_TOOL_CORE,
 	PALETTE_TOOL_REGISTERED,
-	PALETTE_SUMMARY,
-	PALETTE_COMPACTION,
+	PALETTE_USER_DARK,
+	PALETTE_USER_LIGHT,
+	PALETTE_WARN,
+	SHIMMER_HIGHLIGHT_RGB,
 	STARTUP_GOLD_RGB,
 	STARTUP_LOGO_BLUE_RGB,
-	SHIMMER_HIGHLIGHT_RGB,
-	BREATH_YELLOW_RGB,
-	BREATH_PURPLE_RGB,
-	HOURGLASS_TOP_RGB,
-	HOURGLASS_BOTTOM_RGB,
-	CONTEXT_CHART_COLORS,
+	UI_INDENT,
+	chromeLine,
+	contentWidthOf,
+	mixRgb,
+	sgr,
+	userColorFor,
 } from "../extensions/ui-style.modules/theme.ts";
 import {
 	applyThemePalette,
@@ -69,15 +73,17 @@ import {
 	LOOP_PERIOD_MS,
 } from "../extensions/ui-style.modules/motion.ts";
 import {
+	ExtensionStatusText,
+	formatDateOnly,
 	formatDuration,
 	formatPanelDuration,
+	formatTimeOnly,
 	formatTokens,
-	promptTokens,
-	resultOutput,
 	lruGet,
 	lruSet,
+	promptTokens,
+	resultOutput,
 	trimZero,
-	ExtensionStatusText,
 } from "../extensions/ui-style.modules/text.ts";
 import {
 	clockElapsedMs,
@@ -100,12 +106,7 @@ import {
 import { textVersion } from "../extensions/ui-style.modules/content-version.ts";
 import { contentWindowRows } from "../extensions/ui-style.modules/content-window.ts";
 import { hiddenLinesHint } from "../extensions/ui-style.modules/pi-shapes.ts";
-import {
-	shortenHome,
-	stripHomePrefix,
-	formatCwd,
-	shortenPathLine,
-} from "../extensions/ui-style.modules/path-text.ts";
+import { formatCwd, shortenHome, shortenPathLine, stripHomePrefix } from "../extensions/ui-style.modules/path-text.ts";
 import {
 	isCoreTool,
 	targetText,
@@ -123,7 +124,7 @@ import {
 	wrapSkillDescription,
 	SKILL_DESCRIPTION_LINES,
 } from "../extensions/ui-style.modules/skill-banner.ts";
-import { compressionPercent } from "../extensions/ui-style.modules/summary-blocks.ts";
+import { branchTitle, compactionTitle, compressionPercent, summaryTokens } from "../extensions/ui-style.modules/summary-blocks.ts";
 import {
 	patchMapSlots,
 	patchPrototypeSlots,
@@ -139,8 +140,8 @@ import {
 	panelViewport,
 	reconcileModel,
 } from "../extensions/ui-style.modules/info-panel-view.ts";
-import { clampScroll, framePanel } from "../extensions/ui-style.modules/panel-chrome.ts";
-import { collectUsageByKind, computeSessionStats } from "../extensions/ui-style.modules/session-stats.ts";
+import { FRAME_EXTRA, ROW_PREFIX_WIDTH, clampScroll, framePanel, terminalInnerWidth } from "../extensions/ui-style.modules/panel-chrome.ts";
+import { collectUsageByKind, computeSessionStats, createSessionStatsComputer, emptyStats } from "../extensions/ui-style.modules/session-stats.ts";
 import { transformUserMarkdown } from "../extensions/ui-style.modules/user-message.ts";
 import {
 	renderContextBar,
@@ -166,12 +167,19 @@ import {
 } from "./context-oracle.ts";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import { tokensOf, parseRequestSnapshot, calibrateSnapshot } from "../extensions/ui-style.modules/context-snapshot.ts";
+import { GitStatusPoller } from "../extensions/ui-style.modules/git-status-poller.ts";
+import { buildHistoryItems, capHistoryItems, formatSpanShort, historyInnerWidth, renderHistoryItems, turnTokenText } from "../extensions/ui-style.modules/history-view.ts";
+import { buildResourcesPanelModel, renderResourcesPanelLines } from "../extensions/ui-style.modules/resources-panel-view.ts";
+import { ACCENT_SUBAGENT, TASK_TEXT_RGB, candidateLine, isSubagentDetails, progressRows, resultText, roleFromArgs, statusMarkText, subagentFooterText, subagentTitle, taskFromArgs } from "../extensions/ui-style.modules/subagent-data.ts";
 import {
 	advertisedSkillNames,
 	enabledUnloadedSkills,
 	formatSkillCounts,
 	loadedSkillName,
 } from "../extensions/ui-style.modules/skill-status.ts";
+import { CASE_INSENSITIVE_FS, isEnabledByPatterns, pathKey } from "../extensions/ui-style.modules/resource-patterns.ts";
+import { TpsEstimator } from "../extensions/ui-style.modules/tps-estimator.ts";
+import { OverlayPanelView, overlayNavAction, overlayRegion, overlayWidthFor } from "../extensions/ui-style.modules/overlay.ts";
 
 /** 只做“不改变文本”的 theme 替身，方便断言纯文本行为。 */
 const plainTheme = {
@@ -665,7 +673,6 @@ test("computeSessionStats：token/费用/缓存命中率/轮次/累计用时", (
 	assert.equal(stats.cacheReadTokens, 600);
 	assert.equal(stats.promptTokens, 210 + 600);
 	assert.equal(stats.totalTokens, 910);
-	assert.equal(stats.messageCount, 3);
 	assert.equal(stats.turnCount, 2);
 	assert.ok(Math.abs(stats.cost - 0.2) < 1e-9, `cost=${stats.cost}`);
 	assert.equal(stats.hasCache, true);
@@ -716,11 +723,11 @@ test("配色 A 方案：上下文 <70 成功绿 / <90 警告橙 / ≥90 错误�
 	assert.equal(hitRateAccent(40), undefined);
 	assert.equal(hitRateAccent(89.9), undefined);
 	assert.deepEqual(hitRateAccent(90), [58, 176, 140]);
-	assert.deepEqual(hitRateAccent(99.2), [58, 176, 140]);
+	assert.deepEqual(hitRateAccent(99.2), PALETTE_OK);
 
 	// 文案：没有高亮时不带任何颜色序列
 	assert.equal(hitRateText(60.5), "60.5%");
-	assert.ok(hitRateText(95).includes("38;2;58;176;140"));
+	assert.ok(hitRateText(95).includes(`38;2;${PALETTE_OK.join(";")}`));
 	assert.equal(hitRateText(undefined), "--");
 });
 
@@ -746,7 +753,7 @@ test("renderContextBar：格子数正确、整条一色、档位阈值 <70/<90",
 	assert.equal((full.match(/\x1b\[39m/g) ?? []).length, 1, "整条只需一次前景复位");
 
 	// 整条一个颜色：不逐格渐变（95% 全红、30% 全绿，各自只出现一种前景色）
-	for (const [percent, rgb] of [[95, "240;90;70"], [30, "58;176;140"]] as const) {
+	for (const [percent, rgb] of [[95, PALETTE_BAD.join(";")], [30, PALETTE_OK.join(";")]] as const) {
 		const colors = new Set(
 			[...renderContextBar(percent, 8).matchAll(/\x1b\[38;2;(\d+;\d+;\d+)m/g)].map((m) => m[1]),
 		);
@@ -809,8 +816,7 @@ test("reconcileModel：ctx 追上即清、未追上即覆盖并换下标、清�
 	assert.equal(r3.override, C);
 });
 
-test("overlayNavAction：导航键 → 语义（含 j/k/g/G/q 别名与未知键）", async () => {
-	const { overlayNavAction } = await import("../extensions/ui-style.modules/overlay.ts");
+test("overlayNavAction：导航键 → 语义（含 j/k/g/G/q 别名与未知键）",  () => {
 	assert.equal(overlayNavAction("\x1b[A"), "up", "方向键上");
 	assert.equal(overlayNavAction("\x1b[B"), "down", "方向键下");
 	assert.equal(overlayNavAction("k"), "up", "vi 别名");
@@ -827,8 +833,6 @@ test("overlayNavAction：导航键 → 语义（含 j/k/g/G/q 别名与未知键
 });
 
 test("overlayWidthFor：不传内宽按内容自适应，传了就夹在 [30,110] 内", async () => {
-	const { overlayWidthFor } = await import("../extensions/ui-style.modules/overlay.ts");
-	const { FRAME_EXTRA } = await import("../extensions/ui-style.modules/panel-chrome.ts");
 	const spec = (lines: string[], innerWidth?: number) => ({ title: "t", lines, innerWidth });
 
 	// 不传：按内容最宽行（小于下限时抬到 30）。
@@ -933,8 +937,7 @@ test("兼容性自检：分组排版 / 汇总 / 当前 pi 上静态探测全绿"
 	assert.equal(unpatches, 1, "安装失败后仍应尽力清理半套槽位，但 shutdown 不应重复清理");
 });
 
-test("TpsEstimator：实报稀疏时累计不倒退，结束后以最终实报为准", async () => {
-	const { TpsEstimator } = await import("../extensions/ui-style.modules/tps-estimator.ts");
+test("TpsEstimator：实报稀疏时累计不倒退，结束后以最终实报为准",  () => {
 	const tps = new TpsEstimator();
 	tps.startMessage(1_000, "model");
 	tps.observe(1_200, "x".repeat(100), undefined, 1_000);
@@ -951,8 +954,7 @@ test("TpsEstimator：实报稀疏时累计不倒退，结束后以最终实报�
 	assert.equal(tps.endMessage(undefined, true), 1, "无最终实报时用估算落账");
 });
 
-test("TpsEstimator：混合文本估算、按模型校准、近期样本与会话重置", async () => {
-	const { TpsEstimator } = await import("../extensions/ui-style.modules/tps-estimator.ts");
+test("TpsEstimator：混合文本估算、按模型校准、近期样本与会话重置",  () => {
 	const tps = new TpsEstimator();
 	const mixed = "abcd汉あ한🙂";
 	tps.startMessage(0, "a");
@@ -977,8 +979,7 @@ test("TpsEstimator：混合文本估算、按模型校准、近期样本与会�
 	assert.equal(tps.liveOutput, 4.5, "新会话不继承比例");
 });
 
-test("TpsEstimator：实时速度排除首字等待，平滑响应最近 3 秒的变速", async () => {
-	const { TpsEstimator } = await import("../extensions/ui-style.modules/tps-estimator.ts");
+test("TpsEstimator：实时速度排除首字等待，平滑响应最近 3 秒的变速",  () => {
 	const tps = new TpsEstimator();
 	tps.startMessage(1_000, undefined);
 	tps.observe(3_000, "", 10, 0);
@@ -1000,8 +1001,7 @@ test("TpsEstimator：实时速度排除首字等待，平滑响应最近 3 秒�
 	assert.equal(tps.ttftMs, 3_000, "TTFT 与实时速度分开算");
 });
 
-test("TpsEstimator：停流时归未知，续流重新预热，不重写本轮首字延迟", async () => {
-	const { TpsEstimator } = await import("../extensions/ui-style.modules/tps-estimator.ts");
+test("TpsEstimator：停流时归未知，续流重新预热，不重写本轮首字延迟",  () => {
 	const tps = new TpsEstimator();
 	tps.startMessage(1_000, undefined);
 	tps.observe(1_500, "abcd", undefined, 0);
@@ -1022,8 +1022,7 @@ test("TpsEstimator：停流时归未知，续流重新预热，不重写本轮�
 	assert.equal(tps.ttftMs, undefined);
 });
 
-test("TpsEstimator：整轮速度按流式时长加权，不混入工具等待或无计时样本", async () => {
-	const { TpsEstimator } = await import("../extensions/ui-style.modules/tps-estimator.ts");
+test("TpsEstimator：整轮速度按流式时长加权，不混入工具等待或无计时样本",  () => {
 	const tps = new TpsEstimator();
 	tps.startTurn();
 	tps.startMessage(1_000, undefined);
@@ -1050,7 +1049,6 @@ test("classifyPanelMouse：坐标换算与判定（滚轮 / 下拉 / 箭头 / �
 	const { ARROW_LEFT, ARROW_ZONE, DROPDOWN_PAD } = await import(
 		"../extensions/ui-style.modules/info-panel-view.ts"
 	);
-	const { FRAME_EXTRA, ROW_PREFIX_WIDTH } = await import("../extensions/ui-style.modules/panel-chrome.ts");
 	const { visibleWidth } = await import("@earendil-works/pi-tui");
 
 	// 布局：viewport 10、top 0、20 行；第 0 行不可编辑、第 1 行模型、第 2 行会话名。
@@ -1195,6 +1193,7 @@ test("buildSessionInfoRows：窄宽度下不超宽，长会话名被截断", () 
 		cwd: "/home/somewhere/very/deep/path/to/project",
 		gitBranch: "main",
 		stats: {
+			...emptyStats(),
 			cost: 1.234,
 			cacheHitRate: 92.5,
 			hasCache: true,
@@ -1204,12 +1203,9 @@ test("buildSessionInfoRows：窄宽度下不超宽，长会话名被截断", () 
 			outputTokens: 2000,
 			cacheReadTokens: 93000,
 			cacheWriteTokens: 999,
-			messageCount: 12,
 			turnCount: 6,
 			activeMs: 5_000,
 			wallMs: 60_000,
-			sessionAgeMs: 0,
-			createdAt: 0,
 		},
 		entryCount: 12,
 		usageByKind: [
@@ -1386,23 +1382,7 @@ test("信息面板：颜色全部走主题 token（不再硬编码灰阶），�
 		sessionName: "主题色用例",
 		cwd: "/tmp",
 		entryCount: 1,
-		stats: {
-			cost: 0,
-			cacheHitRate: 0,
-			hasCache: false,
-			totalTokens: 0,
-			promptTokens: 0,
-			inputTokens: 0,
-			outputTokens: 0,
-			cacheReadTokens: 0,
-			cacheWriteTokens: 0,
-			messageCount: 0,
-			turnCount: 0,
-			activeMs: 0,
-			wallMs: 0,
-			sessionAgeMs: 0,
-			createdAt: 0,
-		},
+		stats: { ...emptyStats(), cacheHitRate: 0 },
 	};
 	const rows = buildSessionInfoRows(view as never, themed as never, 60);
 	const text = rows.map((row) => row.text).join("\n");
@@ -1427,8 +1407,7 @@ test("信息面板：颜色全部走主题 token（不再硬编码灰阶），�
 	assert.ok(!frameOnly.includes("38;2;125;211;252"), `边框/标题不该再硬编码天蓝：\n${frameOnly}`);
 });
 
-test("所有 openOverlay 浮窗共用 framePanel：边框唯一灰 / 标题主色 / 提示唯一灰", async () => {
-	const { OverlayPanelView } = await import("../extensions/ui-style.modules/overlay.ts");
+test("所有 openOverlay 浮窗共用 framePanel：边框唯一灰 / 标题主色 / 提示唯一灰",  () => {
 	// 用零宽 OSC 标记替代真实颜色，断言用的是哪个主题 token（不影响行宽）。
 	const themed = { fg: (token: string, text: string) => `\u001b]777;${token}\u0007${text}` };
 	const tui = { requestRender() {}, terminal: { rows: 40, columns: 100 } };
@@ -1441,8 +1420,7 @@ test("所有 openOverlay 浮窗共用 framePanel：边框唯一灰 / 标题主�
 	assert.ok(out.includes("]777;muted\u0007"), "底部提示应用 muted（→唯一灰）");
 });
 
-test("panelInnerWidth：夹在上下限之间，且受终端宽度约束（窄终端允许小于 MIN_INNER）", async () => {
-	const { terminalInnerWidth } = await import("../extensions/ui-style.modules/panel-chrome.ts");
+test("panelInnerWidth：夹在上下限之间，且受终端宽度约束（窄终端允许小于 MIN_INNER）",  () => {
 	assert.equal(terminalInnerWidth(120), 112, "内宽 = 终端 − 边框 4 − 边距 4");
 	assert.equal(terminalInnerWidth(8), 1, "扣完为 0/负数时取 1");
 	assert.equal(panelInnerWidth(10, 120), 54);
@@ -1486,21 +1464,7 @@ test("buildSessionInfoRows：下拉行插在字段行之后并带标记", () => 
 		modelIndex: 0,
 		sessionName: "s",
 		cwd: "/tmp",
-		stats: {
-			cost: 0,
-			cacheHitRate: undefined,
-			hasCache: false,
-			totalTokens: 0,
-			promptTokens: 0,
-			inputTokens: 0,
-			outputTokens: 0,
-			cacheReadTokens: 0,
-			cacheWriteTokens: 0,
-			messageCount: 0,
-			turnCount: 0,
-			activeMs: 0,
-			wallMs: 0,
-		},
+		stats: { ...emptyStats(), cacheHitRate: undefined },
 		entryCount: 0,
 		resources: { skills: [], extensions: [], mcp: [] },
 	};
@@ -1527,21 +1491,7 @@ test("buildSessionInfoRows：只有一项可选时不画箭头", () => {
 		modelIndex: 0,
 		sessionName: "s",
 		cwd: "/tmp",
-		stats: {
-			cost: 0,
-			cacheHitRate: undefined,
-			hasCache: false,
-			totalTokens: 0,
-			promptTokens: 0,
-			inputTokens: 0,
-			outputTokens: 0,
-			cacheReadTokens: 0,
-			cacheWriteTokens: 0,
-			messageCount: 0,
-			turnCount: 0,
-			activeMs: 0,
-			wallMs: 0,
-		},
+		stats: { ...emptyStats(), cacheHitRate: undefined },
 		entryCount: 0,
 		resources: { skills: [], extensions: [], mcp: [] },
 	};
@@ -1618,7 +1568,6 @@ test("阅读辅助：回复首行在视口内时向下扫，高于视口时向�
 
 test("mapMouseToRaw：窄屏不换算 / 无布局按正文位移近似 / 有布局按 lineShift 与 rawLineOf", async () => {
 	const { mapMouseToRaw } = await import("../extensions/ui-style.modules/assistant.ts");
-	const { GUTTER } = await import("../extensions/ui-style.modules/theme.ts");
 	const ev = (x: number, y: number, width: number) => ({ x, y, width });
 
 	// 窄屏（<= GUTTER + 2）走原生渲染，坐标不该再减缩进。
@@ -1881,14 +1830,13 @@ test("命中率与占用率的语义不能混：命中率不给红黄，占用�
 	assert.deepEqual(levelRgb(99.2), LEVEL_COLORS.bad);
 
 	// 命中率（越高越好，但只有"高"才高亮；低命中保持中性，不报警）
-	assert.deepEqual(hitRateAccent(99.2), [58, 176, 140]);
+	assert.deepEqual(hitRateAccent(99.2), PALETTE_OK);
 	assert.deepEqual(hitRateAccent(99.2), LEVEL_COLORS.ok);
 	assert.equal(hitRateAccent(70), undefined);
 	assert.equal(hitRateAccent(12), undefined);
 });
 
-test("stripHomePrefix：Linux 上大小写必须敏感（/HOME/x 不能被当成 home）", async () => {
-	const { stripHomePrefix } = await import("../extensions/ui-style.modules/path-text.ts");
+test("stripHomePrefix：Linux 上大小写必须敏感（/HOME/x 不能被当成 home）",  () => {
 
 	// 大小写敏感（Linux）：只有完全相同的前缀才算 home
 	assert.equal(stripHomePrefix("/home/u/proj", "/home/u", false), "/proj");
@@ -1902,8 +1850,7 @@ test("stripHomePrefix：Linux 上大小写必须敏感（/HOME/x 不能被当成
 	assert.equal(stripHomePrefix("/HOME/U/Proj", "/home/u", true), "/Proj");
 });
 
-test("stripHomePrefix：同前缀的兄弟目录不会被误缩", async () => {
-	const { stripHomePrefix, shortenHome } = await import("../extensions/ui-style.modules/path-text.ts");
+test("stripHomePrefix：同前缀的兄弟目录不会被误缩",  () => {
 
 	// /home/u2 不是 /home/u 的子路径
 	assert.equal(stripHomePrefix("/home/u2/proj", "/home/u", false), undefined);
@@ -1915,8 +1862,7 @@ test("stripHomePrefix：同前缀的兄弟目录不会被误缩", async () => {
 	assert.equal(shortenHome("/definitely/not/home/dir"), "/definitely/not/home/dir");
 });
 
-test("stripHomePrefix：home 末尾的分隔符不影响判断", async () => {
-	const { stripHomePrefix } = await import("../extensions/ui-style.modules/path-text.ts");
+test("stripHomePrefix：home 末尾的分隔符不影响判断",  () => {
 
 	assert.equal(stripHomePrefix("/home/u/a", "/home/u/", false), "/a");
 	assert.equal(stripHomePrefix("/home/u", "/home/u/", false), "");
@@ -1924,8 +1870,7 @@ test("stripHomePrefix：home 末尾的分隔符不影响判断", async () => {
 	assert.equal(stripHomePrefix("/etc/hosts", "/", false), "etc/hosts");
 });
 
-test("stripHomePrefix：toLowerCase 会改变长度时也不能错位", async () => {
-	const { stripHomePrefix } = await import("../extensions/ui-style.modules/path-text.ts");
+test("stripHomePrefix：toLowerCase 会改变长度时也不能错位",  () => {
 
 	// "İ".toLowerCase() 是 2 个码点（i + 组合点），原实现用 toLowerCase().startsWith
 	// 判断、再用 HOME.length 截原串，遇到这种字符下标就会错。
@@ -1937,8 +1882,7 @@ test("stripHomePrefix：toLowerCase 会改变长度时也不能错位", async ()
 	assert.equal(stripHomePrefix("/home/\u0130", home, false), undefined);
 });
 
-test("createSessionStatsComputer：只累加新增条目，结果与全量重算一致", async () => {
-	const { createSessionStatsComputer, computeSessionStats } = await import("../extensions/ui-style.modules/session-stats.ts");
+test("createSessionStatsComputer：只累加新增条目，结果与全量重算一致",  () => {
 
 	const entry = (ts, role, input, output, cacheRead = 0) => ({
 		type: "message",
@@ -1978,8 +1922,7 @@ test("createSessionStatsComputer：只累加新增条目，结果与全量重算
 	assert.deepEqual(incremental(entries, now), computeSessionStats(entries, now), "缓存不应被上一次的返回值污染");
 });
 
-test("isEnabledByPatterns：精确模式按路径匹配，不按 basename（-commit 不误伤嵌套同名技能）", async () => {
-	const { isEnabledByPatterns } = await import("../extensions/ui-style.modules/resource-patterns.ts");
+test("isEnabledByPatterns：精确模式按路径匹配，不按 basename（-commit 不误伤嵌套同名技能）",  () => {
 	const base = "/base/skills";
 	const flat = `${base}/commit/SKILL.md`;
 	const nested = `${base}/nested/commit/SKILL.md`;
@@ -2001,8 +1944,7 @@ test("isEnabledByPatterns：精确模式按路径匹配，不按 basename（-com
 	assert.equal(isEnabledByPatterns([], nested, base, "commit", ["commit"]), true);
 });
 
-test("createSessionStatsComputer：历史条目被就地改写后，周期性全量重算能纠正", async () => {
-	const { createSessionStatsComputer, computeSessionStats } = await import("../extensions/ui-style.modules/session-stats.ts");
+test("createSessionStatsComputer：历史条目被就地改写后，周期性全量重算能纠正",  () => {
 
 	const mk = (ts, input, output) => ({
 		type: "message",
@@ -2032,9 +1974,6 @@ test("createSessionStatsComputer：历史条目被就地改写后，周期性全
 
 test("本轮性能/正确性修复的纯函数回归", async () => {
 	const { shouldHideEarlyMs } = await import("../extensions/ui-style.modules/block-clock.ts");
-	const { formatPanelDuration } = await import("../extensions/ui-style.modules/text.ts");
-	const { summaryTokens } = await import("../extensions/ui-style.modules/summary-blocks.ts");
-	const { shortenPathLine } = await import("../extensions/ui-style.modules/path-text.ts");
 
 	// ① 首帧阈值：未结束且 <16ms → 隐藏；已结束 → 显示真实毫秒
 	assert.equal(shouldHideEarlyMs({ startedAt: Date.now() }, 0), true);
@@ -2062,12 +2001,11 @@ test("本轮性能/正确性修复的纯函数回归", async () => {
 	assert.ok(shortenPathLine(path, 20).endsWith("file.ts"), shortenPathLine(path, 20));
 });
 
-test("sessionCreatedAt / sessionAgeMs：时长按会话创建时间算，拿不到时退回 wallMs", async () => {
+test("sessionCreatedAt / stats.createdAt：header 解析容错、创建时间写入统计且 wallMs 独立", async () => {
 	const { sessionCreatedAt, computeSessionStats, createSessionStatsComputer } = await import(
 		"../extensions/ui-style.modules/session-stats.ts"
 	);
 
-	// ① 从 header 时间戳解析
 	const created = Date.parse("2026-11-19T10:00:00.000Z");
 	assert.equal(
 		sessionCreatedAt({ getHeader: () => ({ timestamp: "2026-11-19T10:00:00.000Z" }) }),
@@ -2082,34 +2020,26 @@ test("sessionCreatedAt / sessionAgeMs：时长按会话创建时间算，拿不�
 		undefined,
 	);
 
-	// ② sessionAgeMs = now - createdAt
-	const now = created + 90 * 60_000; // 1.5 小时后
-	const stats = computeSessionStats([], now, created);
-	assert.equal(stats.sessionAgeMs, 90 * 60_000);
-
-	// ③ 没有创建时间 → 0（不显示假的时长）
-	assert.equal(computeSessionStats([], now).sessionAgeMs, 0);
-	assert.equal(computeSessionStats([], now, 0).sessionAgeMs, 0);
-	// 创建时间在未来（时钟偏差）→ 钳到 0，不出现负数
-	assert.equal(computeSessionStats([], now, now + 60_000).sessionAgeMs, 0);
-
-	// ④ 增量计算器同样支持
+	const now = created + 90 * 60_000;
+	assert.equal(computeSessionStats([], now, created).createdAt, created);
+	for (const invalid of [undefined, 0, -5, Number.NaN, now + 60_000]) {
+		const valid = invalid !== undefined && Number.isFinite(invalid) && invalid > 0;
+		assert.equal(computeSessionStats([], now, invalid).createdAt, valid ? invalid : 0);
+	}
 	const compute = createSessionStatsComputer();
-	assert.equal(compute([], now, created).sessionAgeMs, 90 * 60_000);
-	assert.equal(compute([], now).sessionAgeMs, 0);
+	assert.equal(compute([], now, created).createdAt, created);
+	assert.equal(compute([], now, 0).createdAt, 0);
 
-	// ⑤ wallMs 语义不变（首条 → 最后一条），两者是独立的数
 	const entries = [
 		{ type: "message", timestamp: "2026-11-19T10:10:00.000Z", message: { role: "user" } },
 		{ type: "message", timestamp: "2026-11-19T10:20:00.000Z", message: { role: "assistant" } },
 	];
-	const both = computeSessionStats(entries, now, created);
-	assert.equal(both.wallMs, 10 * 60_000, "wallMs 仍是首条→最后一条");
-	assert.equal(both.sessionAgeMs, 90 * 60_000, "sessionAgeMs 是创建→现在");
+	const stats = computeSessionStats(entries, now, created);
+	assert.equal(stats.wallMs, 10 * 60_000, "wallMs 仍是首条→最后一条");
+	assert.equal(stats.createdAt, created);
 });
 
-test("formatDateOnly / formatTimeOnly：拆成日期与时刻两行，窄宽度也放得下", async () => {
-	const { formatDateOnly, formatTimeOnly } = await import("../extensions/ui-style.modules/text.ts");
+test("formatDateOnly / formatTimeOnly：拆成日期与时刻两行，窄宽度也放得下",  () => {
 
 	const ms = new Date(2026, 10, 19, 10, 0, 0).getTime();
 	assert.equal(formatDateOnly(ms), "2026年11月19日");
@@ -2168,10 +2098,7 @@ test("textVersion：LRU 不抖动（同一文本反复查询恒同号）+ 大量
 	assert.equal(typeof textVersion("fresh-after-churn"), "number");
 });
 
-test("子代理：新版单代理 details 校验、状态行、底行与候选摘要", async () => {
-	const {
-		isSubagentDetails, progressRows, subagentFooterText, candidateLine, resultText, roleFromArgs, taskFromArgs,
-	} = await import("../extensions/ui-style.modules/subagent-data.ts");
+test("子代理：新版单代理 details 校验、状态行、底行与候选摘要",  () => {
 	const strip = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
 	assert.equal(isSubagentDetails({ role: "scout", status: "queued", phase: "queued" }), true);
 	assert.equal(isSubagentDetails({
@@ -2424,8 +2351,7 @@ test("contentWidthOf：宽 - 缩进/连接符 - hang/extra（统一口径）", (
 	assert.equal(contentWidthOf(1, { extra: 99 }), 1, "最小为 1");
 });
 
-test("资源面板：技能列出启用与已载并集，手动已载项也标绿", async () => {
-	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import("../extensions/ui-style.modules/resources-panel-view.ts");
+test("资源面板：技能列出启用与已载并集，手动已载项也标绿",  () => {
 	const skill = (name: string) => `<skill name="${name}" location="/skills/${name}/SKILL.md">\n正文\n</skill>`;
 	const user = (content: unknown) => ({ type: "message", message: { role: "user", content } });
 	const model = buildResourcesPanelModel({
@@ -2452,8 +2378,7 @@ test("资源面板：技能列出启用与已载并集，手动已载项也标�
 	assert.doesNotMatch(raw.join("\n"), /已载|启用|\btok\b/);
 });
 
-test("资源面板：有结果的调用按分支统计，Codemode 子调用去重，MCP 不重复归工具", async () => {
-	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import("../extensions/ui-style.modules/resources-panel-view.ts");
+test("资源面板：有结果的调用按分支统计，Codemode 子调用去重，MCP 不重复归工具",  () => {
 	const result = (toolName: string, toolCallId: string, extra = {}) => ({
 		type: "message", message: { role: "toolResult", toolName, toolCallId, ...extra },
 	});
@@ -2498,8 +2423,7 @@ test("资源面板：有结果的调用按分支统计，Codemode 子调用去�
 	assert.doesNotMatch(text, /write|grep|invented|models\.classify|bash/);
 });
 
-test("资源面板：明细按列定宽，名称与次数一个空格，列间固定两空格，窄宽降列", async () => {
-	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import("../extensions/ui-style.modules/resources-panel-view.ts");
+test("资源面板：明细按列定宽，名称与次数一个空格，列间固定两空格，窄宽降列",  () => {
 	const calls = (toolName: string, count: number, details?: unknown) => Array.from({ length: count }, (_, index) => ({
 		type: "message", message: { role: "toolResult", toolName, toolCallId: `${toolName}-${index}`, details },
 	}));
@@ -2555,8 +2479,7 @@ test("资源面板：明细按列定宽，名称与次数一个空格，列间�
 	assert.equal(find(narrow, "codemode ×3"), "    codemode ×3");
 });
 
-test("资源面板：窄宽保留调用次数，缺证据不冒充空清单", async () => {
-	const { buildResourcesPanelModel, renderResourcesPanelLines } = await import("../extensions/ui-style.modules/resources-panel-view.ts");
+test("资源面板：窄宽保留调用次数，缺证据不冒充空清单",  () => {
 	const unknown = buildResourcesPanelModel({ entries: undefined, systemPrompt: undefined, extensions: [] });
 	const text = renderResourcesPanelLines(unknown, 40, plainTheme).join("\n");
 	assert.match(text, /工具\s+--/);
@@ -2575,7 +2498,7 @@ test("资源面板：窄宽保留调用次数，缺证据不冒充空清单", as
 	}
 });
 
-test("context snapshot：Magpie 字符口径、快照分类、实报校准与 upstream", async () => {
+test("context snapshot：Magpie 字符口径、快照分类、实报校准与 upstream",  () => {
 	assert.equal(tokensOf("abcdefgh"), 2);
 	assert.equal(tokensOf("你好abc"), 3);
 	const system = [
@@ -2906,8 +2829,7 @@ function historyBranch(): unknown[] {
 	];
 }
 
-test("history view：按 user 消息切轮、assistant 正文分段按序、思考与工具只计数", async () => {
-	const { buildHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+test("history view：按 user 消息切轮、assistant 正文分段按序、思考与工具只计数",  () => {
 	const history = buildHistoryItems(historyBranch());
 	assert.deepEqual(
 		history.items.map((item) => item.kind),
@@ -2925,8 +2847,7 @@ test("history view：按 user 消息切轮、assistant 正文分段按序、思�
 	assert.equal(history.turns, 2);
 });
 
-test("history view：用户消息是块数组时只取 text 块（图片块不进列表）", async () => {
-	const { buildHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+test("history view：用户消息是块数组时只取 text 块（图片块不进列表）",  () => {
 	const second = buildHistoryItems(historyBranch()).items[1]!;
 	assert.equal(second.kind, "turn");
 	if (second.kind !== "turn") return;
@@ -2934,8 +2855,7 @@ test("history view：用户消息是块数组时只取 text 块（图片块不�
 	assert.equal(second.no, 2);
 });
 
-test("history view：压缩摘要单独成条，带压缩前 token 数", async () => {
-	const { buildHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+test("history view：压缩摘要单独成条，带压缩前 token 数",  () => {
 	const item = buildHistoryItems(historyBranch()).items[2]!;
 	assert.equal(item.kind, "compaction");
 	if (item.kind !== "compaction") return;
@@ -2943,8 +2863,7 @@ test("history view：压缩摘要单独成条，带压缩前 token 数", async (
 	assert.equal(item.tokensBefore, 50_000);
 });
 
-test("history view：渲染含轮次头、问题、过程统计与正文，不泄露思考/工具输出；turnStarts 指向每轮头", async () => {
-	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+test("history view：渲染含轮次头、问题、过程统计与正文，不泄露思考/工具输出；turnStarts 指向每轮头",  () => {
 	const history = buildHistoryItems(historyBranch());
 	const view = renderHistoryItems(history.items, {
 		width: 80,
@@ -2982,8 +2901,7 @@ test("history view：渲染含轮次头、问题、过程统计与正文，不�
 	}
 });
 
-test("history view：过程统计按数量省略——只有工具调用 / 两者都没有时不显示", async () => {
-	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+test("history view：过程统计按数量省略——只有工具调用 / 两者都没有时不显示",  () => {
 	const entries = [
 		{ type: "message", id: "u", timestamp: "2026-01-02T03:04:05.000Z", message: { role: "user", content: "只跑了一次工具" } },
 		{
@@ -3009,8 +2927,7 @@ test("history view：过程统计按数量省略——只有工具调用 / 两�
 	assert.ok(!secondTurn.some((line) => line.includes("次工具调用")), "两者都为 0 时不显示过程统计");
 });
 
-test("history view：轮数上限只保留最近的轮，并如实报丢掉的轮数", async () => {
-	const { buildHistoryItems, capHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+test("history view：轮数上限只保留最近的轮，并如实报丢掉的轮数",  () => {
 	const history = buildHistoryItems(historyBranch());
 	const capped = capHistoryItems(history.items, 1);
 	assert.deepEqual(
@@ -3023,8 +2940,7 @@ test("history view：轮数上限只保留最近的轮，并如实报丢掉的�
 	assert.equal(capHistoryItems(history.items, 60).droppedTurns, 0, "轮数没超上限时原样返回");
 });
 
-test("history view：内宽跟终端走，但不超过 110（读代码需要的宽度上限）", async () => {
-	const { historyInnerWidth } = await import("../extensions/ui-style.modules/history-view.ts");
+test("history view：内宽跟终端走，但不超过 110（读代码需要的宽度上限）",  () => {
 	assert.equal(historyInnerWidth(200), 110);
 	assert.equal(historyInnerWidth(118), 110);
 	assert.equal(historyInnerWidth(80), 72);
@@ -3055,8 +2971,7 @@ test("history view：边界——空历史、cap<=0、无/非法时间戳、极�
 	assert.ok(narrow.lines.length > 0, "内宽钳到下限后仍能出内容");
 });
 
-test("history view：助手消息早于任何用户消息时单独成轮、正文不丢", async () => {
-	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+test("history view：助手消息早于任何用户消息时单独成轮、正文不丢",  () => {
 	const history = buildHistoryItems([
 		{ type: "message", id: "a", timestamp: "2026-01-02T03:00:00.000Z", message: { role: "assistant", content: [{ type: "text", text: "开场的应答" }] } },
 		{ type: "message", id: "u", timestamp: "2026-01-02T03:01:00.000Z", message: { role: "user", content: "然后呢" } },
@@ -3072,8 +2987,7 @@ test("history view：助手消息早于任何用户消息时单独成轮、正�
 	assert.ok(text.includes("然后呢"));
 });
 
-test("history view：问题照搬用户消息样式（图标 + 加粗 + 悬挂缩进），回复带助手图标", async () => {
-	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+test("history view：问题照搬用户消息样式（图标 + 加粗 + 悬挂缩进），回复带助手图标",  () => {
 	const history = buildHistoryItems([
 		{
 			type: "message",
@@ -3113,8 +3027,7 @@ test("history view：问题照搬用户消息样式（图标 + 加粗 + 悬挂�
 	for (const line of lines) assert.ok(visibleWidth(line) <= 60, `超宽 ${visibleWidth(line)} > 60`);
 });
 
-test("history view：耗时与 token 的短格式（12.3s / 3m12s / 1h02m；↑↓ 只报非零）", async () => {
-	const { formatSpanShort, turnTokenText } = await import("../extensions/ui-style.modules/history-view.ts");
+test("history view：耗时与 token 的短格式（12.3s / 3m12s / 1h02m；↑↓ 只报非零）",  () => {
 	assert.equal(formatSpanShort(12_300), "12.3s");
 	assert.equal(formatSpanShort(192_000), "3m12s");
 	assert.equal(formatSpanShort(3_720_000), "1h02m");
@@ -3126,8 +3039,7 @@ test("history view：耗时与 token 的短格式（12.3s / 3m12s / 1h02m；↑�
 	assert.equal(turnTokenText(0, 5), "↓5 tok");
 });
 
-test("history view：分隔线是两组信息（轮次+时间 / 耗时+token+工具），窄终端按时间优先退化", async () => {
-	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+test("history view：分隔线是两组信息（轮次+时间 / 耗时+token+工具），窄终端按时间优先退化",  () => {
 	const at = (h: number, m: number, s = 0, ms = 0) => new Date(new Date(2026, 0, 2, h, m, s).getTime() + ms).toISOString();
 	const history = buildHistoryItems([
 		{ type: "message", id: "u", timestamp: at(3, 0), message: { role: "user", content: "问一句" } },
@@ -3162,8 +3074,7 @@ test("history view：分隔线是两组信息（轮次+时间 / 耗时+token+工
 	for (const line of narrow) assert.ok(visibleWidth(line) <= 34, `超宽 ${visibleWidth(line)} > 34`);
 });
 
-test("history view：分区线只有一种颜色——胭脂红（旧版混 token 会花掉）", async () => {
-	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
+test("history view：分区线只有一种颜色——胭脂红（旧版混 token 会花掉）",  () => {
 	const plainWithAppearance = { appearance: "dark" } as never;
 	const at = new Date(2026, 0, 2, 17, 53, 0).toISOString();
 	const history = buildHistoryItems([
@@ -3179,12 +3090,11 @@ test("history view：分区线只有一种颜色——胭脂红（旧版混 toke
 	const colors = [...head.matchAll(/\x1b\[38;2;(\d+;\d+;\d+)m/gu)].map((m) => m[1]);
 	assert.ok(colors.length > 0, "分区线要有颜色");
 	assert.equal(new Set(colors).size, 1, `整条线只能有一种颜色，实际：${[...new Set(colors)].join(" / ")}`);
-	assert.equal(colors[0], "226;62;87", "深色主题用胭脂红 #E23E57");
+	assert.equal(colors[0], CARMINE_ON_DARK_RGB.join(";"), "深色主题用胭脂红 #E23E57");
 });
 
 
-test("overlay 定位区域 = 终端顶部 ~ 输入框上边框（扫不到时按 8 行估算）", async () => {
-	const { overlayRegion } = await import("../extensions/ui-style.modules/overlay.ts");
+test("overlay 定位区域 = 终端顶部 ~ 输入框上边框（扫不到时按 8 行估算）",  () => {
 	const screen = Array.from({ length: 24 }, (_, i) => `line ${i}`);
 	screen[17] = "\x1b[38;2;1;2;3m╭────────╮\x1b[39m"; // 输入框上边框带 ANSI
 	assert.deepEqual(overlayRegion(screen, 24), { top: 1, bottom: 17 }, "区域到输入框上边框为止");
@@ -3338,11 +3248,10 @@ test("skillTitleLabel：标题只报技能名与正文 token，不再显示「�
 	assert.equal(skillTitleLabel("tdd", 1234).includes("已载"), false);
 });
 
-test("compressionPercent：50k→32k 为 36%，before<=0 不算百分比", async () => {
+test("compressionPercent：50k→32k 为 36%，before<=0 不算百分比",  () => {
 	assert.equal(compressionPercent(50_000, 32_000), 36);
 	assert.equal(compressionPercent(0, 32_000), undefined);
 	assert.equal(compressionPercent(-1, 0), undefined);
-	const { compactionTitle } = await import("../extensions/ui-style.modules/summary-blocks.ts");
 	const title = compactionTitle({ tokensBefore: 50_000 }, { elapsedMs: 1000, tokensAfter: 32_000 })
 		.replace(/\\x1b\\[[0-9;]*m/gu, "");
 	assert.match(title, /50k → 32k tok（减少 36%）/);
@@ -3388,8 +3297,7 @@ test("wrapSkillDescription：最多折 3 行，超出在末行加 …", () => {
 
 // ---- ticket 10：其余块换色（摘要 / 子代理 / 历史 / diff） -------------------
 
-test("摘要块：压缩标题用压缩色 PALETTE_COMPACTION，分支摘要仍用摘要色 PALETTE_SUMMARY", async () => {
-	const { compactionTitle, branchTitle } = await import("../extensions/ui-style.modules/summary-blocks.ts");
+test("摘要块：压缩标题用压缩色 PALETTE_COMPACTION，分支摘要仍用摘要色 PALETTE_SUMMARY",  () => {
 
 	const compaction = compactionTitle({ tokensBefore: 12345 }, { elapsedMs: 1800, tokensAfter: 4000 });
 	assert.ok(compaction.includes(sgr(PALETTE_COMPACTION)), `压缩摘要标题应用压缩色：${JSON.stringify(compaction)}`);
@@ -3402,10 +3310,7 @@ test("摘要块：压缩标题用压缩色 PALETTE_COMPACTION，分支摘要仍�
 	assert.ok(!branch.includes("177;142;250"), "不再用旧的紫色 ACCENT_VIOLET");
 });
 
-test("子代理：标题用注册工具色、任务行用警告色、成功/失败状态用成功绿/错误红", async () => {
-	const {
-		subagentTitle, statusMarkText, TASK_TEXT_RGB, ACCENT_SUBAGENT,
-	} = await import("../extensions/ui-style.modules/subagent-data.ts");
+test("子代理：标题用注册工具色、任务行用警告色、成功/失败状态用成功绿/错误红",  () => {
 	const title = subagentTitle("scout", { kind: "ok" }, { startedAt: 1_000, endedAt: 1_500 }, false);
 	assert.deepEqual(ACCENT_SUBAGENT, PALETTE_TOOL_REGISTERED, "子代理标题色 = 注册工具色");
 	assert.ok(title.includes(sgr(PALETTE_TOOL_REGISTERED)), `标题应用注册工具色：${JSON.stringify(title)}`);
@@ -3417,9 +3322,7 @@ test("子代理：标题用注册工具色、任务行用警告色、成功/失�
 	assert.ok(!statusMarkText({ kind: "running" }, 0, 0).includes(sgr(dim(PALETTE_TOOL_REGISTERED))));
 });
 
-test("历史问答视图：助手图标用主色，用户消息仍为用户色，不再用旧天蓝", async () => {
-	const { buildHistoryItems, renderHistoryItems } = await import("../extensions/ui-style.modules/history-view.ts");
-	const { ICON_ASSISTANT_MESSAGE, ICON_USER_MESSAGE } = await import("../extensions/ui-style.modules/theme.ts");
+test("历史问答视图：助手图标用主色，用户消息仍为用户色，不再用旧天蓝",  () => {
 
 	// 主题替身：把 userMessageText 映射到用户色，其余原样。
 	const themed = {
@@ -3447,7 +3350,7 @@ test("历史问答视图：助手图标用主色，用户消息仍为用户色�
 	assert.ok(!text.includes("\x1b[38;2;125;211;252m"), "不再用旧天蓝 SKY_BLUE");
 });
 
-test("diff 预览：增加行用成功色、删除行用错误色", async () => {
+test("diff 预览：增加行用成功色、删除行用错误色",  () => {
 	assert.ok(colorizeDiffLine("+ 新增一行").includes(sgr(PALETTE_OK)), "增加行应用 PALETTE_OK");
 	assert.ok(colorizeDiffLine("- 删除一行").includes(sgr(PALETTE_BAD)), "删除行应用 PALETTE_BAD");
 	assert.ok(!colorizeDiffLine("+ 新增一行").includes("63;185;80"), "不再用旧 OK_GREEN");
@@ -3526,8 +3429,7 @@ test("GitStatusPoller：缓存 TTL、失败退避与换 cwd 重置", async () =>
 	assert.equal(calls[3]!.cwd, "/other");
 });
 
-test("GitStatusPoller：旧 cwd 迟到回调不覆盖新 cwd，dispose 后不再回调", async () => {
-	const { GitStatusPoller } = await import("../extensions/ui-style.modules/git-status-poller.ts");
+test("GitStatusPoller：旧 cwd 迟到回调不覆盖新 cwd，dispose 后不再回调",  () => {
 	const calls: Array<{ cwd: string; cb: (error: unknown, stdout: string) => void }> = [];
 	const updates: unknown[] = [];
 	const poller = new GitStatusPoller({
@@ -3664,7 +3566,6 @@ test("resources-evidence：核实 MCP/扩展来源，宿主异常时保留未知
 
 test("createSessionInfoCollector：每个 collector 独立收集分支统计与 usage", async () => {
 	const { createSessionInfoCollector } = await import("../extensions/ui-style.modules/info-panel-view.ts");
-	const { computeSessionStats, collectUsageByKind } = await import("../extensions/ui-style.modules/session-stats.ts");
 	const message = (ts: string, role: string, input: number, output: number) => ({
 		type: "message", timestamp: ts,
 		message: { role, usage: { input, output, cacheRead: 0, cacheWrite: 0, cost: { total: 0.01 } } },
@@ -3708,8 +3609,7 @@ test("createSessionInfoCollector：每个 collector 独立收集分支统计与 
 	assert.deepEqual(b.collect(ctx(branchB, "/b"), "low", "other", now).stats, computeSessionStats(branchB, now));
 });
 
-test("pathKey：按平台归一大小写并解析路径，作为去重键", async () => {
-	const { pathKey, CASE_INSENSITIVE_FS } = await import("../extensions/ui-style.modules/resource-patterns.ts");
+test("pathKey：按平台归一大小写并解析路径，作为去重键",  () => {
 	assert.equal(pathKey("/tmp/x/../dir"), "/tmp/dir");
 	if (CASE_INSENSITIVE_FS) {
 		assert.equal(pathKey("/Tmp/Dir"), pathKey("/tmp/dir"));
@@ -3783,8 +3683,7 @@ test("context panel：upstream 单列、剩余按窗口减已用、长名称明�
 	assert.match(joined, /上游额外/);
 });
 
-test("GitStatusPoller：A→B→A 时旧 A 回调不覆盖新请求", async () => {
-	const { GitStatusPoller } = await import("../extensions/ui-style.modules/git-status-poller.ts");
+test("GitStatusPoller：A→B→A 时旧 A 回调不覆盖新请求",  () => {
 	const calls: Array<{ cb: (error: unknown, stdout: string) => void }> = [];
 	const updates: unknown[] = [];
 	const poller = new GitStatusPoller({

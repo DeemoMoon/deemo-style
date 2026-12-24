@@ -23,7 +23,7 @@ const MAX_OVERLAY_INNER = 110;
 export const OVERLAY_HINT = "↑↓ 滚动 · PgUp/PgDn 翻页 · g/G 首尾 · Esc 关闭";
 
 /** 一次浮层的内容：调用方只需要给出这些。 */
-export interface OverlaySpec {
+interface OverlaySpec {
 	/** 顶行标题（`framePanel` 会加两侧装饰）；内容变了需要改标题时给函数。 */
 	title: string | (() => string);
 	/** 已渲染好的内容行（不含边框）。 */
@@ -53,7 +53,7 @@ export interface OverlaySpec {
 }
 
 /** 导航键的语义（纯函数，方便单测）。 */
-export type OverlayNav = "up" | "down" | "pageUp" | "pageDown" | "home" | "end" | "close" | undefined;
+type OverlayNav = "up" | "down" | "pageUp" | "pageDown" | "home" | "end" | "close" | undefined;
 
 export function overlayNavAction(data: string): OverlayNav {
 	if (matchesKey(data, "up") || data === "k") return "up";
@@ -238,13 +238,13 @@ function terminalColumnsOf(tui: TUI): number {
 }
 
 /** 终端行数（拿不到就给 24 的安全默认值）。 */
-export function terminalRowsOf(tui: TUI): number {
+function terminalRowsOf(tui: TUI): number {
 	const rows = (tui as unknown as { terminal?: { rows?: number } }).terminal?.rows;
 	return typeof rows === "number" && rows > 0 ? rows : 24;
 }
 
 /** `TuiAltScreen.getScreenLines()`（公开方法；测试桩没有就给空数组）。 */
-export function screenLinesOf(tui: TUI): string[] {
+function screenLinesOf(tui: TUI): string[] {
 	const fn = (tui as unknown as { getScreenLines?: () => string[] }).getScreenLines;
 	try {
 		const lines = typeof fn === "function" ? fn.call(tui) : [];
@@ -255,7 +255,7 @@ export function screenLinesOf(tui: TUI): string[] {
 }
 
 /** 从上一帧屏幕行里找输入框（圆角框）的上边框：从下往上找最后一条以 `╭` 开头的行。 */
-export function editorTopRow(screenLines: readonly string[]): number | undefined {
+function editorTopRow(screenLines: readonly string[]): number | undefined {
 	for (let i = screenLines.length - 1; i >= 0; i -= 1) {
 		if (stripAnsi(screenLines[i] ?? "").trimStart().startsWith("╭")) return i;
 	}

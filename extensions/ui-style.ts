@@ -8,11 +8,14 @@
 /**
  * ui-style —— pi 界面样式自定义（入口）
  *
- * 实现在同目录的 ./ui-style.modules/ 下，按功能分区：
- *   theme.ts / text.ts / content-version.ts / tail.ts / path-text.ts /
- *   prototype-patch.ts（共享层，无 barrel，直接 import）、panels.ts、assistant.ts、
- *   skill-banner.ts、bash-exec.ts、user-message.ts、editor.ts、infobar.ts、
- *   statusline.ts、startup.ts、extension.ts（默认导出，按 FEATURES 注册一切）。
+ * 实现在同目录的 ./ui-style.modules/ 下（完整模块表见 ui-style.modules/README.md）：
+ *   共享层 18 个平级模块（无 barrel，直接 import）：ansi.ts、motion.ts、theme.ts、
+ *   theme-palette.ts、block-clock.ts、block-header.ts、tool-target.ts、text-preview.ts、
+ *   connector-text.ts、text.ts、content-version.ts、content-window.ts、tail.ts、
+ *   path-text.ts、prototype-patch.ts、compaction-state.ts、pi-shapes.ts、pi-host.ts；
+ *   其余为功能模块（assistant / user-message / panels / editor / infobar / statusline /
+ *   info-panel / context-panel / resources-panel / history-panel / startup / compat-check
+ *   等），extension.ts 默认导出并按 FEATURES 注册一切。
  *
  * ui-style.modules/ 里没有 index.ts / package.json，pi 的扩展发现不会把
  * 它当成第二个扩展加载（只认 extensions/*.ts 与 extensions/<dir>/index.ts）。

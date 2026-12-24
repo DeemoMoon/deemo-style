@@ -50,7 +50,7 @@ import {
 	assistantThinkingVisibilityOverrides,
 	type PiRuntimeChild,
 } from "./pi-host.ts";
-export interface ThinkingMessageLike {
+interface ThinkingMessageLike {
 	content?: readonly { type?: string; thinking?: string }[];
 	timestamp?: unknown;
 }

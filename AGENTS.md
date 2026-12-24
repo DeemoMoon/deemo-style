@@ -2,7 +2,7 @@
 
 ### Issue tracker
 
-Issues 与 spec 存放在 `.scratch/<feature>/` 下的 markdown 文件里。见 `docs/agents/issue-tracker.md`。
+Issues 与 spec 存放在 `.scratch/<feature>/` 下的 markdown 文件里；该目录只放进行中功能，功能落地后清理已完结的 spec/issues（历史见 git 提交记录）。见 `docs/agents/issue-tracker.md`。
 
 ### Triage labels
 

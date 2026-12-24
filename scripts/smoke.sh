@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # 在"朋友的干净环境"里验证这个包：跑测试 + 安装 + 真实加载一次。
-#   bash scripts/smoke.sh
+#
+#   bash scripts/smoke.sh                       # 跑测试 + 安装 + 真实加载
+#   UI_STYLE_SKIP_TESTS=1 bash scripts/smoke.sh # 跳过第 1 步测试（已单独跑过 tests/run.sh 时用）
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,8 +11,12 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # file:///dist/index.js）。
 . "$repo/scripts/lib/pi-package.sh"
 
-echo "== 1/3 跑测试"
-bash "$repo/tests/run.sh" | grep -E "^ℹ (tests|pass|fail)|静态检查通过"
+if [ "${UI_STYLE_SKIP_TESTS:-0}" = "1" ]; then
+	echo "== 1/3 跳过测试（已设 UI_STYLE_SKIP_TESTS=1）"
+else
+	echo "== 1/3 跑测试"
+	bash "$repo/tests/run.sh" | grep -E "^ℹ (tests|pass|fail)|静态检查通过"
+fi
 
 echo "== 2/3 在全新 agent 目录里安装本地包"
 tmp="$(mktemp -d)"

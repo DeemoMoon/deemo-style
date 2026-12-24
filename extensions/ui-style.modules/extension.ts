@@ -2,21 +2,11 @@
  * ui-style —— pi 界面样式自定义（合并版入口）
  *
  * 一个扩展收纳整套 UI 定制，按分区放在 ./ui-style.modules/ 下；顶部 theme.ts 的
- * FEATURES 开关可单独启停每个功能块（比 settings.json 按文件排除更细）：
- *
- *   ┌ assistant.ts    助手消息：\uE22C 悬挂缩进 + 去背景 + 思考块折叠预览（原型补丁）
- *   ├ user-message.ts 用户消息：\uE370 图标 + 加粗 + 整体左移（markdown 变换 + 原型补丁）；
- *   │                 h3~h6 标题改写也在这里
- *   ├ theme-palette.ts 统一色板注入（独立 `themePalette` 开关）：把色板写进 pi Theme 的 token
- *   ├ editor.ts       圆角输入框 + ❯/⌘/» 输入符号 + 工作中呼吸动画
- *   ├ infobar.ts      输入框上方信息条：tokens/速度/首字延迟/耗时
- *   ├ statusline.ts   输入框下方状态栏：模型(供应商)/缓存/▣❑ 上下文色条
- *   ├ info-panel.ts  会话信息面板（`alt+i`）：模型/思考/会话名可改 + 时长/目录 + token/缓存/费用
- *   ├ session-stats.ts 会话统计口径（状态栏与信息面板共用）
- *   ├ startup.ts      启动页生命周期（扫描/缓存/渲染见 resource-scan / resource-cache / startup-view）
- *   ├ skill-banner.ts 技能调用横幅：无背景 + 预览样式（原型补丁）
- *   ├ bash-exec.ts    `!` 内联命令：内置工具族色圆角边框整块包裹（原型补丁）
- *   └ panels.ts       工具面板：bash/codemode/read/write/edit/grep/find/ls/powershell
+ * FEATURES 开关可单独启停每个功能块（比 settings.json 按文件排除更细）。
+ * 模块职责以 ui-style.modules/README.md 的模块表为准：共享层 18 个平级模块，
+ * 其余功能模块覆盖助手/用户消息、工具与子代理块、圆角输入框与信息条/状态栏、
+ * 会话信息面板（alt+i）、上下文面板（/context）、资源面板（alt+r）、历史问答视图
+ * （alt+h / /history）、启动页、命令菜单中文描述与兼容性自检（alt+c）。
  *
  * 各面板统一视觉：Nerd Font 图标 + 着色工具名 + ⎿ 连接的折叠预览（用户配置的展开键）、
  * 无状态背景色、块左边缘与助手图标同列（0）。仅显示层，不影响会话内容。

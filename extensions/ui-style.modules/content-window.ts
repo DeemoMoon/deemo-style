@@ -8,9 +8,9 @@
 
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
-export const UNIFIED_WINDOW_ROWS = 4;
+const UNIFIED_WINDOW_ROWS = 4;
 
-export interface ContentWindowOptions {
+interface ContentWindowOptions {
 	/** 运行中取尾窗；完成态才显示隐藏提示。 */
 	running?: boolean;
 	/** 展开态显示全部可视行。 */
@@ -29,7 +29,7 @@ export interface ContentWindowOptions {
 	style?: (line: string) => string;
 }
 
-export interface ContentWindowResult {
+interface ContentWindowResult {
 	/** 正文可视行，不含提示；折叠隐藏时按 maxRows/previewRows 的正文预算。 */
 	rows: string[];
 	/** 完整文本折行后的可视行数。 */

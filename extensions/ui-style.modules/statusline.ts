@@ -98,7 +98,7 @@ function ctxSegment(
 		if (cells < MIN_BAR_CELLS) continue;
 		// 单列宽时右边缘对齐靠 zone 预算本身，gap 恒为 1。
 		const gap = 1;
-		return `${label}${" ".repeat(gap)}${renderContextBar(percent, cells, "box")}`;
+		return `${label}${" ".repeat(gap)}${renderContextBar(percent, cells)}`;
 	}
 
 	// 连“最短文案 + 最少格子”都放不下：从短到长挑一个能放下的文案。

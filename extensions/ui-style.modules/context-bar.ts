@@ -10,7 +10,7 @@ import { lruGet, lruSet } from "./text.ts";
 import type { Rgb } from "./theme.ts";
 
 /** 占用率/命中率的三档。 */
-export type Level = "ok" | "warn" | "bad";
+type Level = "ok" | "warn" | "bad";
 
 /**
  * 上下文占用的档位阈值：**<70 成功绿、<90 警告橙、≥90 错误红**（占用率越高越糟）。
@@ -20,8 +20,8 @@ export type Level = "ok" | "warn" | "bad";
  * 为什么抬到 70/90：200k 窗口下 80%+ 是很常见的工作区，阈值太低会让橙/红长期
  * 常驻，真到"该压缩了"的时候反而不剩信号。颜色只用来表达"离危险有多远"。
  */
-export const CONTEXT_WARN_AT = 70;
-export const CONTEXT_BAD_AT = 90;
+const CONTEXT_WARN_AT = 70;
+const CONTEXT_BAD_AT = 90;
 
 /** 上下文占用：越高越糟（≥90 红）。 */
 export function levelOf(percent: number | null | undefined): Level {
@@ -48,7 +48,7 @@ export const LEVEL_COLORS: Record<Level, Rgb> = {
  * 为什么不用橙/红：命中率是性能指标、用户当场无法改变，给它报警只会制造焦虑；
  * 而且它和"上下文占用"方向相反，同屏出现时共用一套红橙绿会互相误读。
  */
-export const HIT_RATE_GOOD_AT = 90;
+const HIT_RATE_GOOD_AT = 90;
 
 /** 命中率 → 高亮色（不到 90% 返回 undefined = 用调用方的默认文字色）。 */
 export function hitRateAccent(rate: number | null | undefined): Rgb | undefined {
@@ -84,11 +84,7 @@ export function hitRateText(rate: number | undefined): string {
 }
 
 /** 色条字形：▣ 实心（占用，按档位上色）/ ❑ 空心（未占用，默认前景色）。 */
-export type BarStyle = "box";
-
-const BAR_GLYPHS: Record<BarStyle, { filled: string; empty: string }> = {
-	box: { filled: "\u25A3", empty: "\u2751" },
-};
+const BAR_GLYPHS = { filled: "\u25A3", empty: "\u2751" };
 
 /** 已生成的色条缓存：key = `${cells}|${percent}`，填充/配色只随这两个值变。 */
 const barCache = new Map<string, string>();
@@ -112,13 +108,12 @@ const barCache = new Map<string, string>();
 export function renderContextBar(
 	percent: number | null | undefined,
 	cells: number,
-	style: BarStyle = "box",
 ): string {
 	if (cells <= 0) return "";
 	const cacheKey = `${cells}|${percent ?? ""}`;
 	const cached = lruGet(barCache, cacheKey);
 	if (cached !== undefined) return cached;
-	const glyphs = BAR_GLYPHS[style];
+	const glyphs = BAR_GLYPHS;
 	const known = typeof percent === "number" && Number.isFinite(percent);
 	const clamped = known ? Math.max(0, Math.min(100, percent)) : 0;
 

@@ -31,9 +31,9 @@ import { toolDisplayName } from "./tool-target.ts";
 /** 子代理图标（Nerd Font）：标题与结果弹窗共用。 */
 export const ICON_SUBAGENT = "\uF4BE";
 /** token 输入/输出图标（与信息条一致）。 */
-export const ICON_TOKEN_IN = "\uF176";
-export const ICON_TOKEN_OUT = "\uF175";
-export const ICON_TIMER = ICON_CLOCK;
+const ICON_TOKEN_IN = "\uF176";
+const ICON_TOKEN_OUT = "\uF175";
+const ICON_TIMER = ICON_CLOCK;
 
 /** 子代理标题色（注册工具族色）。 */
 export const ACCENT_SUBAGENT: Rgb = PALETTE_TOOL_REGISTERED;
@@ -46,10 +46,10 @@ export const RESULT_CONCLUSION_LINES = 4;
 
 // ---- 数据形状（新版 subagent 扩展） -----------------------------------------
 
-export type SubagentFinalStatus = "completed" | "failed" | "cancelled" | "timed-out";
-export type SubagentPhase = "queued" | "preparing" | "creating-worktree" | "child" | "creating-candidate";
+type SubagentFinalStatus = "completed" | "failed" | "cancelled" | "timed-out";
+type SubagentPhase = "queued" | "preparing" | "creating-worktree" | "child" | "creating-candidate";
 
-export interface SubagentUsageLike {
+interface SubagentUsageLike {
 	input: number;
 	output: number;
 	cacheRead: number;
@@ -70,7 +70,7 @@ export interface SubagentUsageLike {
 	};
 }
 
-export interface SubagentActivityLike {
+interface SubagentActivityLike {
 	tool: string;
 	target?: string;
 }
@@ -86,7 +86,7 @@ export interface SubagentProgressLike {
 	usage?: SubagentUsageLike;
 }
 
-export interface SubagentCandidateLike {
+interface SubagentCandidateLike {
 	commit: string;
 	base: string;
 	worktree: string;
@@ -104,8 +104,8 @@ export interface SubagentResultLike {
 	candidate?: SubagentCandidateLike;
 }
 
-export type SubagentDetailsLike = SubagentProgressLike | SubagentResultLike;
-export interface SubagentArgsLike {
+type SubagentDetailsLike = SubagentProgressLike | SubagentResultLike;
+interface SubagentArgsLike {
 	role?: unknown;
 	task?: unknown;
 }
@@ -188,7 +188,7 @@ export function taskFromArgs(args: unknown): string | undefined {
 
 // ---- 标题与状态标记 ---------------------------------------------------------
 
-export type StatusKind = "queued" | "running" | "ok" | "fail" | "cancelled";
+type StatusKind = "queued" | "running" | "ok" | "fail" | "cancelled";
 export interface StatusMark {
 	kind: StatusKind;
 }
@@ -213,7 +213,7 @@ export function resultMark(result: SubagentResultLike): StatusMark {
 	return { kind: "fail" };
 }
 
-export function statusMarkGlyph(mark: StatusMark, now = Date.now(), startedAt?: number): string {
+function statusMarkGlyph(mark: StatusMark, now = Date.now(), startedAt?: number): string {
 	if (mark.kind === "queued") return sandFlowFrame(now, startedAt);
 	if (mark.kind === "cancelled") return "⊗";
 	if (mark.kind === "running") return starPulseFrame(now, startedAt);
@@ -229,7 +229,7 @@ function timerSuffix(clock: BlockClock): string {
 	return elapsed === undefined ? "" : ` · ${ICON_TIMER} ${elapsed}`;
 }
 
-export function subagentTitlePlain(role: string, clock: BlockClock): string {
+function subagentTitlePlain(role: string, clock: BlockClock): string {
 	return `${ICON_SUBAGENT} 子代理${role ? ` · ${role}` : ""}${timerSuffix(clock)}`;
 }
 
@@ -263,7 +263,7 @@ export function subagentTitle(
 
 // ---- 运行中状态行 -----------------------------------------------------------
 
-export interface SubagentStatusRow {
+interface SubagentStatusRow {
 	mark: string;
 	color: Rgb;
 	text: string;

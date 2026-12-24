@@ -37,7 +37,7 @@ import {
 type ColorMode = "truecolor" | "256color";
 
 /** pi `Theme` 的内部 token 由 `pi-host.ts` 统一镜像；这里只保留业务需要的别名。 */
-export type PaletteTheme = PiThemePaletteRuntime;
+type PaletteTheme = PiThemePaletteRuntime;
 /** 用户消息背景：pi 默认会给 `userMessageBg` 上色，这里改成无背景（与旧行为一致）。 */
 const NO_BACKGROUND = "\x1b[49m";
 

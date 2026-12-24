@@ -45,7 +45,7 @@ import {
 } from "./pi-host.ts";
 
 /** 一条探测结果。 */
-export interface CompatRow {
+interface CompatRow {
 	/** 分组标题（面板里按组打印小标题）。 */
 	group: string;
 	label: string;

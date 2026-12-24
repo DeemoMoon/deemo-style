@@ -19,7 +19,7 @@ import type { Rgb } from "./theme.ts";
 import { shortenHome, shortenPathLine } from "./path-text.ts";
 
 /** 目标的排版方式：路径（左省略）还是自由文本（折叠空白 + 右截断）。 */
-export type TargetKind = "path" | "text";
+type TargetKind = "path" | "text";
 
 export interface ToolTarget {
 	kind: TargetKind;

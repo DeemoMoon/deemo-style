@@ -12,7 +12,7 @@ export type ContextCategoryKey =
 	| "upstream";
 
 /** 七类主分类（不含 upstream）。 */
-export type ContextMainCategoryKey = Exclude<ContextCategoryKey, "upstream">;
+type ContextMainCategoryKey = Exclude<ContextCategoryKey, "upstream">;
 
 /** 固定七类展示顺序；upstream 仅在实报异常高出时由 snapshot 追加。 */
 export const CONTEXT_CATEGORY_ORDER: readonly ContextMainCategoryKey[] = [

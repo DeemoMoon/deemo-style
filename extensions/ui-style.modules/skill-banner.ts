@@ -216,7 +216,7 @@ interface SkillBannerViewOptions {
  * 折叠正文 = 描述优先，统一窗口最多 3 个正文 visual rows；没有描述时 = 正文前 3 行；
  * 展开正文 = 技能全文（Markdown）。标题在两种状态下是同一个（走 `BlockHeaderView`）。
  */
-export class SkillBannerView extends BlockHeaderView {
+class SkillBannerView extends BlockHeaderView {
 	private readonly body: string;
 	private readonly description: string;
 	private readonly expanded: boolean;

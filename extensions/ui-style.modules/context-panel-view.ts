@@ -29,7 +29,7 @@ export interface ContextCategoryInput {
 	unknown?: boolean;
 }
 
-export interface ContextPanelInput {
+interface ContextPanelInput {
 	categories: readonly ContextCategoryInput[];
 	windowTokens: number;
 	/** Pi 的当前已用估算。未知填 null，不拿部分明细代替。 */
@@ -42,7 +42,7 @@ export interface ContextPanelInput {
 	calibrated?: boolean;
 }
 
-export interface ContextCategoryModel {
+interface ContextCategoryModel {
 	key: ContextCategoryKey;
 	label: string;
 	chars: number;
@@ -54,7 +54,7 @@ export interface ContextCategoryModel {
 	unknown?: boolean;
 }
 
-export interface ContextPanelModel {
+interface ContextPanelModel {
 	windowTokens: number;
 	baseTokens: number | null;
 	reportedInputTokens?: number;

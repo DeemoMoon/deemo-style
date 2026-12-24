@@ -2,437 +2,53 @@
 
 ## [未发布]
 
-- `alt+h` / `/history` 打开及切换「最近 60 轮 / 全部」时，同一宽度复用已经排好的正文与轮次位置，避免长会话重复排版；切换仍停在原来的轮次。
-- `alt+h` / `/history` 的 Markdown 文件链接按会话工作目录解析，Windows 上跟随 Pi 识别 Git Bash、WSL、Cygwin 的盘符写法，并遵循 Pi 的 `markdown.showLinkUrls`；Web 工具结果不受影响。
-- 最低支持 Pi 1.11.0。修复 `edit` 执行中预览可能读错文件：保留路径开头的 `@` 和 Unicode 空格，原样优先；原名已存在时不回退到其他拼法。实际编辑与完成态 diff 仍由 Pi 提供。
-- 修复启动页漏列 `pi install` 安装的扩展：按 Pi 配置解析已安装的包入口，遵从资源过滤和项目可信状态，不重新安装或加载包。加装包不改已有扩展的名称；无法只读解析包时继续展示本地扩展，并在 `alt+c` 报告降级。
-- 输入框上方信息条复用下方状态栏的分隔符：`•` 左右各一个空格，颜色仍为 `muted`。
-
-### 信息条沙漏配色
-
-- 活动沙漏按沙的位置变色：最后一粒进入下半部时由暖橙切琥珀黄，全部回到上半部时切回暖橙；切色随对应关键帧，不再等到翻转边界；空闲 `⠁` 与耗时数字不上色。
-
-### 信息条输出统计
-
-- 本轮输出 token 优先显示完整整数，窄屏缩写；流式计数在实报稀疏时不倒退，消息末以实报落账。中日韩、ASCII 与其它字符分开估算，校准按模型隔离并纳入近期样本。
-- 实时 `~tok/s` 以近 3 秒有效输出平滑采样，与首字和总耗时分开；停流 2 秒或执行工具时速度置空、微波定格，恢复后重新采样。任务结束显示本轮可测消息的有效流式均速，不沿用最后一条或上一轮速度。
-
-### 信息条速度微波
-
-- 信息条速度图标采用预览确认的四列微波，按实时 `tok/s` 连续变速，变速时续相位，停流定格。数字及橙／绿／红三档颜色不变，沿用 100 ms 节拍。
-
-### 信息条双列沙漏
-
-- 输入框上方耗时图标改用双列翻转沙漏；以同一 100 ms 节拍播放错峰落沙与逐点翻转，空闲保留 `⠁` 并补一列。计时、默认前景色和等待／排队的单列沙流保持不变。
-- 双列沙漏收口改为中左单点：中央两点停一拍，最后一粒沿左侧内列落下。周期和刷新节拍保持不变。
-
-### 双轴审计修复
-
-- `context-panel.ts` 的 `getSystemPromptOptions` / `getSettings` 改经 `pi-host.ts` 的 `systemPromptOptions` / `hostSettings` accessor；`context-capture.ts` 合并模型比较与身份字段，重命名流式实报字段；`git-status-poller.ts` 修复 A→B→A 旧回调覆盖并合并 pending 复位；三处面板共享 `panelTheme`；`resource-patterns.ts` 的归一化缓存改为有界 LRU。
-- `/context`：祖先目录项目 AGENTS 正确归为项目级，自定义 agent dir 归用户级；未校准明细标「粗估」；`upstream` 独立于七类排序/网格/颜色；剩余按「窗口 − 已用」；长名称明细按实际可用宽度截断并保留大小/百分比与后续列；`openOverlay` 宽度受终端列数限制。
-- `Alt+R`：MCP 服务下工具相对服务标题再缩进两格。
-
-### 资源匹配与缓存 LRU
-
-- 新增 `resource-patterns.ts` 承接 `isEnabledByPatterns`、通配符缓存、`pathKey` 与 `CASE_INSENSITIVE_FS`；`resource-scan.ts` 只保留 fs 发现，`path-text.ts` 的平台判断改为复用新模块。
-- `resource-cache.ts` 复用 `lruGet`/`lruSet`（容量 3）：`getStartupData` 与 `cachedStartupData` 命中都会刷新最近使用顺序，删除手写淘汰逻辑。
-
-### 删除旧 `context-breakdown` 投影估算
-
-- 删除生产模块 `context-breakdown.ts`；`/context` 分类颜色统一取自 `theme.ts` 的 `CONTEXT_CHART_COLORS`。
-- 旧投影拆分/归一化测试删除；`messageChars` 作为测试 oracle 移到 `tests/context-oracle.ts`，保留字符口径与 12 色约束测试。
-
-### 会话信息面板自有统计 collector
-
-- 把 `info-panel-view.ts` 的 module 级增量统计器改为 `createSessionInfoCollector()`；`SessionInfoPanel` 自己持有 collector，统计状态随 panel 生命周期释放，不再跨面板/测试共享。
-
-### 资源证据 adapter seam
-
-- 新增 `resources-evidence.ts` 承接 `resources-panel.ts` 的宿主探测：读取分支/系统提示、核实 MCP 来源与扩展子集，异常时返回未知值；`McpToolSource` 类型随来源归入该模块。`resources-panel.ts` 只保留快捷键、模型与浮窗外壳；历史/MCP 命名规则和 grid packing 留在 `resources-panel-view.ts`。
-
-### `/context` 分类契约与捕获状态机
-
-- 新增 `context-contract.ts` 统一七类与 `upstream` 的 key、顺序、标签和颜色；`context-snapshot.ts`、`context-panel-view.ts`、`context-panel.ts` 直接 import 它。
-- 新增 `context-capture.ts` 承接发送前快照、原始流 usage、消息实报、模型匹配、partial 快照、失败消息与旧会话隔离；`context-panel.ts` 只做 pi 事件 adapter。
-
-### 浮窗共享 chrome
-
-- 把 `framePanel`、`edgePads`、`clampScroll`、`FRAME_EXTRA`、`TERMINAL_MARGIN`、`ROW_PREFIX_WIDTH`、`terminalInnerWidth` 与 `ContentRow` 基础形状从 `info-panel-view.ts` 移到 `panel-chrome.ts`；`overlay.ts`、`result-overlay.ts`、`info-panel.ts`、`info-panel-mouse.ts` 直接 import 新模块。定位策略仍留在 `overlay.ts`。
-
-### 状态栏 Git 轮询
-
-- 把 git 状态的缓存、TTL、失败退避、旧 cwd 回调与 dispose 规则从 `StatusLineFooter` 抽到 `GitStatusPoller`；footer 只同步读缓存并在 `onUpdate` 中重绘。新增直接覆盖状态机边界的测试。
-
-### 状态栏技能计数
-
-- `Skill(已载/启用)` 与 `Alt+R` 共用技能证据：当前分支已载优先，启用只计入当前系统提示且未载的技能；不再为状态栏扫描磁盘或显示总数。技能计数移到第二行右侧，左对齐到上方 `Ctx` 文案的起始列。
-
-### `Alt+R` 会话资源面板
-
-- 重做为工具／技能／扩展／MCP 四区：只统计当前分支有结果的工具调用，包含可核实的 Codemode 子调用；MCP 按服务单列。技能列出当前启用与分支已载的并集，其中已载标绿（手动调用但未启用的已载技能也显示）；类别标题靠左，子项相对标题缩进两格；扩展只列有运行时证据的项目，完整名单未知。
-- 按实际三列内容估算内宽（60–88 列），类别标题靠左，明细每列按该列最长条目定宽，工具名与次数间 1 空格，列间固定 2 空格；窄屏自动降列。
-
-### `/context` 工具声明归类
-
-- 修复 Pi Responses 增量请求只在输入项中发送工具声明时「工具」误显示为零的问题。声明按快照实际出现次数计占用，同名归并；实报输入与工具调用／结果的归类口径不变。
-
-### 状态符号与动画
-
-- 新增共享 `starPulseFrame()`：按 `v1.py` 的 `star_pulse` 8 帧序列与停留时间（220/90/70/90/250/90/70/90ms）计算当前帧，复用统一动画节拍。
-- Codemode 顶层占位改为星脉冲加「执行中」，子调用运行标记由 `…` 改为星脉冲；子代理运行标题状态标记由 `󰈑` 改为星脉冲，完成/失败/取消符号与颜色不变。
-- 新增共享 `sandFlowFrame()`：按 `v1.py` 的 `sand_flow` 42 帧序列与间隔计算当前帧；Search / Fetch 等待项、子代理排队标题和排队进度行由 `○` 改为 sand_flow；状态行沿用注册工具蓝，子代理排队标题沿用压暗的注册工具色。
-- 新增共享 `loopFrame()`：子代理运行中的准备/创建/当前/等待进度行由 `…` 改为 `↺ ↻ ⟳ ⟲` 四帧循环。
-- 输入框上方信息条的耗时图标统一为沙流 `⠁…⣿…⠁`，沿用原计时、默认前景色与统一节拍。
-- 成功、失败分别改用 `✔`、`✘`，使用完整成功绿、错误红；普通工具标题的名称仍保留类别色。跳过改用 `↷`，取消改用 `⊗`，颜色沿用各状态原有样式。
-- 循环箭头、星脉冲、沙流共享周期相位计算，星脉冲和沙流共用变时长选帧；不变更帧序、时长或刷新节拍。
-- 子代理运行标题仅在有余宽时为末尾星形补一个同色空格，避免终端重绘时星形右缘露出默认前景色。
-
-### `/context` 快照估算与校准
-
-- 从 `before_provider_request` 捕获发送前 provider 请求快照，按提示词 / 工具 / 技能 / 文件 / 对话消息 / 工具结果 / 其他七类展示；识别 Pi 内置提示词、用户级/项目级 `AGENTS.md`、扩展提示词、工具专用规则、技能名称描述、文件读取与图片、Codemode 整体结果和压缩/分支摘要。
-- 估算遵循 Magpie 的 `tokensOf` 字符口径，收到服务商实报输入后按比例校准并四舍五入差额给最大分类；异常高出（至少 2 倍且多出 1024 token）时单列 `upstream`。未知模型图片和加密推理回放标「未知」，无快照、无法解析或续接请求标「未核实」。
-- 保留原网格、右侧汇总和三列明细；压缩、切换分支或会话清除旧快照。顶部继续区分 Pi 当前已用估算与最近实报输入。
-
-### 思考正文取消斜体
-
-- 折叠预览正文改用唯一灰、不叠加斜体；展开态取消 pi Markdown 的默认斜体（保留 Markdown 显式强调语法）。
-- 移除主题层的 `ITALIC_ON` / `ITALIC_OFF` / `MUTED_ITALIC`；契约与回归断言同步。
-
-### 思考块连接符对齐
-
-- 思考块折叠预览补齐 `UI_INDENT`，并改用与工具块相同的 `contentWidthOf()` 宽度口径；`⎿` 与正文左边缘现在和工具块同列。
-- 新增回归断言：思考块与工具块的 `⎿` 列和正文列一致。
-
-### 部署布局改为单目录
-
-- `scripts/sync-to-live.sh` 把仓库 `extensions/ui-style.ts` 映射为 `<agent>/extensions/deemo-style/index.ts`，把 `extensions/ui-style.modules/*.ts` 映射到 `deemo-style/ui-style.modules/`；同步时清理旧的平铺部署，标记写入 `deemo-style/.deployed-from-ui-style`。
-- `scripts/check-drift.sh`、README 与入口注释同步新布局；Pi 只识别 `deemo-style/index.ts` 这一个扩展入口，模块目录不会被当成第二个扩展。
-
-### 文档与注释对齐
-
-- 删除未实施的新会话向导设计稿，移除 README / ADR / 工单中面向未来的假设与待办表述。
-- 按当前实现更新 README、词汇表、契约、ADR 与模块注释：单子代理面板、五个面板入口、内容版本号用途、ADR 列表与统一内容窗口的取头预览。
-
-### 单子代理面板
-
-- 适配 subagent-foreground 新版单代理接口：运行中显示排队/阶段/当前与最近文件操作，以及模型、思考档和实时 usage；终态显示结论/失败原因、候选提交、worktree、模型、思考档和 usage 汇总。
-- 删除旧版并行/链式布局、`results[]` / `messages` 解析、进度点、窗口选择与旧过程摘要；复用现有标题、黄色任务、统一内容窗口、底行和只读结论弹窗。
-- 展开态补充完整结论、候选提交 SHA/基线/worktree、总 token 与费用；旧版或损坏 details 退回文本。现有 **274** 个用例。
-
-### 结构化 Fetch 与共享状态展示
-
-- `web_fetch` 消费已部署 web-access 的 v1 逐 URL 展示数据：运行中按请求顺序显示等待、当前引擎抓取中、缓存、完成、失败和取消；完成后标题分开统计实际交付、失败与预算省略，展开补充标题、最终地址、原因、截断、尝试记录和降级说明。
-- 抽出 `status-display.ts`，`web_search` 与 `web_fetch` 共用 `createToolPanel` 生命周期、状态行、标题摘要和只读结果弹窗入口；各自只保留数据校验与字段映射，不另起工具块或弹窗。
-- 点击 Fetch 标题入口查看实际交付正文；旧数据、未知契约、regular 模式、极窄标题和不可用弹窗退回原展开文本。现有 **305** 个用例。
-
-### Codemode 子调用进度
-
-- `Codemode` 消费 Pi 推送的 `details.calls`，运行中用子调用状态行替换「执行中…」占位：运行 `…`、成功 `✓`、失败 `✗`、取消 `⊘` 使用既有状态色；状态在原位更新，保持首次出现顺序，已知工具沿用工具块显示名。
-- 折叠态复用统一内容窗口取最近 4 个可视行，展开显示全部已知子调用；脚本完成后最终结果接管正文，旧版或无法识别的数据继续退回文本窗口。不把嵌套工具 stdout 接到外层，当时 300 个用例。
-
-### 搜索引擎进度与结果弹窗
-
-- `web_search` 消费已部署 web-access 的 v1 展示数据：`⎿` 显示查询和各引擎状态，结束状态、最终交付条数和结果入口统一在标题，不再另画底行。
-- 点击标题入口查看最终交付结果，复用子代理的只读弹窗；展开工具块看诊断。旧数据、regular 模式、极窄标题和不可用的弹窗退回文本窗口。挂载失败立即释放已注册的输入监听；错误标记由标题布局统一决定。当时 298 个用例。
-
-### 普通工具块生命周期收拢
-
-- 普通、特殊与 web 工具共用 `createToolPanel`：运行时调用区持有正文，partial 只更新同一窗口，完成后结果区接管。write 的写入内容、edit 的异步 diff 与 web 的 query/URL 仍按各工具语义取数。
-- 修复 `ls` 展开后丢失路径：路径与结果进入同一个圆角框，保留大目录上限。
-- `write` 运行中展开显示完整的已知写入内容，折叠仍只取尾部；web 展开保留段间空行，折叠不将空行计入窗口。
-- 删除与统一内容窗口并存的旧尾窗和按源行计数的折叠路径；只有 1 行总预算时，隐藏的正文不因 `slice(-0)` 被误显示。替换旧路径用例并覆盖调用区/结果区时序与展开，当前共 **291** 个用例。
-
-### 状态栏上下文色条最小宽度
-
-- 上下文色条最低保留 **25 格**；左侧元信息较短时，右侧区域不再同步缩短。
-- 宽终端继续随左侧内容动态扩展；窄终端在无法容纳 25 格时按现有文案降级，避免撑破状态栏。
-- 增加状态栏色条最小宽度回归断言。
-
-### 压缩标题色调整
-
-- `PALETTE_COMPACTION` 从 `#813C85`（RGB 129,60,133）调整为 `#6E4D7E`（RGB 110,77,126）；压缩块标题的使用位置和语义不变。
-
-### 子代理正文统一内容窗口
-
-- 子代理保留现有标题、任务、状态标记、并行/链式布局、过程摘要、底行和点击结论弹窗；任务作为完整黄色前缀，不因运行尾窗而丢失。
-- 实时输出、完成结论和失败证据统一复用 `content-window.ts` 的宽度折行、尾窗、隐藏提示和展开生命周期；并行/链式折叠态保持紧凑 3 行布局。
-- 单个模式用 `SingleCallWindow` 共享调用区正文与结果区状态，结果区只保留底行，避免任务/实时输出重复渲染；无调用区上下文时仍安全退化为普通子代理块。
-- 更新子代理任务、长结论/错误、展开态和窄终端回归测试，用例保持 **297**。
-
-### 输入框自动重试状态统一
-
-- 自动重试 / 摘要重试不再显示 Pi 原生英文 `Retrying...` 与警告色 spinner；改用输入框现有的月相、亮黄 ↔ 暗紫呼吸文案和统一节拍。
-- 文案显示为「重试中」，并尽力保留当前次数、最大次数和倒计时，例如「重试中 · 1/3 · 2s 后重试」；`Esc` 取消能力和重试生命周期不变。
-- 普通 Loader 仍保留 Pi 原生样式；增加重试状态渲染与倒计时更新回归测试。
-
-### 能力分级与安全降级（第 2 阶段）
-
-- `pi-host.ts` 新增静态能力探测与 feature 安装计划，区分 `required` / `enhanced` / `optional`，并报告 `ready` / `degraded` / `blocked` / `disabled` 状态。
-- `extension.ts` 依据同一份能力计划决定是否安装 Assistant、User、Skill、Bash、Summary 与 Rounded Editor 增强；缺少 required 私有接缝时跳过该 feature，保留 pi 原生行为，不影响其它功能。
-- 原型补丁生命周期增加安装失败保护：运行时补丁异常时尽力清理半套槽位，`session_shutdown` 只清理实际安装成功的补丁。
-- Theme token 读取改为安全探测，`fgAnsi` / `bgAnsi` 分表处理，缺少其中一张时只跳过对应方向；SelectList、Loader、摘要块和 Markdown transformer 缺失时分别降级。
-- `alt+c` 兼容性自检复用安装计划，新增能力接缝与 feature 状态；`~` 表示降级，`✘` 表示阻塞，`—` 表示开关关闭。
-- 新增能力计划缺失接缝测试；用例仍为 **297**。
-
-### pi 私有运行时接缝收口（第 1 阶段）
-
-- 新增 `extensions/ui-style.modules/pi-host.ts`，集中保存 pi / pi-tui 内置组件原型、私有实例字段、Assistant 内部布局树、Loader / Editor 内部布局、编辑器 SelectList 主题对象和 Theme token Map 的运行时形状与 accessor。
-- Assistant、User、Thinking、Bash、Skill、Compaction / Branch Summary、Editor、Theme Palette 与兼容性自检改由该接缝获取私有目标；业务模块保留原有渲染、缓存、颜色和补丁生命周期，不改变视觉行为。
-- 明确区分公共 Extension API、消息 payload 形状和私有运行时接缝；新增模块不把私有字段伪装成稳定公有 API。共享层计数更新为 **18**，用例仍为 **297**。
-
-### 兼容性自检误报修正
-
-- `ctx.getSystemPromptOptions` 不再从快捷键收到的 `ExtensionContext` 中探测；它只属于命令处理器上下文。
-- 主题 token 表改为直接读取 `ui.theme.fgAnsi` / `bgAnsi`，兼容 pi 的稳定主题代理（代理的 `in` 判断不暴露底层字段）。
-- `selectList.selectedText` 改从 `getSelectListTheme()` 的公开结果探测；它属于编辑器主题，不属于 `ctx.ui.theme`。
-
-### 统一块内容窗口（`feat/unified-block-window`）
-
-- 新增 `content-window.ts`：运行中取尾部 4 个 visual rows；完成态有隐藏内容时显示顶部提示 + 3 个尾部 visual rows；无隐藏不显示提示，展开显示全文；隐藏数按终端宽度折行后的 visual rows 计算。
-- 内置、注册与未知工具统一标题为身份 + 时钟 + 正文总行数；路径、命令、pattern、query/URL 从标题移入 `⎿` 内容首部，目标在窄终端仍按语义保住文件名或命令开头；标准工具（含 `ls`）显示时钟。
-- 思考块、压缩/分支摘要、web 工具与技能横幅接入共享窗口；技能标题改为 `技能名 · N tok`，压缩标题补充可信的 before/after token 与减少百分比。
-- review 修正：工具 target 作为统一窗口首部输入，query/URL 与 web 正文合并且展开同源；空结果保留 target 与中性空态；技能用显式 `previewRows=3` 保证“提示 + 3 正文”；历史问答压缩摘要恢复 5 行口径。用例总数更新为 **296**。
-- 运行态修正：共享内容窗口从 `renderCall` 阶段就挂载，不再依赖工具是否提供 partial result；Edit 等无 partial 输出的工具也显示 target + `执行中…`，partial 文本再由同一窗口滚动接管，避免调用区/结果区重复绘制。新增跨内置、注册与 web 工具的运行态回归用例，用例总数更新为 **297**。
-
-### 输入框运行状态统一呼吸配色（`fix/input-status-colors`）
-
-- 删除 `workingMessage` 的可选 `accent` 路径及仅供它使用的 `STATUS_ACCENT_BY_KIND` / `statusAccentFor`。输入框上方的正常「工作中」、分支「摘要生成中」以及压缩的「压缩上下文中 / 自动压缩中 / 溢出压缩中」现在都调用同一个两参数 `workingMessage(elapsed, text)`，统一为亮黄 ↔ 暗紫呼吸动画。
-- 块标题类别色不受影响：压缩标题仍为 `PALETTE_COMPACTION` `#813C85`，分支摘要块与技能横幅标题仍为 `PALETTE_SUMMARY` `#AD6598`。
-- 用例总数保持 **290**（pure 146 + behavior 144）：更新运行状态行为用例，覆盖正常、摘要及三种压缩文案的标准呼吸色，并继续断言压缩 / 分支 / 技能标题色。
-
-### 压缩标题换色（`fix/compaction-color`)
-
-- 新增 `PALETTE_COMPACTION` `#813C85`（RGB 129,60,133）：**压缩**块标题（进行中「压缩上下文中 / 自动压缩中 / 溢出压缩中」与完成后「压缩完成 / 自动压缩完成 / 溢出压缩完成」）与输入框压缩指示都用这一色；分支摘要与技能横幅继续用 `PALETTE_SUMMARY` `#AD6598`。
-- 输入框指示按 `kind` 拆分取色：`branchSummary` → `PALETTE_SUMMARY`、`compaction` → `PALETTE_COMPACTION`（原来那个已无人使用的 `STATUS_ACCENT` 改成 `STATUS_ACCENT_BY_KIND` 映射表）；`workingMessage` 新增可选 `accent`，给定后在「该色 ↔ 提亮一档」之间呼吸（暗端就是 accent 本身），不传时仍是原来的亮黄↔暗紫「工作中」。
-- 用例 289 → **290**（behavior 143 → 144）：压缩标题 / 指示的色板断言改新色，并新增「输入框指示按 kind 拆分取色」用例。
-
-### 用户消息背景回归修正（`fix/user-msg-bg`）
-
-- 根因：pi 的 `ctx.ui.theme` 是**稳定代理**（转发到全局 Theme），启动后终端回颜色、切外观/换主题名都只换代理背后的 Theme 实例。`theme-palette` 以前按对象比“是否刷过”，代理永远等于自己 → 新实例永远拿不到 `userMessageBg: \x1b[49m`，pi 默认的真实背景回来了。改为按 token 表（`fgAnsi`/`bgAnsi`，随实例一起新建）判重，并按表逐个记账还原。
-- 显示层兜底：`stripBackgroundSgr` 从 `assistant.ts` 移到共享 `ansi.ts`；用户消息 render 对每一行剥背景 SGR（保留 OSC133 标记与可见宽度）。即使主题 token 仍是 `48;…`，屏幕上也不会出现背景。
-- 用例 287 → **289**（behavior 141 → 143）：新增「假 Theme 带真实背景时用户消息无背景 SGR、总宽与可见文本不变」「换 Theme 实例后色板重新注入」。
-
-### 第二轮代码复审修正（Standards + Spec）
-
-- 用户金补深/浅双版：深色 `PALETTE_USER_DARK` `#EBB10D` / 浅色 `PALETTE_USER_LIGHT` `#9A6B00`，`theme-palette` 按 `theme.appearance` 经 `userColorFor()` 选值，`Theme.appearance` 不再被忽略；`❯` 输入符号走同一函数（切外观后跟着变）。其余颜色仍单值。
-- 运行中的折叠尾窗不打提示的口径写进 `spec.md` 与契约三、7（思考提示限定完成态）；`thinking-preview` / `panel-kit` / `web-tool-panel` 三处行为一致：运行中无提示、完成后统一提示。
-- 隐藏行数算法从四处收敛到 `tail.ts` 的 `hiddenRowCount(text, visibleRows, width, { skipEmptyLines })`（`visualRowCount` 增加 `skipEmptyLines` 参数），尾窗 / 思考 / web 统一窗口三处调用；web「跳过段落空行」改为显式参数，新增纯函数用例钉口径。
-- `PanelHeaderView` 的 7 个位置参数改为具名 options（`PanelHeaderViewOptions`，与 `panelHeader` 同名），避免尾部 `target` 漏传静默丢目标。
-- web 失败且输出为空时正文改中性空态 `(无结果)` / `(无内容)`（仍错误色），不再在正文写「搜索失败 / 抓取失败」；标题仍 `Search` / `Fetch` + `✘`。
-- 模块 README 的「共享层 15 个」补上 `theme-palette.ts` 并改为 **16 个**；ADR-0002 注明完整枚举/计数以 README 为准（principles 不变）。
-- 用例 285 → **287**（pure 144 → 146；behavior 141）。
-
-### 单次代码复审修正（Standards + Spec）
-
-- 思考块运行中的尾窗不再打折叠提示（内容还在增长，跳动的行数每帧会闪）；提示只在结束后出现，与工具/web 尾窗同一门槛。思考正文的斜体开关（`ITALIC_ON` / `ITALIC_OFF` / `MUTED_ITALIC`）上收到主题层，不再在模块里写裸转义序列。
-- 块标题错误态的 ` ✘` 计入宽度预算：`layoutBlockHeader` 收错误态后按同一降级顺序排版，窄宽不超宽（新增 1 个宽 1~200 列的错误态用例）。
-- 子代理运行标记按契约改用 `PALETTE_WARN`（压暗一档），不再用注册工具色；折叠态的展开提示改走用户键位 + 中文（`（{键位} 展开）`），不再硬编码 `(Ctrl+O to expand)`。
-- 启动页空资源占位统一术语「已载」；压缩指示器的「上面/下面还有 N 行」明确为运行中自动滚动窗口、非用户可展开块，继续用中文省略号。
-- `theme-palette.ts` 的 token 清单由 `themePaletteFgTokens` / `themePaletteBgTokens` 的键派生（单一来源）；用户消息 markdown transformer 的调色板刷新只在 token 表（`fgAnsi`/`bgAnsi`）变化时执行，不再每帧重写。
-- `panelHeader` 的六个位置参数改为具名 options，目标直接取 `context.args`（尾部漏传不再静默丢目标）；`PANEL_SPECS` 的 `toolName` 由表键派生，并注明与 `tool-target.ts` 的 `CORE_TOOL_NAMES` 是「面板工具 / 内置工具族」两件事。
-- 技能描述读取的双层 try/catch 收敛为一层；思考块缓存键改用 `textVersion()`（等长改写也换号）。
-- 文档收窄：`GLOSSARY.md` / 契约三、3 明确「工具 / 思考 / 技能横幅走共享块标题视图，摘要 / 子代理直接走 `blockTitle()` 原语」；ADR-0001 同步主题 token 注入位置（`theme-palette.ts`）。修正 CHANGELOG 中「状态 / 度量换色」小节前缺空行与 07/08 顺序。
-- 用例 284 → **285**（pure 143 → 144；behavior 141）。
-
-### 文档最终态 + 全量验收（ticket 12）
-
-- 文档与最终行为/配色逐条对齐（以代码为真源）：契约写明唯一灰 + 身份色 + 状态三色 + 类别色 + 装饰/图表例外、块标题格式与目标规则、降级顺序（`N 行 → 耗时 → 截短目标 → 去目标`）、预览行数表（工具 / web 3、思考 4、压缩/分支摘要 4、`!` 20、技能最多 3 个 visual rows）、统一提示 `… 还有 N 行（{键位} 展开）`、错误态（类别色 + 末尾 `✘` + 正文红）与不变式「折叠/展开只改正文，不改标题」。
-- 术语统一：`GLOSSARY.md` 的「目标（target）」校正为与 `tool-target.ts` 一致；文档统一用「已载」，不再出现旧说法「已加载」。
-- 修正 README / 模块 README 与代码脱节的描述：`FEATURES` 清单补齐 `themePalette` / `historyPanel` / `commandLabels`；`theme-palette.ts` 去掉「未接线」旧注记；状态栏阈值配色改正为「上下文 <70 绿 / <90 橙 / ≥90 红、命中率 ≥90% 成功绿」（旧文档误写「青/黄/红」）；输入框边框注明为思考档位专用 `THINKING_BORDER_*`（青/黄/红），不与状态三色混。
-- 最终配色一句话：唯一灰 `PALETTE_MUTED`、主色 `PALETTE_ACCENT`、用户金 `PALETTE_USER`、状态三色 `PALETTE_OK/WARN/BAD`、思考 `PALETTE_THINK`、工具两族 `PALETTE_TOOL_CORE/TOOL_REGISTERED`、摘要/技能 `PALETTE_SUMMARY`；装饰/图表（启动页 logo·珊瑚、历史胭脂红、`/context` 分类图表、扫光、呼吸）为显式例外，值不变。
-- 全量验收：用例 **297/297** 通过，`bash tests/run.sh`（静态检查 + tsc + 全量用例）与 `bash scripts/smoke.sh`（测试 + 干净安装 + 真实加载）全绿。
-
-### 契约收缩：删除旧色常量（ticket 11）
-
-- 删除主题层全部旧色常量与旧名字（旧工具四色 / 旧成功·警告·错误三色 / 旧灰阶 / 字符串形式的天蓝·珊瑚 / 历史胭脂红字符串）；全仓库源码再无引用，颜色只剩 `PALETTE_*` 与主题层「装饰/图表色」Rgb 常量一个来源（声明的装饰/图表例外除外）。
-- 剩余调用点逐个迁移：工具面板边框→`PALETTE_TOOL_CORE`；摘要指示器标题→`PALETTE_SUMMARY`；bash 取消/截断提示→`PALETTE_WARN`、退出码→`PALETTE_BAD`；子代理底行 / 结果窗边框 / 待办点 / 上下文预留格→唯一灰 `PALETTE_MUTED`；技能横幅回退正文 / 摘要提示 / diff `@@` 头→`sgr(PALETTE_MUTED)`。
-- 灰阶统一：旧 128 / 110 两档暗灰合并到唯一灰 `PALETTE_MUTED`（#F9E9CD），这是既定变化。
-- 历史问答视图胭脂红保留深/浅两值，改为 Rgb（`CARMINE_ON_DARK_RGB` / `CARMINE_ON_LIGHT_RGB`）+ `sgr()`，颜色值不变。启动页珊瑚色上收为装饰色 `STARTUP_CORAL_RGB`，值不变。命令菜单选中箭头 `→` 改用主色。
-- 静态检查新增「旧色名不得再引用」守卫，另加一条契约用例断言旧常量不再导出、胭脂红两值仍在。
-- 契约一、3 / 四、2 同步。用例 283 → **284**（pure 142 → 143）。
-
-### 其余块换色（ticket 10）
-
-- 压缩摘要与分支摘要标题改用摘要族色 `PALETTE_SUMMARY`（不再用旧紫 `ACCENT_VIOLET`）；
-  压缩中「正在生成摘要…」改用 `PALETTE_WARN`。
-- 子代理块：标题与进度点用注册工具族色 `PALETTE_TOOL_REGISTERED`（不再用旧蓝 `ACCENT_BLUE`），
-  任务行用 `PALETTE_WARN`，完成 / 运行 / 失败标记与状态点用 `PALETTE_OK` / `PALETTE_WARN` /
-  `PALETTE_BAD`；状态标记仍保留向黑压暗一档（`MARK_DIM`），未开始点仍用暗灰。
-- 历史问答视图助手图标改用主色 `PALETTE_ACCENT`（不再用旧天蓝 `SKY_BLUE`）；用户消息仍为用户色
-  `PALETTE_USER`，分区线胭脂红不变。
-- diff 预览的 `+` / `-` 行改用 `PALETTE_OK` / `PALETTE_BAD`（不再用旧 `OK_GREEN` / `BAD_RED`）。
-- 契约一、3 补上其余块的取色口径、四、3 助手图标改「主色」；旧常量本身留给 ticket 11。
-- 用例 279 → **283**（pure 138 → 142：摘要 / 子代理 / 历史 / diff 的「角色 → 色板」断言）。
-
-### 折叠提示 / 错误态 / 标点 / `!` 统一（ticket 06）
-
-- 所有可展开块折叠时打同一条提示 `… 还有 N 行（{键位} 展开）`：工具、web、`!` 的折叠尾窗，
-  以及思考（替换「… 上面还有内容」）、技能回退模式、压缩/分支摘要、子代理结论；键位一律走
-  `keyHint("app.tools.expand", "展开")`，跟随用户的 keybindings。句式收口在 `pi-shapes.ts` 的
-  `hiddenLinesHint()`，不再各写一套。
-- 提示行**不占预览正文的额度**（契约改成「N 行正文 + 可选 1 行提示」）：工具/web 3 行正文、
-  思考 4 行、`!` 20 行、摘要 4 行，有隐藏内容时各另加 1 行提示；尾窗提示按**可视行**计数
-  （`visualRowCount()`），一整段无换行的思考/日志不会报「还有 0 行」。运行中的尾窗不打提示
-  （内容还在增长，跳动的行数每帧都会闪）。
-- 运行中文案统一中文省略号：`执行中…`、`思考中…`、`(等待中…)`、`(执行中…)`；折叠提示不再出现 `...`。
-- web 失败：标题仍是 `Search` / `Fetch`（末尾 `✘`），正文红，不再把标题换成「搜索失败 / 抓取失败」。
-- `!` 命令框改用 `ICON_BASH`（与 `Bash` 同族）；折叠 20 行写进契约；`!` 的边框与扫光色改用内置
-  工具族色 `PALETTE_TOOL_CORE`，`!!`（不进上下文）改用唯一灰 `PALETTE_MUTED`（不再用旧 `ACCENT_GREEN`
-  / `DIM_GRAY`）。其它块的换色留给 ticket 10。
-- 契约三、6/7/9/10/13/14 与一、3 同步；README 表格与模块 README 同步。
-- 用例 272 → **279**（pure 136 → 138：尾窗可视行计数与唯一提示句式；behavior 136 → 141：
-  工具/web/`!`/思考提示、运行中文案、web 错误态）。
-
-### 思考块：折叠与展开都是「标题 + 正文」
-
-- 展开态不再丢掉标题：图标、`思考`（运行中是 `思考中…`）与 `⏱ 耗时` 都保留，标题与折叠态
-  **是同一行**（同一个共享块标题视图实例、同一份块时钟），展开只换正文。
-- 折叠正文使用统一 4 行尾窗（`⎿` 连接符、完成态统一隐藏行提示、运行中的 `▍` 光标都不变）；
-  展开正文仍是 pi 原来的 Markdown。点击区域依旧由 pi 的 MouseRegion 包住整块，
-  所以**点标题或点正文都能收起**。
-- 颜色改走统一色板：标题用思考色 `PALETTE_THINK`，正文用唯一灰 `PALETTE_MUTED` 斜体
-  （主题 token `thinkingText` 映射到同一个灰，展开态的 Markdown 也跟随）；
-  预览顶部不再做「上暗下亮」的渐变（旧 `MUTED` / `DIM_GRAY` 已不在本模块使用）。
-- 契约三、12/13 同步：新增不变式「折叠/展开只改正文，不改标题」与思考块的标题/正文取色。
-- 用例 257 → **260**（behavior 127 → 130：折叠/展开同一标题与同一份耗时、展开正文仍是 Markdown、
-  点标题/点正文都能收起；pure 扩强 `applyThemePalette` 的 `thinkingText` 断言）。
-
-### 技能横幅：标题带正文 token、折叠显示技能描述、展开保留同一个标题
-
-- 折叠/展开共用一个块标题 `图标␣技能名 · N tok`（走共享块标题视图 `block-header.ts`，摘要族色
-  `PALETTE_SUMMARY`）：去掉图标后的分隔点，术语从「已加载」改成词汇表的「已载」。
-- 折叠正文改为技能 frontmatter 的 `description`（单行与 `|` / `>` 块标量都支持；引号去掉、
-  空白压成一行），预览最多 **3 个 visual rows**、超出在末行加 `…`；按 `location` 缓存（读失败也缓存空串），
-  渲染帧里不再读文件；会话结束时清缓存（`resetSkillDescriptionCache`）。
-- 描述缺失或文件读不到时回退正文前 3 行（保留「还有 N 行」键位提示）。
-- 展开态保留同一个标题，正文用自有 Markdown 渲染技能全文：不再出现 pi 的 `[skill]` 标签，
-  也不重复 `**技能名**` 头（pi 加的 `References are relative to …` 样板话一并去掉）。
-- 连接符回到块族列（块缩进 + 两空格 + `⎿` + 两空格）：与工具 / 思考 / 摘要左边缘对齐；
-  内边距改为 0（缩进由视图统一给），极窄终端不再因为两侧内边距而超宽。
-- 契约三、13 新增技能横幅一条、三、6 补技能描述行数；`GLOSSARY.md` 新增「技能描述」；
-  README 与模块 README 同步。
-- 用例 257 → **265**（pure 130 → 133、behavior 127 → 132）。
-
-### 面板与装饰换色（ticket 09）
-
-- 所有 `openOverlay` 浮窗（会话信息 / `/context` / 资源 / 历史 / 兼容性）共用 `framePanel`：边框与底部
-  提示统一走唯一灰（`borderMuted` / `muted` / `dim` → `PALETTE_MUTED`），标题与焦点走主色
-  （`accent` → `PALETTE_ACCENT`）；底部提示仍水平居中，布局与键位不变。
-- 面板内成功 / 警告 / 错误提示改用状态三色 `PALETTE_OK` / `PALETTE_WARN` / `PALETTE_BAD`：会话信息面板
-  切换模型成功（绿 `✔`）、生成中拒绝（橙 `⚠`）、切模型失败（红 `×`）。
-- 资源面板「已载」组改用 `PALETTE_OK`，未启用组改用唯一灰 `PALETTE_MUTED`（不再用旧工具绿 / 旧灰）。
-- `/context` 十二色图表、启动页 logo、历史分区线胭脂红、扫光高光等装饰 / 图表色确认从主题层
-  「装饰 / 图表色」区取值，值保持不变（新增用例钉住「取值来源 + 值不变」）。
-- 契约二、8 新增浮窗颜色口径，一、3 补充装饰 / 图表例外；用例 268 → **272**（pure 133 → 136、behavior 135 → 136）。
-
-### 工具块标题：显示「目标」（路径 / 命令首行 / pattern）
-
-- 工具标题从 `图标 工具名 · ⏱ 耗时 · N 行` 变成 `图标 工具名 目标 · ⏱ 耗时 · N 行`：
-  `Read`/`Write`/`Edit`/`Ls` 显示路径，`Bash`/`PowerShell`/`Codemode` 显示命令首行，
-  `Grep`/`Find` 显示 pattern；未知工具（MCP / 其它扩展）回退到首个非空字符串参数，
-  没有可用参数就不显示目标（标题只剩图标 + 工具名）。
-- 长路径从左侧省略、保住末尾文件名（复用 `path-text.ts` 的 home 缩写 + 左砍）；长命令
-  折叠空白后从右侧截断、保住开头的动词。**长自由文本不进标题**：web 的 query/URL 与
-  子代理的任务仍在第二行 `⎿`。
-- 标题过窄时按 `N 行 → 耗时 → 截短目标 → 去掉目标` 降级，1~200 列都不输出超宽行。
-- 工具标题按类别上色：内置工具（bash/powershell/read/write/edit/grep/find/ls）用
-  `PALETTE_TOOL_CORE`，注册工具（codemode / web / MCP / 未知）用 `PALETTE_TOOL_REGISTERED`；
-  错误仍是「类别色 + 末尾 ✘」，文案不变。
-- 抽出共享块标题视图 `block-header.ts`（`BlockHeaderView` / `layoutBlockHeader` /
-  `blockHeaderLine`）与目标取数 `tool-target.ts`（`toolTarget` / `targetText` /
-  `toolAccent` / `isCoreTool`）：工具面板经它渲染，后续思考块与技能横幅直接复用。
-- 契约三、3 改写标题格式并新增「目标」「标题降级」两条；`GLOSSARY.md` 新增「目标（target）」，
-  「块标题」条目改为指向共享视图。
-- 用例 244 → **255**（pure 125 → 130、behavior 119 → 125）。
-
-### 状态 / 度量换色（统一色板）
-
-- 上下文百分比与色条、缓存命中率、token 速度、技能「已载」计数改用统一状态三色
-  `PALETTE_OK` / `PALETTE_WARN` / `PALETTE_BAD`（绿=成功/安全、橙=警告、红=错误/超限）。
-- 上下文占用：<70 绿 / 70~89 橙 / ≥90 红（整条一色不渐变）；缓存命中率只在 ≥90% 用成功绿，
-  其余中性；token 速度：≤60 慢 → 橙 / 61~150 正常 → 绿 / >150 过快 → 红（绿=正常、橙=偏低、
-  红=过快/错误，与上下文阈值同一语言）。
-- 输入符号 `❯` / `/`（`⌘`）/ `!`（`»`）分别用用户色 / 主色 / 内置工具族色；`!` 模式输入框
-  边框仍走 `bashMode`（边框与符号互不影响）。
-- 思考档位边框保持现有青 / 黄 / 红三色不变，但常量从 `LEVEL_*` 改名为思考档位专用
-  `THINKING_BORDER_*`，不再与上下文 / 速度的状态三色共用。
-- 用例更新档位色与符号色断言（pure / behavior）；契约「颜色语义」同步口径。
-
-### 身份色与主题调色板（ticket 07）
-
-- 新增独立 `FEATURES.themePalette` 开关：`setupThemePalette` 把统一色板注入 pi `Theme` 的
-  `fgAnsi`/`bgAnsi`（`session_start` 注入、`session_shutdown` 还原）。注入从「用户消息样式」
-  拆出：关闭用户消息样式不再连带改全站配色。
-- token 取值：`userMessageText` 用户金 `#EBB10D`；`mdLink`/`mdCode` 主色 `#63BBD0`；
-  `mdListBullet`/`mdQuote`/`mdQuoteBorder`/`mdHr`/`mdCodeBlockBorder` 唯一灰 `#F9E9CD`；
-  `accent` 主色、`muted`/`dim`/`borderMuted` 唯一灰（`muted` 与 `dim` 同值）、`error` `#F05A46`、
-  `warning` `#F0945D`；`userMessageBg` 无背景。Markdown 标题保持默认加粗。
-- 助手消息图标改用主色 `PALETTE_ACCENT`（原天蓝 `SKY_BLUE`）。
-- `user-message.ts` 只保留字形与缩进（图标/加粗/左移）与 markdown 变换，不再直接改主题 token。
-- 用例 255 → **257**（behavior 125 → 127：调色板独立注入/还原、关闭用户消息样式不动配色、助手图标主色；
-  pure 扩强 `applyThemePalette` 的 `md*`/`muted`/`dim` 断言）。
-
-### 历史问答视图：`alt+h` / `/history`
-
-- 只读面板：把当前分支切成**轮**（一条 user 消息 + 它引出的所有助手正文），只排「问题 + 回复正文」；
-  思考与工具调用折成一行痕迹（只报次数），工具输出/思考正文/分支摘要/自定义消息不进视图；
-  压缩摘要单独成条（折叠 5 行）。
-- 每轮开头一条胭脂红分区线：左组 `第 3 轮 · 共 12 轮 · 今天 14:05`，右组
-  `12.3s · ↑1.2k ↓350 tok · 2 次工具调用`；窄终端按「时间优先」退化
-  （工具次数 → token → 耗时 → 共 N 轮 → `3/12` → 只留时刻）。压缩摘要用虚线。
-- 轮开销口径：输入 = 该轮最后一次请求的 prompt（含缓存），输出 = 该轮各次之和，
-  耗时 = 问题 → 最后一条助手消息（见 `GLOSSARY.md`「轮开销」）。
-- 消息样式沿用主视图：问题 = `U+E370` 图标 + 黄色加粗（代码块/表格不加粗），
-  回复 = `U+E22C` 天蓝图标 + 悬挂缩进到第 2 列；用户消息续行也挂第 2 列（主视图贴第 0 列）。
-- 打开停在最近一轮；`n`/`p` 跳轮、`g`/`G` 首尾、`Esc` 关闭；轮数超 60 先只渲染最近 60 轮，
-  `a` 在「全部 / 最近 60 轮」间切换；关掉即释放，无常驻部件。
-- 新增 `history-view.ts`（纯逻辑：条目 → 轮 → 行）与 `history-panel.ts`（取数 + 开浮层）；
-  新增共享 `markdown-theme.ts`（`fgToken` / `markdownThemeFor`，两处弹窗共用）。
-- 浮窗尺寸与定位收进 `overlay.ts`：宽度按内容或固定内宽，高度 `min(内容, 区域−2)`，
-  在「终端顶部 ~ 输入框上边框」区域里居中并上移 2 行（ADR-0004）。`/context`、`alt+r`、
-  `alt+c`、`alt+h` 四个面板自动统一；`alt+i` 与子代理结果弹窗仍自写 `ui.custom`。
-- 所有弹窗的底部提示改为水平居中（`framePanel` 一处改，四个 `openOverlay` 面板与自绘的
-  子代理结果弹窗同步；标题行仍贴左）。
-- 复审修正：分区线退化顺序改为「先丢共 N 轮、再缩时刻、时间留到最后」；`a` 切换按轮次号
-  保持视口位置（原按显示序位，截断集与全集下标差 `droppedTurns`）；`panelViewport` 删掉
-  仅测试使用的预留参数；`overlayRegion` 在极矮终端不越界；底边居中填充抽成 `edgePads`。
-- 兼容性自检键从 `alt+d` 改为 `alt+c`：`alt+d` 是 pi 内置的「向前删词」，扩展快捷键优先会把它抢走（`alt+delete` 仍可删词）。
-- `/context` 上半部分（顶部汇总行 + 16×9 网格 + 7 类汇总）行间不再空行，仅顶部汇总行后留 1 行；
-  明细区仍每行空一行（契约二、1 写明例外）。
-- `/` 命令菜单的内置命令描述换成中文（`command-labels.ts` + 官方 `ctx.ui.addAutocompleteProvider`）：
-  只换描述文字，命令名/参数提示/执行后的界面仍是 pi 英文；带空格的参数补全与非 `/` 输入透传。
-- 用例 222 → **241**（pure 107 → 122、behavior 115 → 119）。
-
-### 信息面板拆成三个弹窗：会话信息 / 上下文占用 / 技能·扩展·MCP
-
-- `alt+i` 会话信息只留概览：模型/思考/名称可改；新增 Git 分支（detached → 短 commit）、
-  Token（输入/输出/Total）、缓存（命中/写入/命中率）；删除上下文段、加载段、存档文件行。
-- `/context` 上下文占用（命令；命令上下文才能拿系统提示选项，快捷键不做）：16×9 占用网格（每格 ≈ 窗口的 1/144，与右侧汇总隔 3 列，`⛁` 带分类色、`⛀` 压缩预留、
-  `⛶` 空）+ 7 类汇总（占窗口百分比）+ 压缩预留/剩余 + 按类明细（每行三条、Top 8）。
-- `alt+r` 技能/扩展/MCP：技能三态全列（已载正文大小 / 启用描述大小 / 未启用灰），
-  扩展与 MCP 仅在贡献工具时带工具数与声明大小。
-- 只读浮层新增可选固定内宽（`[30,110]`）；`GLOSSARY.md` 新增「上下文分类（7 类）」
-  「压缩预留」；兼容性自检补充 `getAllTools` / `getSettings` / `getSystemPromptOptions`。
-
-### 状态栏：技能改为 `Skill(已载/启用/总)` 计数
-
-- 第二行原先把每个技能名铺开（本仓库 28 个名 = 356 列），一行永远截断；又按字母序截断，晚字母技能的「完全加载」（绿）永远看不见。
-- 改为只报三个计数：`Skill(已载/启用/总)`（已载取绿、未知写 `-`、真零隐藏整段）。目录拿回被「技能最多占一半」挤掉的宽度。
-- `skill-status.ts`：删 `formatSkillStatus()`（名字下线后仅测试在调，按「审计仅测试导出」删掉），新增 `countSkillStates()` / `formatSkillCounts()`；`buildSkillStatuses()` 不动。
-- 逐名清单由 `alt+r` 资源面板提供。
-- 窄到连 `Skill(...)` 尾都放不下时（尾宽 ≥ 行宽）整段丢弃，只留会话名/git/目录。
-- 扫描失败按「未知」显示 `Skill(n/-/-)`（不伪装成 0）；失败后不再每个事件重扫，换目录才重试。
-- 用例 214 → **216**（pure 102 → 103：删 1 条名字着色、加 `countSkillStates` / `formatSkillCounts` 两条；behavior 112 → 113：加 1 条状态栏渲染）。
-
-### 文档：README 的数字与发版口径修正
-
-- `README` 目录结构：`extensions/ui-style.ts` 入口 21 → **22 行**（加文件头注释后没跟着改）。
-- `README` 目录结构：共享层「无 barrel：**10 个**模块」→ **13 个**，与 `modules/README.md` 的口径对齐
-  （拆出 `ansi.ts` / `motion.ts` / `pi-shapes.ts` / `compaction-state.ts` 后没同步）。
-- `README` 目录结构：`tests/`「**195 个单测** + 行为测试」→ **214 个用例（pure 102 + behavior 112）**；
-  同文件开头的「214 个用例」本来是对的，两处互相矛盾。
-- `README` 发布段：发版指令 `## [v<版本>] - 日期` → `## [<版本>] - 日期`，并写清「标题不带 `v`、tag 才带 `v`」
-  （例如 `## [1.4.0] - 2026-12-12` ↔ tag `v1.4.0`）；原指令会让人写出 38 条历史里唯一一条带 `v` 的标题。
+- 最低支持 Pi 1.11.0；`pi-host.ts` 集中私有运行时接缝与能力分级（`required` / `enhanced` / `optional`），按 feature 决定安装、降级或阻塞，`alt+c` 展示能力接缝与安装计划（`✔` 可用 / `~` 降级 / `✘` 阻塞 / `—` 关闭）。
+
+### 消息区与统一内容窗口
+
+- 工具、web、思考、摘要、技能横幅与子代理正文统一复用 `content-window.ts`：运行中取尾 4 个 visual rows；完成态有隐藏内容时顶部提示 + 3 个尾部 visual rows，无隐藏最多 4 行；展开显示全文；提示行不占正文额度，运行中不打提示。
+- 普通工具块生命周期收拢到 `createToolPanel`：运行窗口从 `renderCall` 阶段挂载，partial 原位更新同一窗口，完成后结果区接管；`write` 运行中展开显示完整已知内容，`ls` 展开保留圆角框与路径，web 展开保留段间空行。
+- 折叠提示统一为 `… 还有 N 行（{键位} 展开）`，键位跟随用户 keybindings；`!` 命令框折叠 20 行，`!!` 用唯一灰。
+- 思考块折叠与展开保留同一标题，正文用唯一灰且不叠加斜体（移除 `ITALIC_ON` / `ITALIC_OFF` / `MUTED_ITALIC`），`⎿` 列与工具块对齐。
+- 技能横幅标题为 `图标 技能名 · N tok`，折叠优先显示 frontmatter 描述（最多 3 个 visual rows），展开显示全文；压缩 / 分支摘要为 4 行窗口，压缩标题带可信 before/after token 与减少百分比。
+- 工具标题统一为 `图标 工具名 · ⏱ 耗时 · N 行`，target 不进标题而进入 `⎿` 内容首部，窄宽按 `N 行 → 耗时 → 截短目标 → 去掉目标` 降级；成功 `✔`、失败 `✘`（错误正文红），跳过 `↷`、取消 `⊗`。
+- 旧色常量全部删除，统一 `PALETTE_*` 与装饰 / 图表色；用户金保留深 / 浅双值，压缩色为独立 `PALETTE_COMPACTION`（`#6E4D7E`，RGB 110,77,126）。
+
+### 结构化工具与单子代理
+
+- `web_search` / `web_fetch` 消费已部署 web-access 的 v1 展示数据，共用 `status-display.ts` 与工具块生命周期：Search 为查询词加逐引擎状态行，Fetch 为按请求顺序的逐 URL 状态行。
+- Search / Fetch 运行用注册工具蓝 spinner，等待用 `sand_flow`，完成 `✔`、失败 `✘`，Search 跳过 `↷`、Search / Fetch 取消 `⊗` 用黄色；标题显示结束状态、交付统计与结果入口，点击在共享只读弹窗查看最终交付结果（Fetch 只展示实际交付正文），旧数据、普通模式或弹窗不可用时退回可展开文本。
+- `Codemode` 消费 Pi 推送的 `details.calls` 显示子调用状态行：运行用 `star_pulse` 星脉冲（警告色），成功 `✔`、失败 `✘`、取消 `⊗`（唯一灰）；原位更新并保持首次出现顺序，折叠沿用统一尾窗，展开列出全部已知子调用，完成后最终结果接管；顶层无 partial 时显示星脉冲加「执行中」。
+- 单子代理面板适配新版单代理接口，删除并行 / 链式布局与旧 `results[]` / `messages` 解析：运行中显示排队 / 阶段 / 当前与最近文件操作，以及模型、思考档和实时 usage。
+- 子代理排队标题与排队进度行用 `sand_flow`，运行标题状态标记用 `star_pulse` 星脉冲，运行进度行用 `↺ ↻ ⟳ ⟲`（每帧 200ms）；终态显示结论或失败原因、候选提交（折叠短 SHA，展开完整）、worktree、模型 / 思考档与 usage 汇总，点击打开只读结论弹窗；旧版或损坏 details 退回文本。
+
+### 数据面板
+
+- `alt+i` 会话信息面板保留可改项（会话名 / 模型 / 思考强度，支持鼠标与内联下拉）与创建 / 累计用时 / 轮次 / 条目 / Git 分支 / 目录 / Token / 缓存 / 费用及按 usage kind 的来源拆分；上下文构成与资源清单分别移到 `/context` 与 `alt+r`。
+- `/context` 改为最近发送前 provider 请求快照估算：七类互斥（提示词 / 工具 / 技能 / 文件 / 对话消息 / 工具结果 / 其他）+ 可选 `upstream` 单列；按 Magpie 字符口径粗估，收到实报输入后按比例校准并把四舍五入差额补给最大分类，异常高出（至少 2 倍且多出 1024 token）单列 `upstream`，不参与七类排序 / 网格 / 颜色；工具声明按快照实际出现次数归类，同名归并。
+- `/context` 明细标题注明「≈ 为粗估」，未核实的分类标「未核实」，无快照或无法解析标「未核实」；保留 16×9 网格、右侧汇总、压缩预留 / 剩余和三列明细，估算值带 `≈`；页头区分 Pi 估算已用与最近实报输入。
+- `alt+r` 资源面板重做为工具 / 技能 / 扩展 / MCP 四区，按实际三列内容取 60–88 列内宽，窄屏自动降列：工具按当前分支有结果记录的调用计数（含可核实的 Codemode 子调用），MCP 按可核实来源的服务单列。
+- `alt+r` 技能列出当前启用与分支已载的并集，已载标绿；扩展只列运行时核实项目并标「完整名单未知」。
+- 状态栏技能改为 `Skill(已载/启用)` 两组互斥计数：已载 = 正文注入当前分支，启用 = 当前系统提示列出但未载；共用 `alt+r` 证据，不扫描磁盘、不报总数；启用未知写 `-`，两项都为零时隐藏；第二行右侧左对齐到 `Ctx` 起始列。
+- 上下文色条最低保留 25 格，左侧变长时右侧动态扩展，极窄终端按文案安全降级。
+- 浮窗定位统一到 `overlay.ts`：在「终端顶部 ~ 输入框上边框」区域居中再上移 2 行，底部提示水平居中；`/context`、`alt+r`、`alt+c`、`alt+h` 共用同一套浮层基建。
+
+### 历史问答、信息条与启动页
+
+- `alt+h` / `/history` 把当前分支排成「问题 + 回复正文」：每轮用胭脂红分区线显示轮次 / 时间 / 耗时 / token / 过程统计，思考与工具只报次数；压缩摘要单独成条并保持 5 行折叠。
+- 轮数超 60 先渲染最近 60 轮，`a` 在全部 / 最近 60 轮之间切换并停在原轮次；同一宽度复用最近一次排版与轮次位置，关闭即释放。
+- 历史问答视图的相对文件链接按会话工作目录解析，Windows 跟随 Pi 识别 Git Bash / WSL / Cygwin 盘符写法，遵循 `markdown.showLinkUrls` 并在终端支持 OSC 8 时打开文件；Web 工具结果不受影响。
+- 输入框上方信息条复用下方状态栏分隔符 `•`（左右各一空格、`muted`）；输出统计按字符类别估算（ASCII 0.25 / 其它 0.5 / 中日韩 1）、按模型校准并纳入近期样本，流式实报稀疏时不倒退，消息末以实报落账。
+- 实时 `~tok/s` 用最近约 3 秒有效输出平滑采样，停流 2 秒或工具等待时置空并冻结微波，任务结束显示整轮可测消息的有效流式均速。
+- 速度图标为四列微波（八帧，按实时 `tok/s` 在 20 / 60 / 100 / 150 / 220 锚点间连续变速，变速续相位、停流定格，颜色仍橙 / 绿 / 红三档）；耗时图标为双列翻转沙漏：每帧六沙点、中左单点收口，26 帧共 3.55 秒，2.010 秒最后一粒进入下半部切琥珀黄，3.302 秒全部回到上半部切回暖橙；空闲 `⠁` 补一格，数字不上色；等待 / 排队仍用单列 `sand_flow`。
+- 输入框工作中、摘要生成中、三种压缩状态与自动重试共用亮黄 ↔ 暗紫呼吸文案，重试保留次数与倒计时；用户消息 render 兜底剥离背景 SGR，主题调色板由独立 `FEATURES.themePalette` 注入与还原。
+- 启动页扩展清单按 Pi 配置发现手动放置、显式路径和 `pi install` 安装的包入口：只读解析包入口，不重新安装或加载包，遵从资源过滤与项目 trust；显式文件与包入口按文件名显示，加装包不改已有扩展名；无法只读解析时保留本地扩展扫描，并在 `alt+c` 报告降级。
+- `edit` 执行中 diff 预览按 Pi 1.11 的原样优先规则只读选择路径（保留路径开头的 `@` 与 Unicode 空格，Windows 支持 Git Bash / WSL / Cygwin 盘符，原名已存在时不回退到其他拼法），并复用精确 / fuzzy 匹配、唯一命中与重叠检查；实际编辑与完成态 diff 仍以 Pi 返回为准。
+- `/` 命令菜单内置命令描述换中文（只换描述，命令名 / 参数提示 / 执行后界面不变）。
+- 部署布局改为单目录 `<agent>/extensions/deemo-style/index.ts` + `ui-style.modules/`，同步脚本清理旧平铺部署并写标记文件；`scripts/lib/pi-package.sh` 统一查找 pi 包目录，`tests/run.sh` 与 `scripts/smoke.sh` 共用。
+- 新增 `theme-palette.ts`、`resource-patterns.ts`（匹配与有界 LRU）、`panel-chrome.ts`、`git-status-poller.ts`、`context-capture.ts` / `context-snapshot.ts` / `context-contract.ts`、`resources-evidence.ts` 等模块；删除旧 `context-breakdown` 投影估算，`/context` 分类颜色统一来自 `theme.ts` 的 `CONTEXT_CHART_COLORS`；文档、契约与 ADR 按最终实现对齐。
+
+## [1.4.0] - 2026-12-12` ↔ tag `v1.4.0`）；原指令会让人写出 38 条历史里唯一一条带 `v` 的标题。
   补上 `v1.0.0` / `v1.0.1` 同样没有补 tag（tag 实际从 `v1.0.2` 起）。
 - `README` 目录结构补齐根目录漏列的部分：`docs/adr/`、`docs/agents/`、`.scratch/`、`GLOSSARY.md`、
   `CHANGELOG.md`。

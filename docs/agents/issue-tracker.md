@@ -9,8 +9,9 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
 - Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a single combined tickets file
 - Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
-- Completing a ticket: set `Status: done` (the terminal state), tick its acceptance boxes, and add a `**Done:** <date> · <commit>` line; keep the file (the history lives in git)
+- Completing a ticket: set `Status: done` (the terminal state), tick its acceptance boxes, and add a `**Done:** <date> · <commit>` line; keep completed tickets while the feature is still active
 - `.scratch/` is tracked by git in this repo (not gitignored), so issues are versioned and reviewed like any other change
+- Cleanup: `.scratch/` only holds in-progress features; once a feature has fully landed, delete its feature directory (or its completed files that are no longer the current contract), with history preserved by git commits
 
 ## When a skill says "publish to the issue tracker"
 

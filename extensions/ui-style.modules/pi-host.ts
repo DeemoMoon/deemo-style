@@ -145,7 +145,7 @@ interface PiSelectListTheme {
 	[key: `ui-style:${string}`]: unknown;
 }
 
-export interface PiSettingsSnapshot {
+interface PiSettingsSnapshot {
 	compaction?: { reserveTokens?: number; enabled?: boolean };
 	markdown?: { showLinkUrls?: boolean };
 }
@@ -370,12 +370,12 @@ export function themePaletteMode(theme: unknown): "truecolor" | "256color" {
 	}
 }
 
-export type CapabilityTier = "required" | "enhanced" | "optional";
-export type CapabilityState = "present" | "missing" | "unknown";
-export type CapabilityOutcome = "disabled" | "blocked" | "ready" | "degraded";
-export type CapabilityFallback = "native" | "omit" | "safe-view" | "unknown";
+type CapabilityTier = "required" | "enhanced" | "optional";
+type CapabilityState = "present" | "missing" | "unknown";
+type CapabilityOutcome = "disabled" | "blocked" | "ready" | "degraded";
+type CapabilityFallback = "native" | "omit" | "safe-view" | "unknown";
 
-export interface HostCapability {
+interface HostCapability {
 	readonly id: string;
 	readonly feature: string;
 	readonly tier: CapabilityTier;
@@ -383,7 +383,7 @@ export interface HostCapability {
 	readonly detail?: string;
 }
 
-export interface FeatureCapabilityPlan {
+interface FeatureCapabilityPlan {
 	readonly feature: string;
 	readonly enabled: boolean;
 	readonly outcome: CapabilityOutcome;
@@ -392,12 +392,12 @@ export interface FeatureCapabilityPlan {
 	readonly checks: readonly HostCapability[];
 }
 
-export interface HostCapabilityPlan {
+interface HostCapabilityPlan {
 	readonly capabilities: readonly HostCapability[];
 	readonly features: Readonly<Record<string, FeatureCapabilityPlan>>;
 }
 
-export interface HostProbeTargets {
+interface HostProbeTargets {
 	readonly assistant?: object;
 	readonly userMessage?: object;
 	readonly skillBanner?: object;

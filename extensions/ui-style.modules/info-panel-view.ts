@@ -105,7 +105,7 @@ export function cursorAtColumn(chars: string[], column: number): number {
 }
 
 /** 一行里的值可以带 ANSI。 */
-export interface Cell {
+interface Cell {
 	label: string;
 	value: string;
 }
@@ -142,7 +142,7 @@ export interface SessionInfoView {
 }
 
 /** `reconcileModel` 的结果：该用的视图 + 仍需保留的本地权威值。 */
-export interface ModelReconcile {
+interface ModelReconcile {
 	view: SessionInfoView;
 	/** undefined = ctx 已追上（或本来就没有待收敛的值）。 */
 	override: ModelLike | undefined;
@@ -164,8 +164,8 @@ export interface ModelReconcile {
  * 它是**渲染状态**——面板一关就没了，跨面板/跨会话没有意义，也不属于任何域概念。
  * 把它包成一个小状态对象只会多一层没有任何行为的转发（Middle Man），而规则已经在
  * 本函数里；`refresh()` 现在只剩「跑一遍纯函数、把结果写回去」两行。
- * 这个判断记在工单 05 的 Comments 里，**没有**写成 ADR：它不满足「难以回退 /
- * 不写下来会让人把渲染状态误当成域状态。
+ * 这个判断没有写成 ADR：它不满足「难以回退」或「不写下来会让人把渲染状态误当成
+ * 域状态」的收录条件。
  */
 export function reconcileModel(
 	view: SessionInfoView,
@@ -181,7 +181,7 @@ export function reconcileModel(
 }
 
 /** 一个面板会话自己的增量统计 collector；实例之间不共享统计状态。 */
-export interface SessionInfoCollector {
+interface SessionInfoCollector {
 	collect(ctx: ExtensionContext, thinking: string, gitBranch?: string, now?: number): SessionInfoView;
 }
 
@@ -256,7 +256,7 @@ function cellsLine(cells: Cell[], width: number, theme: Theme): string {
 
 /** 可编辑行：焦点行前面加 ▸，标签与值都用强调色。 */
 /** `fieldRow` 的参数（以前是 10 个位置参数，调用点里混排的 `false`/`""`/`0` 极易错位）。 */
-export interface FieldRowOptions {
+interface FieldRowOptions {
 	cell: Cell;
 	field: EditableField;
 	focus?: EditableField;
@@ -478,7 +478,7 @@ export function buildSessionInfoRows(
 			theme,
 		),
 	});
-	// Git 分支名：非仓库/取数失败时不显示这一行（工单 06 的口径）。
+	// Git 分支名：非仓库/取数失败时不显示这一行。
 	if (view.gitBranch !== undefined) {
 		rows.push({ text: cellsLine([{ label: "分支", value: plain(view.gitBranch) }], inner, theme) });
 	}
@@ -586,5 +586,3 @@ export function panelInnerWidth(maxRowWidth: number, terminalCols: number): numb
 
 export const HINT_IDLE = "Enter 列表/改名 · ←→ 快切 · r 刷新 · Esc 关闭";
 export const HINT_EDITING = "输入名称 · Enter 保存 · Esc 取消";
-
-/** 扩展用 `pi.registerMcpServer()` 注册的 MCP 名单（老版本 pi 没有这个 API）。 */

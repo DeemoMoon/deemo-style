@@ -45,16 +45,12 @@ export function subagentWindowLines(options: {
 	previewRows?: number;
 	direction?: "tail" | "head";
 	bodyStyle?: (line: string) => string;
-	fallback?: string;
 	/** 是否让首行使用 `⎿`；任务已在上一组件时传 false。 */
 	useFirst?: boolean;
-	nest?: string;
 }): string[] {
-	const nest = options.nest ?? "";
 	const body = options.body?.trim() ?? "";
-	const fallback = options.fallback ?? (options.running ? "(执行中…)" : "(无输出)");
-	const bodyText = body || fallback;
-	const contentWidth = Math.max(1, contentWidthOf(options.width, { nest, extra: options.running ? 1 : 0 }));
+	const bodyText = body || (options.running ? "(执行中…)" : "(无输出)");
+	const contentWidth = Math.max(1, contentWidthOf(options.width, { extra: options.running ? 1 : 0 }));
 	const window = contentWindowRows(bodyText, contentWidth, {
 		running: options.running,
 		expanded: options.expanded,
@@ -72,7 +68,7 @@ export function subagentWindowLines(options: {
 	const useFirst = options.useFirst ?? false;
 	const out = bodyRows.map((line, index) => {
 		const prefix = index === 0 && useFirst ? PREVIEW_CONNECTOR_FIRST : PREVIEW_CONNECTOR_REST;
-		return `${UI_INDENT}${nest}${prefix}${line}`;
+		return `${UI_INDENT}${prefix}${line}`;
 	});
 	if (options.running && out.length > 0) {
 		const last = out.length - 1;
