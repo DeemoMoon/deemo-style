@@ -6362,6 +6362,189 @@ test("历史问答视图：定位区域按输入框上边框算（扫到 ╭ 就
 	assert.ok(strip(view.render(80).slice(-1)[0]!).includes("Esc 关闭"), "底边框提示仍在");
 });
 
+test("历史问答所在浮层：弹窗内鼠标划选松手自动复制，跨屏滚动、不带边框/外部内容", async () => {
+	const { OverlayPanelView } = await import("../extensions/ui-style.modules/overlay.ts");
+	const copied = [];
+	let closed = 0;
+	let renders = 0;
+	const tui = { requestRender() { renders += 1; } };
+	const rows = Array.from({ length: 30 }, (_, i) => `ROW${String(i).padStart(2, "0")}_ALPHA_OMEGA_END`);
+	const spec = { title: "历史问答测试", lines: rows, innerWidth: 40 };
+	const view = new OverlayPanelView(tui as never, theme, spec, () => { closed += 1; }, async (text) => { copied.push(text); });
+	view.setBoxCap(10);
+	const width = 44; // inner = 40
+	view.render(width);
+
+	const r = (event) => view.handleMouse({ screenX: 0, screenY: 0, shift: false, alt: false, ctrl: false, button: "left", width, height: 10, ...event });
+	// 按下在可见第 2 行（content row 1）列 7：ROW01_ 是 6 字符，从列 7 开始（"1_ALPHA_OMEGA_END"? ROW01_ 索引 R0 O1 W2 0 1? ROW01 = R,O,W,0,1 5字符+_ = 6，col 7 是第 2 字符 1? 直接按可见字符串位置算）
+	const firstVisible = view.render(width).map(strip)[2] ?? "";
+	const innerFirst = firstVisible.slice(2, -2);
+	const startCol = 7;
+	const down = r({ type: "press", x: startCol + 2, y: 2 });
+	assert.equal(down.capture, true, "press 必须返回 capture:true 接管拖动，绕过宿主整屏选区");
+	assert.equal(down.handled, true);
+	r({ type: "drag", x: 30, y: 5 });
+	const midFrame = view.render(width).join("\n");
+	assert.ok(midFrame.includes("\x1b[7m"), "拖动过程中弹窗内应有反相选区高亮");
+
+	// 拖出弹窗下边界触发跨屏自动滚动，再松开复制
+	r({ type: "drag", x: 40, y: 25 });
+	r({ type: "drag", x: 40, y: 25 });
+	const releaseRes = r({ type: "release", x: 12, y: 25 });
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(copied.length, 1, "松手必须自动复制一次");
+	const text = copied[0];
+	assert.ok(text.startsWith(innerFirst.slice(startCol).trimEnd()), `首行必须从按下点开始截取：${JSON.stringify(text.slice(0, 40))}`);
+	assert.ok(!text.includes("│") && !text.includes("\x1b["), "复制内容不能含边框或 ANSI：");
+	const linesCopied = text.split("\n");
+	assert.ok(linesCopied.length > 8, `拖出底部后自动滚动应能选中超过一屏的行：${linesCopied.length}`);
+	assert.ok(linesCopied.some((l) => l.startsWith("ROW1")), "自动滚动后应包含更靠后的行：");
+	assert.ok(view.render(width).join("\n").includes("已复制"), "底栏应显示已复制反馈（无定时器）");
+
+	// 不拖动只单击：不复制、不关弹窗；后续 click 也被吸收
+	const beforeCount = copied.length;
+	r({ type: "press", x: 5, y: 2 });
+	r({ type: "release", x: 5, y: 2 });
+	r({ type: "click", x: 5, y: 2 });
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(copied.length, beforeCount, "纯点击不触发复制");
+	assert.equal(closed, 0, "弹窗内点击不关闭弹窗");
+	view.handleInput("\x1b[B");
+	assert.ok(!view.render(width).join("\n").includes("已复制"), "滚动后复制提示清除");
+	const rendersBeforeNoop = renders;
+	view.handleInput("x");
+	assert.ok(renders > rendersBeforeNoop, "即使按键不改变滚动位置，清理选区/提示后也要触发重绘");
+	assert.ok(renders > 0);
+});
+
+test("结果弹窗：弹窗内划选松手复制局部，模态鼠标分流只放行框内拖拽", async () => {
+	const { ResultOverlay, showResultOverlay, setOverlayUiForTest } = await import("../extensions/ui-style.modules/result-overlay.ts");
+	const copied = [];
+	const body = "AlphaBeta GammaDelta endline\n\nSecondPara ThirdPara\n\nTailOmega";
+	const view = new ResultOverlay({
+		payload: { title: "结论", body },
+		theme: { fg: (_t, x) => x },
+		done() {},
+		cols: 80,
+		rows: 24,
+		copyText: async (text) => { copied.push(text); },
+	});
+	const w = view.preferredWidth();
+	const rendered = view.render(w).map(strip);
+	// 找到含 AlphaBeta 的正文行并计算其内部文本坐标
+	const alphaY = rendered.findIndex((l) => l.includes("AlphaBeta"));
+	assert.ok(alphaY > 0, "应渲染出 AlphaBeta 正文行");
+	const plainInner = strip(view.render(w)[alphaY]).slice(2, -2);
+	const startCol = plainInner.indexOf("Beta");
+	const startX = startCol + 2;
+	const evt = (type, x, y) => ({ type, button: "left", x, y, screenX: x, screenY: y, width: w, height: view.render(w).length, shift: false, alt: false, ctrl: false });
+	assert.equal(view.handleMouse(evt("press", startX, alphaY)).capture, true);
+	view.handleMouse(evt("drag", startX + 4, alphaY));
+	view.handleMouse(evt("release", startX + 4, alphaY));
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.deepEqual(copied, ["Beta"], `结果弹窗应精确复制选中的局部字符：${JSON.stringify(copied)}`);
+	assert.ok(strip(view.render(w).at(-1) ?? "").includes("已复制"));
+
+	// showResultOverlay 的模态输入拦截：框外鼠标仍吞掉，框内鼠标放行给宿主解码，Esc/Ctrl+C 规则不变
+	let inputHandler;
+	let options;
+	setOverlayUiForTest({
+		onTerminalInput: (fn) => { inputHandler = fn; return () => {}; },
+		custom: async (factory, opts) => {
+			options = opts;
+			factory({ terminal: { columns: 100, rows: 24 } }, theme, {}, () => {});
+		},
+	});
+	try {
+		await showResultOverlay({ title: "弹窗", body: "short body line one\nline two" });
+		assert.ok(inputHandler && options, "应注册输入监听并打开浮层");
+		options.overlayOptions(); // 触发宿主解析，确定外框位置
+		const sgrMouse = (b, x1, y1) => `\x1b[<${b};${x1};${y1}M`;
+		assert.equal(inputHandler(sgrMouse(0, 50, 12)), undefined, "框内鼠标 press 必须放行给 Pi 解码派发");
+
+		assert.ok(inputHandler(sgrMouse(0, 2, 2)).consume, "框外鼠标 press 继续模态吞掉，不穿透底层");
+		assert.ok(inputHandler("\x1b[<64;2;2M").consume, "滚轮序列照旧被消费处理");
+		// 从框内按下后拖出框外，drag/release 不得被模态监听截断
+		assert.equal(inputHandler(sgrMouse(0, 50, 12)), undefined);
+		assert.equal(inputHandler("\x1b[<32;2;2M"), undefined, "拖出框外的 drag 仍交给捕获组件");
+		assert.equal(inputHandler("\x1b[<0;2;2m"), undefined, "框外 release 仍交给捕获组件");
+		assert.ok(inputHandler(sgrMouse(0, 2, 2)).consume, "会话结束后的新框外 press 恢复吞掉");
+		// Ctrl+C 取消进行中的选区会话：随后拖出框外/松开不再被放行或复制
+		assert.equal(inputHandler(sgrMouse(0, 50, 12)), undefined);
+		assert.equal(inputHandler("\x03"), undefined, "Ctrl+C 仍放行");
+		assert.ok(inputHandler("\x1b[<32;2;2M").consume, "Ctrl+C 后拖出框外的 drag 不再放行");
+		assert.ok(inputHandler("\x1b[<0;2;2m").consume, "Ctrl+C 后框外 release 也不残留拖拽会话");
+	} finally {
+		setOverlayUiForTest(undefined);
+	}
+});
+
+test("弹窗选区边界：空内容不选边框、极窄宽度不超宽不读旧缓存、高度预算不裁正文", async () => {
+	const { OverlayPanelView } = await import("../extensions/ui-style.modules/overlay.ts");
+	const { ResultOverlay, showResultOverlay, setOverlayUiForTest } = await import("../extensions/ui-style.modules/result-overlay.ts");
+
+	const copiedEmpty = [];
+	const emptyView = new OverlayPanelView({ requestRender() {} }, theme, { title: "空", lines: [] }, () => {}, async (t) => { copiedEmpty.push(t); });
+	emptyView.setBoxCap(8);
+	const emptyFrame = emptyView.render(30);
+	const bottomY = emptyFrame.length - 1;
+	emptyView.handleMouse({ type: "press", button: "left", x: 3, y: bottomY, width: 30, height: emptyFrame.length });
+	emptyView.handleMouse({ type: "release", button: "left", x: 3, y: bottomY, width: 30, height: emptyFrame.length });
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(copiedEmpty.length, 0, "空内容点边框不应复制");
+
+	const narrowCopied = [];
+	const narrowLines = ["ABCDEFGHIJKL", "MNOPQRSTUVWX", "YZ"];
+	const narrowView = new OverlayPanelView({ requestRender() {} }, theme, { title: "窄", lines: narrowLines }, () => {}, async (t) => { narrowCopied.push(t); });
+	narrowView.setBoxCap(10);
+	const tiny = narrowView.render(3);
+	assert.ok(tiny.every((line) => visibleWidth(line) <= 3), `极窄输出不得超宽：${tiny.map((l) => visibleWidth(l)).join(",")}`);
+	narrowView.handleMouse({ type: "press", button: "left", x: 0, y: 0, width: 3, height: tiny.length });
+	narrowView.handleMouse({ type: "release", button: "left", x: 2, y: 0, width: 3, height: tiny.length });
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.deepEqual(narrowCopied, ["AB"], `极窄无边框选区应按当前行映射：${JSON.stringify(narrowCopied)}`);
+
+	const resCopied = [];
+	const longBody = Array.from({ length: 30 }, (_, i) => `para ${i} word word word word word word`).join("\n\n");
+	const narrowResult = new ResultOverlay({
+		payload: { title: "t", body: longBody },
+		theme,
+		done() {},
+		cols: 24,
+		rows: 40,
+		copyText: async (t) => { resCopied.push(t); },
+	});
+	const narrowW = Math.min(narrowResult.preferredWidth(), 22);
+	const rh = narrowResult.render(narrowW).length;
+	assert.ok(narrowResult.preferredHeight() >= rh, `preferredHeight(${narrowResult.preferredHeight()}) 不应小于实际渲染行数 ${rh}`);
+
+	const tinyRes = narrowResult.render(4);
+	assert.ok(tinyRes.every((line) => visibleWidth(line) <= 4), "ResultOverlay 极窄不应超宽");
+	narrowResult.handleMouse({ type: "press", button: "left", x: 0, y: 0, width: 4, height: tinyRes.length });
+	narrowResult.handleMouse({ type: "release", button: "left", x: 2, y: 0, width: 4, height: tinyRes.length });
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(resCopied.length, 1, "极窄 borderless ResultOverlay 应复制当前可见行");
+
+	let openedOpts;
+	let openedView;
+	setOverlayUiForTest({
+		onTerminalInput: () => () => {},
+		custom: async (factory, opts) => {
+			openedOpts = opts;
+			openedView = factory({ terminal: { columns: 30, rows: 40 } }, theme, {}, () => {});
+		},
+	});
+	try {
+		await showResultOverlay({ title: "窄屏", body: longBody });
+		const resolved = openedOpts.overlayOptions();
+		const frame = openedView.render(resolved.width);
+		assert.ok(frame.length <= resolved.maxHeight, `maxHeight=${resolved.maxHeight} 不应裁剪 ${frame.length} 行正文`);
+		assert.equal(resolved.maxHeight, frame.length, "maxHeight 与实际渲染行数一致，宿主不做二次裁切");
+	} finally {
+		setOverlayUiForTest(undefined);
+	}
+});
+
 test("命令菜单本地化：只替换 / 菜单描述，参数补全与非 / 输入原样透传", async () => {
 	const { setupCommandLabels } = await import("../extensions/ui-style.modules/command-labels.ts");
 	let sessionStart: ((event: unknown, ctx: unknown) => void) | undefined;

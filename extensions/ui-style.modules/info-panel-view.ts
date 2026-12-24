@@ -1,3 +1,4 @@
+import { INVERSE_OFF, INVERSE_ON } from "./theme.ts";
 /**
  * 会话信息面板 —— 数据与纯渲染层（从 info-panel.ts 拆出，D4）
  *
@@ -58,10 +59,6 @@ const ARROW_RIGHT = "\u203A";
 export const ARROW_ZONE = `${ARROW_LEFT} ${ARROW_RIGHT}`;
 /** 下拉列表布局：模型 id 列窄一点，把宽度让给 provider/窗口说明。 */
 export const DROPDOWN_LAYOUT = { minPrimaryColumnWidth: 22, maxPrimaryColumnWidth: 24 };
-/** 双击改名后的反显（SGR 7 / 27）。 */
-const SELECT_ALL_ON = "\x1b[7m";
-const SELECT_ALL_OFF = "\x1b[27m";
-
 /** 可编辑的三项（Tab / ↑↓ 切换焦点）。 */
 export type EditableField = "name" | "model" | "thinking";
 
@@ -310,7 +307,7 @@ function fieldRow(options: FieldRowOptions): {
 		const chars = Array.from(draft);
 		if (selectAll && chars.length > 0) {
 			// 全选态：反显整段（下一次输入就整体替换）
-			value = `${SELECT_ALL_ON}${theme.fg("text", chars.join(""))}${SELECT_ALL_OFF}${theme.fg("accent", "▏")}`;
+			value = `${INVERSE_ON}${theme.fg("text", chars.join(""))}${INVERSE_OFF}${theme.fg("accent", "▏")}`;
 		} else {
 			let start = 0;
 			if (visibleWidth(draft) + 1 > valueBudget) {

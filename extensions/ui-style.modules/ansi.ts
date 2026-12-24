@@ -23,6 +23,8 @@ const OSC_CSI_SOURCE =
 const ANSI_SEQUENCE = new RegExp(`${OSC_CSI_SOURCE}|\\x1b[@-_]`, "g");
 /** 行首连续的一串 OSC/CSI 序列（保留控制序列，只处理其后的空格）。 */
 export const LEADING_ANSI_SOURCE = `(?:(?:${OSC_CSI_SOURCE})*)`;
+/** 单个 SGR 颜色/属性序列的正则源码片段（拼新正则用，字符串常量无 lastIndex 状态）。 */
+export const SGR_SEQUENCE_SOURCE = "\\x1b\\[[0-9;]*m";
 /** 行首的 OSC/CSI 控制序列（模块级常量：map 回调里每行都会用到）。 */
 export const LEADING_CONTROL = new RegExp(`^${LEADING_ANSI_SOURCE}`);
 /** 行首连续空格的匹配。 */

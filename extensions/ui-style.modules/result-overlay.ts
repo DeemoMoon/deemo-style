@@ -3,8 +3,9 @@ import {
 	Markdown, isKeyRelease, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi,
 	type Component, type TUI, type TuiMouseEvent, type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
-import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { edgePads } from "./panel-chrome.ts";
+import { copyToClipboard, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
+import { ROW_PREFIX_WIDTH, clampScroll, edgePads } from "./panel-chrome.ts";
+import { OverlaySelector } from "./text-selection.ts";
 import { PALETTE_MUTED, RESET_FG, sgr } from "./theme.ts";
 import { fgToken, markdownThemeFor } from "./markdown-theme.ts";
 import { fitToWidth } from "./text.ts";
@@ -94,20 +95,23 @@ function naturalContentWidth(markdown: Markdown, body: string, maxContent: numbe
  */
 export class ResultOverlay implements Component {
 	private top = 0;
-	/** 折行后的正文（宽度变化时重算）。 */
 	private wrappedFor?: number;
 	private wrapped: string[] = [];
-	/** 内容宽度（不含边框/内边距），由最长行决定并夹在 [MIN_CONTENT, maxContent]。 */
 	private readonly contentWidth: number;
 	private readonly cols: number;
 	private readonly rows: number;
+	private readonly copyText: (text: string) => Promise<unknown>;
+	private readonly requestRender: () => void;
+	private readonly selector: OverlaySelector;
+	private currentBody: readonly string[] = [];
+	private lastInner = 80;
+	private lastLeftPrefix = ROW_PREFIX_WIDTH;
+	private lastBodyStartY = 1;
+	private lastVisibleRows = 1;
 
-	// 注意：不用 TS 的"参数属性"写法（`private readonly x` 直接写在参数里）——
-	// 那是**不可擦除语法**，pi 用 jiti / node --test 的 type-stripping 跑不了。
 	private readonly payload: OverlayPayload;
 	private readonly theme: Theme;
 	private readonly done: () => void;
-	/** 结论的 markdown 渲染器（自己带宽度缓存，宽度变了重渲染即可）。 */
 	private readonly markdown: Markdown;
 
 	constructor(options: {
@@ -116,10 +120,14 @@ export class ResultOverlay implements Component {
 		done: () => void;
 		cols: number;
 		rows: number;
+		copyText?: (text: string) => Promise<unknown>;
+		requestRender?: () => void;
 	}) {
 		this.payload = options.payload;
 		this.theme = options.theme;
 		this.done = options.done;
+		this.copyText = options.copyText ?? copyToClipboard;
+		this.requestRender = options.requestRender ?? (() => {});
 		this.markdown = new Markdown(
 			options.payload.body,
 			0,
@@ -129,8 +137,17 @@ export class ResultOverlay implements Component {
 		);
 		this.cols = options.cols;
 		this.rows = options.rows;
-		// 自动宽度：先按**渲染后**的最长行决定（不能用原文，否则 `**`/``` 这类
-		// 语法符号会撑宽，而缩进又把代码行挤出去），再夹到 [MIN, 终端上限]。
+		this.selector = new OverlaySelector({
+			lines: () => this.currentBody,
+			innerWidth: () => this.lastInner,
+			leftPrefix: () => this.lastLeftPrefix,
+			bodyStartY: () => this.lastBodyStartY,
+			top: () => this.top,
+			setTop: (top) => { this.top = top; },
+			viewportRows: () => this.lastVisibleRows,
+			copyText: this.copyText,
+			requestRender: this.requestRender,
+		});
 		const maxContent = Math.max(MIN_CONTENT_WIDTH, Math.min(this.cols - 6, MAX_CONTENT_WIDTH));
 		this.contentWidth = naturalContentWidth(this.markdown, this.payload.body, maxContent);
 	}
@@ -140,25 +157,19 @@ export class ResultOverlay implements Component {
 		return this.contentWidth + 4;
 	}
 
-	/** 弹窗高度（含上下边框）：内容有多少行就多高，最多到终端高度 - 2。 */
+	/** 弹窗高度（含上下边框）：按实际解析宽度折行后的行数计算，与 render 输出一致。 */
 	preferredHeight(): number {
-		const body = this.bodyLines(this.contentWidth + 4).length;
-		return Math.min(this.rows - 2, Math.max(1, body) + 4);
+		const totalW = Math.max(1, Math.min(this.preferredWidth(), this.cols - 2));
+		return Math.max(1, Math.min(this.rows - 2, this.bodyLines(totalW).length + 2));
 	}
 
 	invalidate(): void {
 		this.wrappedFor = undefined;
 		this.wrapped = [];
+		this.selector.reset();
 		this.markdown.invalidate();
 	}
 
-	/**
-	 * 正文行：交给 Markdown 组件渲染（标题/列表/代码块/粗体都排好版），已缓存。
-	 *
-	 * Markdown 自己会按宽度缓存，但"内容宽度"是弹窗算出来的，宽度一变就必须
-	 * 重新 render —— 而且它输出的是**补齐到宽度**的行（尾部空格），这里只管
-	 * 截断兜底，不必再去尾（外层 fitToWidth 会处理）。
-	 */
 	private bodyLines(width: number): string[] {
 		const contentWidth = Math.max(1, Math.min(this.contentWidth, width - 4));
 		if (this.wrappedFor === contentWidth) return this.wrapped;
@@ -166,7 +177,6 @@ export class ResultOverlay implements Component {
 		try {
 			out = this.markdown.render(contentWidth).map((line) => truncateToWidth(line, contentWidth, ""));
 		} catch {
-			// markdown 解析异常时退回原文折行：弹窗宁可朴素，也不能打不开。
 			out = [];
 			for (const line of this.payload.body.split("\n")) {
 				if (line === "") {
@@ -181,34 +191,33 @@ export class ResultOverlay implements Component {
 		return out;
 	}
 
-	/** 可见正文行数：内容有多少显示多少，超过终端高度才滚动。 */
 	private viewport(): number {
 		return Math.max(1, this.rows - 4);
 	}
 
-	/** 滚轮滚动（一次滚 3 行）。 */
 	scrollBy(steps: number): void {
 		this.top = Math.max(0, this.top + steps * 3);
+		this.selector.reset(false);
 	}
 
-	/**
-	 * fullscreen 下 pi-tui 会把鼠标/滚轮先派给 overlay 组件；只在
-	 * onTerminalInput 里处理的话，全屏模式滚轮会被 alt-screen 先吃掉。
-	 */
+	/** 取消进行中的选区并清掉提示（供 Ctrl+C / 关闭路径调用）。 */
+	resetSelection(): void {
+		this.selector.reset();
+	}
+
 	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
 		if (event.type === "wheel") {
 			const delta = event.wheelDelta ?? 0;
 			if (delta !== 0) this.scrollBy(delta > 0 ? 1 : -1);
 			return { handled: true, focus: true };
 		}
-		if (event.type === "click" || event.type === "press") {
-			return { handled: true, focus: true };
-		}
-		return undefined;
+		const res = this.selector.handleMouse(event);
+		return res ? { ...res, focus: true } : { handled: true, focus: true };
 	}
 
 	handleInput(data: string): void {
 		if (isKeyRelease(data)) return;
+		this.selector.reset();
 		if (isCloseKey(data)) {
 			this.done();
 			return;
@@ -224,42 +233,57 @@ export class ResultOverlay implements Component {
 
 	render(width: number): string[] {
 		const theme = this.theme;
-		// 极窄终端下连边框都放不下：退化成无边框正文，保证绝不输出超宽行。
 		if (width < 5) {
-			const maxWidth = Math.max(1, width);
-			return this.bodyLines(maxWidth + 4).map((line) => truncateToWidth(line, maxWidth, ""));
+			const maxW = Math.max(1, Math.floor(width));
+			const body = this.bodyLines(maxW + 4);
+			const maxRows = Math.max(1, this.rows - 2);
+			this.top = clampScroll(this.top, body.length, maxRows);
+			const out = body
+				.slice(this.top, this.top + maxRows)
+				.map((line, i) => truncateToWidth(this.selector.highlightRow(line, this.top + i, maxW), maxW, ""));
+			this.currentBody = body;
+			this.lastInner = maxW;
+			this.lastLeftPrefix = 0;
+			this.lastBodyStartY = 0;
+			this.lastVisibleRows = out.length;
+			return out;
 		}
+
 		const total = Math.max(1, Math.min(width, this.preferredWidth()));
 		const inner = total - 4;
 		const border = sgr(PALETTE_MUTED);
 		const body = this.bodyLines(total);
-		// 高度自适应：内容多少就多高（上限 rows-2，超出则滚动）。
 		const viewport = Math.min(Math.max(1, body.length), this.viewport());
 		const maxTop = Math.max(0, body.length - viewport);
 		this.top = Math.max(0, Math.min(this.top, maxTop));
 
 		const titleText = truncateToWidth(this.payload.title, Math.max(0, total - 6), "…");
-		// "╭─ " = 3 列、标题后还有一个空格、末尾 "╮" = 1 列 → 填充 = total - 5 - 标题宽
 		const topFill = Math.max(0, total - 5 - visibleWidth(titleText));
 		const lines = [`${border}╭─ ${titleText}${border} ${"─".repeat(topFill)}╮${RESET_FG}`];
 
-		for (const line of body.slice(this.top, this.top + viewport)) {
-			lines.push(`${border}│${RESET_FG} ${fitToWidth(line, inner)} ${border}│${RESET_FG}`);
-		}
+		body.slice(this.top, this.top + viewport).forEach((line, i) => {
+			const text = this.selector.highlightRow(line, this.top + i, inner);
+			lines.push(`${border}│${RESET_FG} ${fitToWidth(text, inner)} ${border}│${RESET_FG}`);
+		});
 
 		const position =
 			body.length > viewport
 				? `  ${this.top + 1}-${Math.min(body.length, this.top + viewport)}/${body.length}`
 				: "";
-		const hint = truncateToWidth(
-			`${theme.fg("muted", `↑↓ 滚动 · Esc 关闭${position}`)}`,
-			Math.max(0, total - 4),
-			"…",
-		);
+		const notice = this.selector.notice;
+		const hintText = notice ? `${notice.text} · Esc 关闭` : `↑↓ 滚动 · Esc 关闭${position}`;
+		const hintColor = notice
+			? theme.fg(notice.ok ? "success" : "error", hintText)
+			: theme.fg("muted", hintText);
+		const hint = truncateToWidth(hintColor, Math.max(0, total - 4), "…");
 		const { left: leftFill, right: rightFill } = edgePads(total, visibleWidth(hint));
-		lines.push(
-			`${border}╰${"─".repeat(leftFill)} ${hint} ${"─".repeat(rightFill)}╯${RESET_FG}`,
-		);
+		lines.push(`${border}╰${"─".repeat(leftFill)} ${hint} ${"─".repeat(rightFill)}╯${RESET_FG}`);
+
+		this.currentBody = body;
+		this.lastInner = inner;
+		this.lastLeftPrefix = ROW_PREFIX_WIDTH;
+		this.lastBodyStartY = 1;
+		this.lastVisibleRows = Math.max(0, lines.length - 2);
 		return lines;
 	}
 }
@@ -271,6 +295,32 @@ const X10_MOUSE = /^\x1b\[M[\s\S]{3}$/;
 
 function isMouseSequence(data: string): boolean {
 	return SGR_MOUSE.test(data) || X10_MOUSE.test(data);
+}
+
+/** 解析 SGR / X10 鼠标序列的屏幕坐标（0 起）、是否为拖动位移、是否为松开。 */
+function parseMouseSeq(data: string): { x: number; y: number; motion: boolean; release: boolean } | undefined {
+	const sgrMatch = SGR_MOUSE.exec(data);
+	if (sgrMatch) {
+		const button = Number(sgrMatch[1]);
+		const release = sgrMatch[4] === "m";
+		return {
+			x: Number(sgrMatch[2]) - 1,
+			y: Number(sgrMatch[3]) - 1,
+			motion: !release && (button & 32) !== 0 && (button & 64) === 0,
+			release,
+		};
+	}
+	if (X10_MOUSE.test(data)) {
+		const cb = data.charCodeAt(3) - 32;
+		const release = (cb & 3) === 3;
+		return {
+			x: data.charCodeAt(4) - 32 - 1,
+			y: data.charCodeAt(5) - 32 - 1,
+			motion: !release && (cb & 32) !== 0 && (cb & 64) === 0,
+			release,
+		};
+	}
+	return undefined;
 }
 
 /**
@@ -318,6 +368,10 @@ export async function showResultOverlay(payload: OverlayPayload): Promise<void> 
 	releaseActiveOverlay = release;
 
 	let overlay: ResultOverlay | undefined;
+	let placedBox:
+		| { width: number; maxHeight: number; row: number; col: number; height: number }
+		| undefined;
+	let mouseDragSession = false;
 	try {
 		await ui.custom(
 		(tui: TUI, theme: Theme, _keybindings: unknown, done: (result?: unknown) => void) => {
@@ -328,14 +382,14 @@ export async function showResultOverlay(payload: OverlayPayload): Promise<void> 
 
 			// 让弹窗成为**最上层且独占键盘**。
 			//
-			// 只依赖组件自身的 handleInput 是不够的：overlay 的焦点会被鼠标事件抢走，
-			// 于是"鼠标不在窗口上时按 Esc 没反应"。这里挂一个**扩展级终端输入监听**
-			// （`ui.onTerminalInput`，在焦点分发之前跑），行为：
-			//   - 滚轮、滚动键 → 交给弹窗滚动并消费；
-			//   - Esc / q → 关闭并消费；
-			//   - 其余输入按模态规则处理，不漏进输入框。
+			// `ui.onTerminalInput` 在焦点分发与鼠标解码之前运行：
+			//   - 滚轮、滚动键、Esc / q → 交给弹窗并消费；
+			//   - 弹窗外左键 press → 模态吞掉，不穿透底层；弹窗内鼠标及由此开始的拖出 release
+			//     一律放行给 Pi 解码器，再由组件 `capture` 接管弹窗内划选复制。
 			let component: ResultOverlay | undefined;
 			const close = (): void => {
+				mouseDragSession = false;
+				component?.resetSelection();
 				if (release()) done();
 			};
 			const handle = (data: string): unknown => {
@@ -348,12 +402,30 @@ export async function showResultOverlay(payload: OverlayPayload): Promise<void> 
 					(tui as unknown as { requestRender?: () => void }).requestRender?.();
 					return { consume: true };
 				}
-				// 其它鼠标事件（点击/拖拽）：模态吞掉，别让下面 react。
-				if (isMouseSequence(data)) return { consume: true };
+				// 鼠标：框内放行给解码器（组件 capture 后拖出框外也继续放行），其余模态吞掉。
+				if (isMouseSequence(data)) {
+					const seq = parseMouseSeq(data);
+					const box = placedBox;
+					if (!seq || !box) return { consume: true };
+					const inBox =
+						seq.x >= box.col && seq.x < box.col + box.width &&
+						seq.y >= box.row && seq.y < box.row + box.height;
+					if (seq.motion || seq.release) {
+						const allow = mouseDragSession || inBox;
+						if (seq.release) mouseDragSession = false;
+						return allow ? undefined : { consume: true };
+					}
+					mouseDragSession = inBox;
+					return inBox ? undefined : { consume: true };
+				}
 				// 鼠标序列的残片：放行给 pi 的解码器，别把半个转义序列当按键吃掉。
 				if (isMouseFragment(data)) return undefined;
 				// Ctrl+C 永远放行：就算弹窗开着，用户也要能中断正在跑的 agent。
-				if (data === "\x03") return undefined;
+				if (data === "\x03") {
+					mouseDragSession = false;
+					component?.resetSelection();
+					return undefined;
+				}
 				if (isKeyRelease(data)) return { consume: true };
 				if (isCloseKey(data)) {
 					close();
@@ -368,16 +440,29 @@ export async function showResultOverlay(payload: OverlayPayload): Promise<void> 
 			};
 			unsubscribe = uiWithInput.onTerminalInput?.(handle);
 
-			component = new ResultOverlay({ payload, theme, done: close, cols, rows });
+			component = new ResultOverlay({
+				payload, theme, done: close, cols, rows,
+				requestRender: () => tui.requestRender(),
+			});
 			overlay = component;
+			// 与宿主 anchor:"center" + margin:1 的布局计算保持一致的外框矩形，供输入拦截判内外。
+			const availW = Math.max(1, cols - 2);
+			const availH = Math.max(1, rows - 2);
+			const width = Math.max(1, Math.min(component.preferredWidth(), availW));
+			// maxHeight 恰好等于该宽度下的实际渲染行数，宿主不再二次裁切导致坐标错位。
+			const height = component.render(width).length;
+			const maxHeight = Math.max(1, Math.min(height, availH));
+			const row = Math.max(1, Math.min(1 + Math.floor((availH - height) / 2), rows - 1 - height));
+			const col = Math.max(1, Math.min(1 + Math.floor((availW - width) / 2), cols - 1 - width));
+			placedBox = { width, maxHeight, row, col, height };
 			return component;
 		},
 		{
 			overlay: true,
 			// 尺寸按内容自动算：宽度取最长一行（夹在 28~100 列），高度按内容行数。
 			overlayOptions: () => ({
-				width: overlay?.preferredWidth() ?? MIN_CONTENT_WIDTH + 4,
-				maxHeight: overlay?.preferredHeight() ?? 24,
+				width: placedBox?.width ?? MIN_CONTENT_WIDTH + 4,
+				maxHeight: placedBox?.maxHeight ?? 24,
 				anchor: "center",
 				margin: 1,
 			}),

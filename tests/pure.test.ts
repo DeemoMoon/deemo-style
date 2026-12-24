@@ -2098,6 +2098,39 @@ test("textVersion：LRU 不抖动（同一文本反复查询恒同号）+ 大量
 	assert.equal(typeof textVersion("fresh-after-churn"), "number");
 });
 
+test("弹窗内选区纯逻辑：列切片剥色、反向拖选、反相高亮零宽偏移、鼠标映射", async () => {
+	const { extractSelectionText, highlightSelectionRow, mouseContentPoint, edgeScrollDirection } = await import(
+		"../extensions/ui-style.modules/text-selection.ts"
+	);
+	const innerWidth = 20;
+	const lines = ["\x1b[31mABCDEFGHIJ\x1b[39m", "KLMN OPQR", "1234567890   "];
+	const reversed = { anchor: { row: 2, col: 4 }, focus: { row: 0, col: 3 } };
+	assert.equal(extractSelectionText(lines, reversed, innerWidth), "DEFGHIJ\nKLMN OPQR\n1234");
+	assert.equal(
+		extractSelectionText(lines, { anchor: { row: 1, col: 5 }, focus: { row: 1, col: 2 } }, innerWidth),
+		"MN",
+	);
+
+	for (let i = 0; i < lines.length; i += 1) {
+		const hl = highlightSelectionRow(lines[i]!, i, reversed, innerWidth);
+		assert.ok(hl.includes("\x1b[7m"), "选中列应有反相高亮");
+		assert.equal(visibleWidth(hl), visibleWidth(lines[i]!), "反相高亮不能改变可见列宽");
+	}
+	assert.equal(highlightSelectionRow("no-select", 5, reversed, innerWidth), "no-select");
+
+	assert.deepEqual(
+		mouseContentPoint(7, 3, { top: 10, lineCount: 50, viewportRows: 8, innerWidth: 20, leftPrefix: 2 }),
+		{ row: 12, col: 5 },
+	);
+	assert.deepEqual(
+		mouseContentPoint(99, 99, { top: 10, lineCount: 50, viewportRows: 8, innerWidth: 20, leftPrefix: 2 }),
+		{ row: 17, col: 20 },
+	);
+	assert.equal(edgeScrollDirection(0, 8), -1);
+	assert.equal(edgeScrollDirection(9, 8), 1);
+	assert.equal(edgeScrollDirection(4, 8), 0);
+});
+
 test("子代理：任务默认 2 行预览与暗黄、路径缩短、底行窄屏防挤压", async () => {
 	const { taskLines } = await import("../extensions/ui-style.modules/subagent-block.ts");
 	const task = Array.from({ length: 10 }, (_, i) => `第 ${i + 1} 行任务说明`).join("\n");

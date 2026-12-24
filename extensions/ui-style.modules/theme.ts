@@ -139,6 +139,8 @@ export const CHROME_PAD = " ".repeat(BLOCK_INDENT_WIDTH);
 
 export const BOLD_ON = "\x1b[1m";
 export const BOLD_OFF = "\x1b[22m";
+export const INVERSE_ON = "\x1b[7m";
+export const INVERSE_OFF = "\x1b[27m";
 export const RESET_FG = "\x1b[39m";
 
 /**

@@ -1,7 +1,7 @@
 /**
  * overlay 面板基建：居中浮层的外框、滚动、键位。
  *
- * `openOverlay` 为上下文、资源、兼容性与历史视图共用边框、标题、底部提示和滚动键。
+ * `openOverlay` 为上下文、资源、兼容性与历史视图共用边框、标题、底部提示、滚动键与弹窗内划选自动复制。
  * 会话信息面板和工具结果弹窗保留各自的交互组件。
  *
  * 约定：
@@ -10,10 +10,20 @@
  *   - 认不出的按键交回调用方（`onKey`），它可以直接关闭面板。
  */
 
-import { isKeyRelease, matchesKey, visibleWidth, type Component, type TUI } from "@earendil-works/pi-tui";
-import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import {
+	isKeyRelease,
+	matchesKey,
+	truncateToWidth,
+	visibleWidth,
+	type Component,
+	type TUI,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
+} from "@earendil-works/pi-tui";
+import { copyToClipboard, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { stripAnsi } from "./ansi.ts";
-import { FRAME_EXTRA, framePanel, clampScroll, terminalInnerWidth } from "./panel-chrome.ts";
+import { FRAME_EXTRA, ROW_PREFIX_WIDTH, framePanel, clampScroll, terminalInnerWidth } from "./panel-chrome.ts";
+import { OverlaySelector } from "./text-selection.ts";
 
 /** 浮层内宽的下限 / 上限（不含边框）。 */
 const MIN_OVERLAY_INNER = 30;
@@ -75,18 +85,39 @@ export class OverlayPanelView implements Component {
 	private lines: readonly string[];
 	/** 盒高上限（含 2 行边框），由 `openOverlay` 按区域算好后注入。 */
 	private boxCap = 3;
-	/** 上一次渲染的宽度（含边框）；0 = 需要重排。 */
+	/** 上一次渲染的宽度（含边框）。 */
 	private width = 0;
 	private top = 0;
+	private readonly selector: OverlaySelector;
+	private lastInner = 80;
+	private lastLeftPrefix = ROW_PREFIX_WIDTH;
+	private lastBodyStartY = 1;
+	private lastVisibleRows = 1;
 
-	constructor(tui: TUI, theme: Theme, spec: OverlaySpec, done: () => void) {
+	constructor(
+		tui: TUI,
+		theme: Theme,
+		spec: OverlaySpec,
+		done: () => void,
+		copyText: (text: string) => Promise<unknown> = copyToClipboard,
+	) {
 		this.tui = tui;
 		this.theme = theme;
 		this.spec = spec;
 		this.done = done;
 		this.lines = spec.lines;
-		this.width = 0;
 		this.top = spec.startAtEnd ? Number.MAX_SAFE_INTEGER : 0;
+		this.selector = new OverlaySelector({
+			lines: () => this.lines,
+			innerWidth: () => this.lastInner,
+			leftPrefix: () => this.lastLeftPrefix,
+			bodyStartY: () => this.lastBodyStartY,
+			top: () => this.top,
+			setTop: (top) => { this.top = top; },
+			viewportRows: () => this.lastVisibleRows,
+			copyText,
+			requestRender: () => this.tui.requestRender(),
+		});
 	}
 
 	invalidate(): void {
@@ -114,31 +145,54 @@ export class OverlayPanelView implements Component {
 	}
 
 	render(width: number): string[] {
-		const effective = Math.max(FRAME_EXTRA + 1, width);
-		if (this.width !== effective) {
-			this.width = effective;
-			const inner = effective - FRAME_EXTRA;
+		const totalW = Math.max(1, Math.floor(width));
+		const bordered = totalW >= FRAME_EXTRA + 1;
+		const inner = bordered ? totalW - FRAME_EXTRA : totalW;
+		if (this.width !== totalW) {
+			this.width = totalW;
 			this.lines = this.spec.rebuild?.(inner) ?? this.spec.lines;
+			this.selector.reset(false);
 		}
 		const viewport = this.viewport();
 		this.top = clampScroll(this.top, this.lines.length, viewport);
-		return framePanel(
-			this.lines.map((text) => ({ text })),
-			effective - FRAME_EXTRA,
+		this.lastInner = inner;
+		this.lastLeftPrefix = bordered ? ROW_PREFIX_WIDTH : 0;
+		this.lastBodyStartY = bordered ? 1 : 0;
+
+		if (!bordered) {
+			const out = this.lines
+				.slice(this.top, this.top + viewport)
+				.map((text, i) => truncateToWidth(this.selector.highlightRow(text, this.top + i, inner), inner, "…"));
+			this.lastVisibleRows = out.length;
+			return out;
+		}
+
+		const baseHint = this.spec.hint === undefined
+			? OVERLAY_HINT
+			: typeof this.spec.hint === "function"
+				? this.spec.hint()
+				: this.spec.hint;
+		const notice = this.selector.notice;
+		const hint = notice
+			? this.theme.fg(notice.ok ? "success" : "error", `${notice.text} · Esc 关闭`)
+			: baseHint;
+		const framed = framePanel(
+			this.lines.map((text, i) => ({ text: this.selector.highlightRow(text, i, inner) })),
+			inner,
 			this.theme,
 			typeof this.spec.title === "function" ? this.spec.title() : this.spec.title,
-			(this.spec.hint === undefined
-				? OVERLAY_HINT
-				: typeof this.spec.hint === "function"
-					? this.spec.hint()
-					: this.spec.hint),
+			hint,
 			viewport,
 			this.top,
 		);
+		this.lastVisibleRows = Math.max(0, framed.length - 2);
+		return framed;
 	}
 
 	handleInput(data: string): void {
 		if (isKeyRelease(data)) return;
+		this.selector.reset();
+		this.tui.requestRender();
 		const action = overlayNavAction(data);
 		if (action === "close") {
 			this.done();
@@ -158,8 +212,6 @@ export class OverlayPanelView implements Component {
 			return;
 		}
 		if (extra !== undefined && typeof extra === "object") {
-			// 内容可能换了（`rerender`）：先把宽度作废，下一帧由 `rebuild` 重排；
-			// 目标行号交给那一帧的 `clampScroll` 收口。
 			if (extra.rerender) this.width = 0;
 			const before = this.top;
 			this.top = extra.scrollTo;
@@ -167,15 +219,18 @@ export class OverlayPanelView implements Component {
 		}
 	}
 
-	/** 鼠标只认滚轮：点击/拖动在只读面板里没有语义。 */
-	handleMouse(event: { type?: string; wheelDelta?: number }): { handled: boolean; render?: boolean } | undefined {
-		if (event?.type !== "wheel") return undefined;
-		const before = this.top;
-		const delta = event.wheelDelta ?? 0;
-		const viewport = this.viewport();
-		this.top = clampScroll(this.top + delta, this.lines.length, viewport);
-		if (this.top !== before) this.tui.requestRender();
-		return { handled: true, render: this.top !== before };
+	/** 滚轮照旧滚动；正文内左键划选交给共享选区状态机（松手自动复制）。 */
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		if (event.type === "wheel") {
+			this.selector.reset(false);
+			const before = this.top;
+			const delta = event.wheelDelta ?? 0;
+			const viewport = this.viewport();
+			this.top = clampScroll(this.top + delta, this.lines.length, viewport);
+			if (this.top !== before) this.tui.requestRender();
+			return { handled: true, render: this.top !== before };
+		}
+		return this.selector.handleMouse(event);
 	}
 
 	private scroll(action: Exclude<OverlayNav, undefined | "close">): void {

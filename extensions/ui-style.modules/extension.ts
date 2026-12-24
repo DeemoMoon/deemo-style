@@ -3,7 +3,7 @@
  *
  * 一个扩展收纳整套 UI 定制，按分区放在 ./ui-style.modules/ 下；顶部 theme.ts 的
  * FEATURES 开关可单独启停每个功能块（比 settings.json 按文件排除更细）。
- * 模块职责以 ui-style.modules/README.md 的模块表为准：共享层 18 个平级模块，
+ * 模块职责以 ui-style.modules/README.md 的模块表为准：共享层 19 个平级模块，
  * 其余功能模块覆盖助手/用户消息、工具与子代理块、圆角输入框与信息条/状态栏、
  * 会话信息面板（alt+i）、上下文面板（/context）、资源面板（alt+r）、历史问答视图
  * （alt+h / /history）、启动页、命令菜单中文描述与兼容性自检（alt+c）。

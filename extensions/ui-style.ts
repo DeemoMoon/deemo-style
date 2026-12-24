@@ -12,9 +12,9 @@
  * ui-style —— pi 界面样式自定义（入口）
  *
  * 实现在同目录的 ./ui-style.modules/ 下（完整模块表见 ui-style.modules/README.md）：
- *   共享层 18 个平级模块（无 barrel，直接 import）：ansi.ts、motion.ts、theme.ts、
+ *   共享层 19 个平级模块（无 barrel，直接 import）：ansi.ts、motion.ts、theme.ts、
  *   theme-palette.ts、block-clock.ts、block-header.ts、tool-target.ts、text-preview.ts、
- *   connector-text.ts、text.ts、content-version.ts、content-window.ts、tail.ts、
+ *   connector-text.ts、text-selection.ts、text.ts、content-version.ts、content-window.ts、tail.ts、
  *   path-text.ts、prototype-patch.ts、compaction-state.ts、pi-shapes.ts、pi-host.ts；
  *   其余为功能模块（assistant / user-message / panels / editor / infobar / statusline /
  *   info-panel / context-panel / resources-panel / history-panel / startup / compat-check

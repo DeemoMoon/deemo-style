@@ -8,10 +8,10 @@
 
 ## 结构
 
-共享层是 18 个**平级模块**：`ansi.ts`（控制序列）、`motion.ts`（扫光、选帧与节拍）、`theme.ts`（视觉原料 + 开关）、
+共享层是 19 个**平级模块**：`ansi.ts`（控制序列）、`motion.ts`（扫光、选帧与节拍）、`theme.ts`（视觉原料 + 开关）、
 `theme-palette.ts`（统一色板注入）、
 `block-clock.ts`（块时钟）、`block-header.ts`（共享块标题视图）、`tool-target.ts`（工具目标取数）、
-`text-preview.ts`（预览与取尾）、`connector-text.ts`（连接符拼行）、
+`text-preview.ts`（预览与取尾）、`connector-text.ts`（连接符拼行）、`text-selection.ts`（弹窗内选区）、
 `text.ts`（数字/时长/Token/结果文本格式化）、`content-version.ts`（缓存键）、`content-window.ts`（统一块内容窗口）、`tail.ts`（按宽度缓存与尾窗）、
 `path-text.ts`（路径显示与字面解析）、`prototype-patch.ts`（补丁槽位接缝）、`compaction-state.ts`（压缩原因与文案）、`pi-shapes.ts`（外部契约镜像）、`pi-host.ts`（pi 私有运行时接缝）。**本目录没有 barrel**（原 `core.ts` 已删）：消费者直接
 import 需要的那一个，import 语句本身就是「我要哪一层」的说明书，`export *` 的同名静默遮蔽
@@ -19,7 +19,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 
 | 文件 | 内容 |
 |---|---|
-| `ansi.ts` | **ANSI / 控制字符层**：`stripAnsi`（只剥 ESC 序列）/ `cleanText`（剥完再归一换行、展开制表符、删 C0 控制字符）/ `hasVisibleText`（剥后是否还有非空白）/ `stripBackgroundSgr`（只剥背景色参数，保留前景/OSC/宽度）/ `stripBom`。拼这些正则的**源码片段**（`OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `CONTROL_CHARS`）是模块私有的，全仓只此一份；`LEADING_CONTROL` / `LEADING_SPACES` 仍导出，因为两个渲染模块要按同一个口径切「行首控制序列 + 缩进」。纯字符串、零依赖 |
+| `ansi.ts` | **ANSI / 控制字符层**：`stripAnsi`（只剥 ESC 序列）/ `cleanText`（剥完再归一换行、展开制表符、删 C0 控制字符）/ `hasVisibleText`（剥后是否还有非空白）/ `stripBackgroundSgr`（只剥背景色参数，保留前景/OSC/宽度）/ `stripBom`；`SGR_SEQUENCE_SOURCE` 供高亮在 SGR 后补反相拼接。拼这些正则的**源码片段**（`OSC_CSI_SOURCE` / `ANSI_SEQUENCE` / `CONTROL_CHARS`）是模块私有的，全仓只此一份；`LEADING_CONTROL` / `LEADING_SPACES` 仍导出，因为两个渲染模块要按同一个口径切「行首控制序列 + 缩进」。纯字符串、零依赖 |
 | `theme.ts` | `FEATURES` 开关、对齐系统、配色/图标常量、`⎿` 连接符、颜色基元（`sgr` / `fg24` / `mixRgb` / `perCharGradient`）；`contentWidthOf()`（块正文宽度唯一出处）。**不含**补丁机制（`prototype-patch.ts`）与扫光/节拍（`motion.ts`）；把 pi `Theme` 拼成 Markdown 主题的渲染适配在 `markdown-theme.ts` |
 | `theme-palette.ts` | **统一色板注入**：`applyThemePalette(theme)` / `restoreThemePalette()` 把新色板写进/还原 pi `Theme` 的 `fgAnsi`/`bgAnsi` token（主色、唯一灰、状态三色、`md*`、`userMessageText/Bg`）；`setupThemePalette(pi)` 把它接到 `session_start` 注入 / `session_shutdown` 还原，由独立 `FEATURES.themePalette` 控制（与用户消息样式解耦）。用户金是唯一深/浅双值色（`userColorFor(theme.appearance)`；其余 token 单值）；复用 `patchMapSlots` 槽位记账、多个 Theme 实例逐个还原；token 清单由 `themePaletteFgTokens` / `themePaletteBgTokens` 的键派生，`refreshThemePalette` 只在 token 表（`fgAnsi`/`bgAnsi`，随 Theme 实例一起新建）变化时重写——pi 的 `ui.theme` 是稳定代理，换主题时对象不变，按它判重会漏刷 |
 | `block-clock.ts` | **块时钟**：`BlockClock` / `getTimerState`（只存时间戳，耗时渲染时现算；`TimerState` 为内部别名）、`touchClock`（幂等打点）、`clockElapsedMs` / `clockText` / `execClockText` / `liveClockText`（首帧阈值 + 定格）、`liveTitle` / `blockTitle`（统一块标题） |
@@ -31,6 +31,7 @@ import 需要的那一个，import 语句本身就是「我要哪一层」的说
 | `content-version.ts` | 内容版本号（缓存键用）：`textVersion()` 用 (长度 + 64 位内容哈希) 做键的**有界 LRU**，任意位置等长改写都换号、不依赖字符串对象身份、不存全文；`newContentVersion()` 是模块内部自增源 |
 | `content-window.ts` | 统一块内容窗口纯函数：运行尾 4；完成态隐藏时顶部提示 + 3 尾行；无隐藏不提示；展开全文；隐藏计数按 visual rows。 |
 | `tail.ts` | `CachedView`（按宽度缓存 + 统一截宽，`cacheKey(now)` 与渲染共用一帧时间）与 `WidthKeyCache`（宽度+签名→行）；窗口策略已统一留在 `content-window.ts` |
+| `text-selection.ts` | **弹窗内选区**：切片剥色、反相高亮、鼠标坐标映射等纯函数 + 共用的 `OverlaySelector` 鼠标选区状态机（`press` capture、`drag` 边缘自动滚动、`release` 自动复制与底栏反馈、`reset`）；只读弹窗自身行与几何回调，不碰底层屏幕 |
 | `path-text.ts` | 路径显示（`shortenPathLine` 等）：目录太长时从左侧砍、保住末尾项目名；`resolvePiLocalPath` 按宿主规则处理字面路径（含 Windows 盘符写法），历史链接和 `edit` 预览共用，不读盘；显示的大小写判断复用 `resource-patterns.ts` |
 | `prototype-patch.ts` | **补丁槽位接缝**：`patchPrototypeSlots`/`unpatchPrototypeSlots`/`prototypeOriginal`（原型方法或共享对象上的字段，如 `theme.selectList.selectedText`）与 `patchMapSlots`/`unpatchMapSlots`（Map 条目，如主题 `fgAnsi`/`bgAnsi` 的 token）。幂等、只恢复仍归我们所有的、任何路径都清账；原值对 Map 记在模块级 WeakMap（不污染 token 表）。时序仍由 `lifecycle.ts` 管 |
 | `compaction-state.ts` | **压缩原因**（`manual` / `threshold` / `overflow`）这个会话级可变状态 + 按原因区分的文案：压缩摘要块在事件里写、输入框 Loader 指示器补丁读（Loader 拿不到结构化 reason）。以前住在 `text.ts` 的「统一动画节拍」一节下面，与节拍无关 |
