@@ -19,7 +19,7 @@ import {
 import type { Rgb } from "./theme.ts";
 import { liveClockText, blockTitle } from "./block-clock.ts";
 import type { BlockClock } from "./block-clock.ts";
-import { loopFrame, sandFlowFrame, starPulseFrame } from "./motion.ts";
+import { loopFrame, spiralCometFrame } from "./motion.ts";
 import { formatTokens } from "./text.ts";
 import { hitRateText } from "./context-bar.ts";
 import { isRecord } from "./pi-shapes.ts";
@@ -218,9 +218,8 @@ export function resultMark(result: SubagentResultLike): StatusMark {
 }
 
 function statusMarkGlyph(mark: StatusMark, now = Date.now(), startedAt?: number): string {
-	if (mark.kind === "queued") return sandFlowFrame(now, startedAt);
+	if (mark.kind === "queued" || mark.kind === "running") return spiralCometFrame(now, startedAt);
 	if (mark.kind === "cancelled") return "⊗";
-	if (mark.kind === "running") return starPulseFrame(now, startedAt);
 	return mark.kind === "ok" ? "✔" : "✘";
 }
 
@@ -228,13 +227,13 @@ export function statusMarkText(mark: StatusMark, now = Date.now(), startedAt?: n
 	return ` · ${sgr(MARK_COLORS[mark.kind])}${statusMarkGlyph(mark, now, startedAt)}${RESET_FG}`;
 }
 
-function timerSuffix(clock: BlockClock): string {
-	const elapsed = liveClockText(clock);
+function timerSuffix(clock: BlockClock, now: number): string {
+	const elapsed = liveClockText(clock, now);
 	return elapsed === undefined ? "" : ` · ${ICON_TIMER} ${elapsed}`;
 }
 
-function subagentTitlePlain(role: string, clock: BlockClock): string {
-	return `${ICON_SUBAGENT} 子代理${role ? ` · ${role}` : ""}${timerSuffix(clock)}`;
+function subagentTitlePlain(role: string, clock: BlockClock, now: number): string {
+	return `${ICON_SUBAGENT} 子代理${role ? ` · ${role}` : ""}${timerSuffix(clock, now)}`;
 }
 
 export function subagentTitle(
@@ -243,24 +242,17 @@ export function subagentTitle(
 	clock: BlockClock,
 	running: boolean,
 	now = Date.now(),
-	width?: number,
 ): string {
-	const plain = subagentTitlePlain(role, clock);
+	const plain = subagentTitlePlain(role, clock, now);
 	if (running && mark.kind === "running") {
 		const glyph = statusMarkGlyph(mark, now, clock.startedAt);
-		const title = blockTitle({
+		return blockTitle({
 			label: plain,
 			accent: ACCENT_SUBAGENT,
 			running: true,
 			startedAt: clock.startedAt,
 			extras: [glyph],
 		});
-		// 给星形可能伸进的下一格沿用同一前景色。只用已有余宽，不能挤掉星形。
-		if (width === undefined || visibleWidth(title) >= width) return title;
-		const offset = title.lastIndexOf(`${glyph}${RESET_FG}`);
-		if (offset < 0) return title;
-		const end = offset + glyph.length;
-		return `${title.slice(0, end)} ${title.slice(end)}`;
 	}
 	return `${blockTitle({ label: plain, accent: ACCENT_SUBAGENT, running: false })}${statusMarkText(mark, now, clock.startedAt)}`;
 }
@@ -320,7 +312,7 @@ function activityRowText(mark: string, label: string, activity: SubagentActivity
 /** contentWidth：可选，mark + 空格 + 正文的可见宽度预算；给了就按预算缩短目标。 */
 export function progressRows(progress: SubagentProgressLike, now = Date.now(), contentWidth?: number): SubagentStatusRow[] {
 	const warn: Rgb = PALETTE_WARN;
-	if (progress.phase === "queued") return [{ mark: sandFlowFrame(now), color: PALETTE_TOOL_REGISTERED, text: "排队中" }];
+	if (progress.phase === "queued") return [{ mark: spiralCometFrame(now), color: PALETTE_TOOL_REGISTERED, text: "排队中" }];
 	const loop = loopFrame(now);
 	if (progress.phase === "preparing") return [{ mark: loop, color: warn, text: "准备子 Pi" }];
 	if (progress.phase === "creating-worktree") return [{ mark: loop, color: warn, text: "创建 worktree" }];

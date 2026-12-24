@@ -307,7 +307,7 @@ export function subagentPanel(): {
 			return new HeaderView(
 				(now, width) => {
 					const mark = state.mark ?? { kind: context.isPartial ? "running" : "ok" };
-					return subagentTitle(role, mark, state, mark.kind === "running", now, width);
+					return subagentTitle(role, mark, state, mark.kind === "running", now);
 				},
 				() => task,
 				{

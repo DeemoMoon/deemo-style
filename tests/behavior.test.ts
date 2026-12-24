@@ -23,7 +23,8 @@ const extension = await jiti.import(fileURLToPath(new URL("../extensions/ui-styl
 	default: true,
 });
 
-const { SHIMMER_PERIOD_MS, SAND_FLOW_FRAMES, LOOP_FRAMES } = await jiti.import("../extensions/ui-style.modules/motion.ts");
+const { SHIMMER_PERIOD_MS, SPIRAL_COMET_FRAMES, LOOP_FRAMES } = await jiti.import("../extensions/ui-style.modules/motion.ts");
+const COMET_ALT = SPIRAL_COMET_FRAMES.filter((f) => f !== "⠀⠀").join("|");
 const {
 	PALETTE_MUTED,
 	PALETTE_ACCENT,
@@ -1366,7 +1367,8 @@ test("信息条图标：双列沙漏随任务起止，按落沙阶段变色、�
 	for (const h of handlers.get("session_start") ?? []) await h({ type: "session_start" }, ctx);
 	const renderInfo = () => widget.render(80)[0] ?? "";
 	const idle = renderInfo();
-	assert.match(strip(idle), /⠁ {2}--$/u, "空闲保留原图标，并占两列");
+	assert.match(strip(idle), /⠙⠋ --$/u, "空闲显示上半部堆沙图标，并占两列");
+	assert.ok(idle.includes(`${sgr(PALETTE_WARN)}⠙⠋${RESET_FG}`), "空闲图标用暖橙色");
 
 	const realNow = Date.now;
 	const start = realNow();
@@ -1378,7 +1380,7 @@ test("信息条图标：双列沙漏随任务起止，按落沙阶段变色、�
 		const rawLines = [];
 		const colors = [];
 		const widths = [];
-		// 按现有节拍采样两个周期，不要求每个短帧都能显示。
+		// 按 100ms 统一节拍采样两个周期。
 		for (let dt = 0; dt <= 8000; dt += 100) {
 			Date.now = () => start + dt;
 			const line = renderInfo();
@@ -1396,7 +1398,7 @@ test("信息条图标：双列沙漏随任务起止，按落沙阶段变色、�
 
 		// 预览确认的落沙、中左单点、堆满、翻转和回环。盲文空白仍占一列。
 		assert.deepEqual([0, 5, 15, 16, 17, 19, 20, 21, 24, 28, 29, 34, 39].map((i) => glyphs[i]),
-			["⠙⠋", "⠹⠉", "⣘⡠", "⣐⣂", "⣐⣄", "⣐⣄", "⣐⣄", "⣠⣄", "⣠⣄", "⣦⠄", "⣶⠀", "⠛⠃", "⠙⠍"]);
+			["⠙⠋", "⢙⠃", "⣘⡄", "⣘⡠", "⣐⡢", "⣐⣄", "⣐⣄", "⣠⣄", "⣠⣄", "⣦⠄", "⣶⠀", "⠛⠃", "⠹⠉"]);
 		assert.ok(glyphs.every((glyph) => visibleWidth(glyph) === 2));
 		assert.equal(new Set(widths).size, 1, "活动帧之间行宽不变");
 		const elapsedColumn = (plain: string) => visibleWidth(plain.slice(0, plain.lastIndexOf(" ") + 1));
@@ -1426,7 +1428,8 @@ test("信息条图标：双列沙漏随任务起止，按落沙阶段变色、�
 
 		for (const h of handlers.get("agent_settled") ?? []) await h({ type: "agent_settled" }, ctx);
 		const settled = strip(renderInfo());
-		assert.match(settled, /⠁ {2}8\.0s$/u, "任务结束后回到定宽的空闲图标，耗时照常");
+		assert.match(settled, /⠙⠋ 8\.0s$/u, "任务结束后回到定宽的空闲图标，耗时照常");
+		assert.ok(renderInfo().includes(`${sgr(PALETTE_WARN)}⠙⠋${RESET_FG}`), "结束后空闲图标为暖橙色");
 		Date.now = () => start + 8_200;
 		assert.equal(strip(renderInfo()), settled, "空闲时不推进动画或耗时");
 	} finally {
@@ -4068,14 +4071,7 @@ test("subagent 单代理：任务完整换行、运行中标题高光覆盖状�
 		assert.equal(plain.match(/「在某个目录里确认一个常量的值/gu)?.length, 1, "任务只出现一次");
 		const titleRaw = rows.find((line) => strip(line).includes("子代理 · reviewer")) ?? "";
 		const body = titleRaw.replace(/^ +/, "");
-		assert.match(body, /\x1b\[38;2;\d+;\d+;\d+m[✶✷✸✹✺] \x1b\[39m/u, "星形后的补位必须继承该帧的颜色");
-		assert.equal(
-			(body.match(/38;2;/g) ?? []).length,
-			Array.from(strip(body).trimEnd()).length,
-			"标题含星形逐字扫光，末尾补位不参与扫光",
-		);
-		const tight = tool.render(visibleWidth(titleRaw) - 1).find((line) => strip(line).includes("子代理 · reviewer")) ?? "";
-		assert.equal(strip(tight), strip(titleRaw).trimEnd(), "标题正好放得下时省略补位，保留星形");
+		assert.ok(SPIRAL_COMET_FRAMES.some((frame) => frame !== "⠀⠀" && strip(body).includes(frame)), "运行标题末尾带两列螺旋彗星标记");
 		assert.match(plain, /当前：Read · src\/index\.ts/);
 	} finally {
 		Date.now = realNow;
@@ -5144,8 +5140,8 @@ test("Codemode：运行中显示子调用状态，脚本完成后结果接管", 
 	tool.setArgsComplete();
 	tool.markExecutionStarted();
 	const initialRaw = tool.render(100).join("\n");
-	assert.match(strip(initialRaw), /[✶✷✸✹✺] 执行中/);
-	assert.ok(["✶", "✷", "✸", "✹", "✺"].some((frame) => initialRaw.includes(sgr(PALETTE_WARN) + frame)), "顶层占位星标用警告色");
+	assert.match(strip(initialRaw), new RegExp(`(?:${COMET_ALT}) +执行中`));
+	assert.ok(SPIRAL_COMET_FRAMES.some((frame) => initialRaw.includes(sgr(PALETTE_WARN) + frame)), "顶层占位彗星用警告色");
 	assert.doesNotMatch(strip(initialRaw), /执行中…/);
 
 	let nestedStarted;
@@ -5165,7 +5161,7 @@ test("Codemode：运行中显示子调用状态，脚本完成后结果接管", 
 	assert.equal(nested.name, "bash");
 	const running = tool.render(100).map(strip).join("\n");
 	assert.match(running, /Codemode/);
-	assert.match(running, /[✶✷✸✹✺] Bash · \{"command":"pnpm test"\}/);
+	assert.match(running, new RegExp(`(?:${COMET_ALT}) +Bash · \\{\\"command\\":\\"pnpm test\\"\\}`));
 	assert.doesNotMatch(running, /执行中/);
 
 	releaseNested({
@@ -5176,7 +5172,7 @@ test("Codemode：运行中显示子调用状态，脚本完成后结果接管", 
 	tool.updateResult({ ...final, isError: false });
 	const completed = tool.render(100).map(strip).join("\n");
 	assert.match(completed, /SCRIPT-DONE/);
-	assert.doesNotMatch(completed, /执行中|[✶✷✸✹✺] Bash|✔ Bash/);
+	assert.doesNotMatch(completed, new RegExp(`执行中|(?:${COMET_ALT}) +Bash|✔ +Bash`));
 });
 
 test("Codemode：折叠取尾窗、展开保留全部子调用，未知进度退回文本", () => {
@@ -5198,9 +5194,12 @@ test("Codemode：折叠取尾窗、展开保留全部子调用，未知进度退
 	const folded = tool.render(100).map(strip).join("\n");
 	assert.match(folded, /Codemode/);
 	assert.doesNotMatch(folded, /SCRIPT-TARGET|read|bash/);
-	assert.match(folded, /[✶✷✸✹✺] Grep[\s\S]*✘ Edit[\s\S]*✔ Write[\s\S]*[✶✷✸✹✺] Ls/);
+	assert.match(folded, new RegExp(`(?:${COMET_ALT}) +Grep[\\s\\S]*✘ +Edit[\\s\\S]*✔ +Write[\\s\\S]*(?:${COMET_ALT}) +Ls`));
+	const foldedLines = folded.split("\n");
+	const labelCols = ["Grep", "Edit", "Write"].map((label) => foldedLines.find((line) => line.includes(label))?.indexOf(label));
+	assert.equal(new Set(labelCols).size, 1, `两列运行标记与一列静态标记后的标签应对齐：${JSON.stringify(labelCols)}`);
 	const foldedColored = tool.render(100).join("\n");
-	assert.ok(["✶", "✷", "✸", "✹", "✺"].some((frame) => foldedColored.includes(sgr(PALETTE_WARN) + frame)), "运行状态用警告色");
+	assert.ok(SPIRAL_COMET_FRAMES.some((frame) => foldedColored.includes(sgr(PALETTE_WARN) + frame)), "运行状态用警告色");
 	assert.ok(foldedColored.includes(sgr(PALETTE_BAD) + "✘"), "失败状态用错误色");
 	assert.ok(foldedColored.includes(sgr(PALETTE_OK) + "✔"), "成功状态用成功色");
 	assert.ok(foldedColored.includes("▍"), "运行中折叠态保留光标");
@@ -5208,7 +5207,7 @@ test("Codemode：折叠取尾窗、展开保留全部子调用，未知进度退
 	const updated = calls.map((call) => call.name === "grep" ? { ...call, status: "ok" } : call);
 	update(updated);
 	const after = strip(tool.render(100).join("\n"));
-	assert.match(after, /✔ Grep[\s\S]*✘ Edit[\s\S]*✔ Write[\s\S]*[✶✷✸✹✺] Ls/);
+	assert.match(after, new RegExp(`✔ +Grep[\\s\\S]*✘ +Edit[\\s\\S]*✔ +Write[\\s\\S]*(?:${COMET_ALT}) +Ls`));
 	assert.equal(after.match(/Grep/gu)?.length, 1, "状态更新原位替换，不重复旧行");
 
 	tool.setExpanded(true);
@@ -5230,9 +5229,9 @@ test("Codemode：折叠取尾窗、展开保留全部子调用，未知进度退
 	update([{ name: "bash", args: "{}", status: "unknown" }], [{ type: "text", text: "LEGACY-PROGRESS" }]);
 	const fallback = strip(tool.render(100).join("\n"));
 	assert.match(fallback, /LEGACY-PROGRESS/);
-	assert.doesNotMatch(fallback, /[✶✷✸✹✺] Bash|✔ Bash|✘ Bash|执行中/);
+	assert.doesNotMatch(fallback, new RegExp(`(?:${COMET_ALT}) +Bash|✔ +Bash|✘ +Bash|执行中`));
 	update([], []);
-	assert.match(strip(tool.render(100).join("\n")), /[✶✷✸✹✺] 执行中/);
+	assert.match(strip(tool.render(100).join("\n")), new RegExp(`(?:${COMET_ALT}) +执行中`));
 	tool.updateResult({ content: [{ type: "text", text: "LEGACY-OLD" }], details: undefined, isError: false }, true);
 	const legacy = strip(tool.render(100).join("\n"));
 	assert.match(legacy, /LEGACY-OLD/);
@@ -5255,17 +5254,18 @@ test("Search：逐引擎状态原位更新，运行符号和已知耗时跟随�
 		Date.now = () => 20_000;
 		update(engines);
 		const first = tool.render(80).map(strip).join("\n");
-		assert.match(first, /Exa +运行中.*800ms[\s\S]*[\u2801-\u28ff] Tavily +等待中/u);
+		assert.match(first, /Exa +运行中.*800ms[\s\S]*[\u2800-\u28ff]{2} Tavily +等待中/u);
 		assert.doesNotMatch(first, /Searching the web|查看结果/);
 		Date.now = () => 20_300;
 		const moved = tool.render(80).map(strip).join("\n");
-		assert.notEqual(first.match(/(\S) Exa/)?.[1], moved.match(/(\S) Exa/)?.[1]);
+		const exaGlyph = (text) => text.split("\n").find((line) => line.includes("Exa"))?.match(/[\u2800-\u28ff]{2}/u)?.[0];
+		assert.notEqual(exaGlyph(first), exaGlyph(moved), "Exa 状态行标记随节拍换成不同彗星帧");
 		assert.match(moved, /Exa +运行中.*1\.1s/);
 		update([engines[1], { ...engines[0], status: "completed", elapsedMs: 1100, resultCount: 0 }]);
 		const finalRows = tool.render(80);
-		assert.match(finalRows.map(strip).join("\n"), /✔ Exa +完成.*0 条[\s\S]*[\u2801-\u28ff] Tavily +等待中/u);
+		assert.match(finalRows.map(strip).join("\n"), /✔ +Exa +完成.*0 条[\s\S]*[\u2800-\u28ff]{2} Tavily +等待中/u);
 		assert.ok(finalRows.some((row) => row.includes(sgr(PALETTE_OK) + "✔")));
-		assert.ok(finalRows.some((row) => SAND_FLOW_FRAMES.some((frame) => row.includes(sgr(PALETTE_TOOL_REGISTERED) + frame))));
+		assert.ok(finalRows.some((row) => row.includes("Tavily") && SPIRAL_COMET_FRAMES.some((frame) => row.includes(sgr(PALETTE_TOOL_REGISTERED) + frame))));
 	} finally {
 		Date.now = saved;
 	}
@@ -5329,12 +5329,12 @@ test("Fetch：逐 URL 状态原位更新，保持请求顺序并显示当前引�
 	]);
 	const first = tool.render(100).map(strip).join("\n");
 	assert.match(first, /Fetch/);
-	assert.match(first, /✔ https:\/\/a\.example\/1 +缓存/);
-	assert.match(first, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] https:\/\/b\.example\/2 +keenable 抓取中/);
-	assert.match(first, /[\u2801-\u28ff] https:\/\/c\.example\/3 +等待/u);
+	assert.match(first, /✔ +https:\/\/a\.example\/1 +缓存/);
+	assert.match(first, new RegExp(`(?:${COMET_ALT}) +https:\\/\\/b\\.example\\/2 +keenable 抓取中`));
+	assert.match(first, /[\u2800-\u28ff]{2} https:\/\/c\.example\/3 +等待/u);
 	assert.doesNotMatch(first, /Fetching web pages|查看结果/);
 	assert.ok(tool.render(100).some((row) => row.includes(sgr(PALETTE_OK) + "✔")));
-	assert.ok(tool.render(100).some((row) => SAND_FLOW_FRAMES.some((frame) => row.includes(sgr(PALETTE_TOOL_REGISTERED) + frame))));
+	assert.ok(tool.render(100).some((row) => row.includes("c.example/3") && SPIRAL_COMET_FRAMES.some((frame) => row.includes(sgr(PALETTE_TOOL_REGISTERED) + frame))));
 
 	// 引擎切换与状态完成都原位更新；即使快照顺序变化也不重排。
 	update([
@@ -5345,8 +5345,8 @@ test("Fetch：逐 URL 状态原位更新，保持请求顺序并显示当前引�
 	const moved = tool.render(100).map(strip).join("\n");
 	assert.ok(moved.indexOf("a.example/1") < moved.indexOf("b.example/2"));
 	assert.ok(moved.indexOf("b.example/2") < moved.indexOf("c.example/3"));
-	assert.match(moved, /✔ https:\/\/b\.example\/2 +完成 · keenable/);
-	assert.match(moved, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] https:\/\/c\.example\/3 +tavily 抓取中/);
+	assert.match(moved, /✔ +https:\/\/b\.example\/2 +完成 · keenable/);
+	assert.match(moved, new RegExp(`(?:${COMET_ALT}) +https:\\/\\/c\\.example\\/3 +tavily 抓取中`));
 	assert.equal(moved.match(/a\.example\/1/gu)?.length, 1, "状态更新不重复旧行");
 });
 
@@ -5373,10 +5373,10 @@ test("Fetch：交付、失败和预算省略分开统计，展开保留逐页诊
 	const plain = folded.map(strip);
 	const title = plain.find((row) => row.includes("Fetch")) ?? "";
 	assert.match(title, /Fetch.*2\.4s.*交付 2 页.*1 页失败.*1 页省略.*查看结果/);
-	assert.match(plain.join("\n"), /✔ https:\/\/a\.example\/1 +缓存 · 6 字符/);
-	assert.match(plain.join("\n"), /✘ https:\/\/b\.example\/2 +抓取失败/);
-	assert.match(plain.join("\n"), /✔ https:\/\/c\.example\/3 +完成 · 已省略（总预算）/);
-	assert.match(plain.join("\n"), /✔ https:\/\/d\.example\/4 +完成 · tavily · 6 字符/);
+	assert.match(plain.join("\n"), /✔ +https:\/\/a\.example\/1 +缓存 · 6 字符/);
+	assert.match(plain.join("\n"), /✘ +https:\/\/b\.example\/2 +抓取失败/);
+	assert.match(plain.join("\n"), /✔ +https:\/\/c\.example\/3 +完成 · 已省略（总预算）/);
+	assert.match(plain.join("\n"), /✔ +https:\/\/d\.example\/4 +完成 · tavily · 6 字符/);
 	assert.doesNotMatch(plain.join("\n"), /HTTP-403|A TITLE|d\.example\/final|soft-fail|rate limit|RAW-FETCH-TEXT/);
 	assert.ok(folded.some((row) => row.includes(sgr(PALETTE_BAD) + "✘")));
 

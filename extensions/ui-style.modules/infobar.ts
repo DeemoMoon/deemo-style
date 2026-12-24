@@ -17,6 +17,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
 	CHROME_LEFT_PAD,
+	HOURGLASS_TOP_RGB,
 	chromeLine,
 	chromeSeparator,
 	PALETTE_BAD,
@@ -136,12 +137,12 @@ class InfoBarWidget implements Component {
 		const outputTotal = this.turn.output + this.tps.liveOutput;
 		const hasOutput = this.turn.hasUsage || outputTotal > 0;
 
-		// 活动时按任务或流式输出的起点选帧；空闲图标也占两列，保住耗时数字的位置。
+		// 活动时按任务或流式输出的起点选帧；空闲回到上半部堆沙帧，占两列保住耗时数字的位置。
 		const streamStart = this.tps.streamStartedAt;
 		const animating = this.task.running || streamStart !== undefined;
 		const animationStart = animating ? (this.task.startedAt ?? streamStart) : undefined;
 		const hourglass = animationStart !== undefined ? hourglassFrame(Math.max(0, Date.now() - animationStart)) : undefined;
-		const elapsedIcon = hourglass ? `${sgr(hourglass.color)}${hourglass.glyph}${RESET_FG}` : "⠁ ";
+		const elapsedIcon = hourglass ? `${sgr(hourglass.color)}${hourglass.glyph}${RESET_FG}` : `${sgr(HOURGLASS_TOP_RGB)}⠙⠋${RESET_FG}`;
 		// 微波与数值使用同一份实时速度；整轮平均只在结束后出现，不驱动动画。
 		const speed = animating ? this.tps.liveSpeed : this.tps.turnSpeed;
 		const speedText = speed !== undefined ? `${animating ? "~" : ""}${speed.toFixed(1)}` : "--";

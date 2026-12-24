@@ -56,14 +56,11 @@ import {
 	shimmerPosition,
 	SHIMMER_PERIOD_MS,
 	shimmerText,
-	starPulseFrame,
-	STAR_PULSE_FRAMES,
-	STAR_PULSE_INTERVALS_MS,
-	STAR_PULSE_PERIOD_MS,
-	sandFlowFrame,
-	SAND_FLOW_FRAMES,
-	SAND_FLOW_INTERVALS_MS,
-	SAND_FLOW_PERIOD_MS,
+	ANIMATION_TICK_MS,
+	spiralCometFrame,
+	SPIRAL_COMET_FRAMES,
+	SPIRAL_COMET_INTERVALS_MS,
+	SPIRAL_COMET_PERIOD_MS,
 	hourglassFrame,
 	createSpeedWave,
 	speedWaveFrequency,
@@ -468,43 +465,34 @@ test("shimmerFrame：相位粒度 = 节拍 ÷2（50ms），无起点时为 0", a
 	assert.equal(shimmerFrame(1000, 1999), Math.floor(999 / SIGNATURE_TICK_FAST_MS));
 });
 
-test("starPulseFrame：按 v1.py 的帧序列和停留时间循环", () => {
-	assert.deepEqual([...STAR_PULSE_FRAMES], ["✶", "✷", "✸", "✹", "✺", "✹", "✸", "✷"]);
-	assert.deepEqual([...STAR_PULSE_INTERVALS_MS], [220, 90, 70, 90, 250, 90, 70, 90]);
-	assert.equal(STAR_PULSE_PERIOD_MS, 970);
-	assert.equal(starPulseFrame(0), "✶");
-	assert.equal(starPulseFrame(219), "✶");
-	assert.equal(starPulseFrame(220), "✷");
-	assert.equal(starPulseFrame(310), "✸");
-	assert.equal(starPulseFrame(380), "✹");
-	assert.equal(starPulseFrame(470), "✺");
-	assert.equal(starPulseFrame(720), "✹");
-	assert.equal(starPulseFrame(810), "✸");
-	assert.equal(starPulseFrame(900), "✷");
-	assert.equal(starPulseFrame(970), "✶");
-	assert.equal(starPulseFrame(999, 1_000), "✷");
-	assert.equal(starPulseFrame(1_000 + 220, 1_000), "✷");
-});
+test("spiralCometFrame：向内螺旋彗星全部两列宽，步长为 100ms 整数倍且按节拍采样不漏行进点", () => {
+	assert.equal(SPIRAL_COMET_FRAMES.length, 19);
+	assert.equal(SPIRAL_COMET_INTERVALS_MS.length, 19);
+	assert.equal(SPIRAL_COMET_PERIOD_MS, 3_700);
+	for (const glyph of SPIRAL_COMET_FRAMES) {
+		assert.match(glyph, /^[\u2800-\u28ff]{2}$/u);
+		assert.equal(visibleWidth(glyph), 2, "每帧（含收尾空白帧）都占两列");
+	}
+	for (const ms of SPIRAL_COMET_INTERVALS_MS) assert.equal(ms % ANIMATION_TICK_MS, 0, "每步停留为统一节拍的整数倍");
 
-test("sandFlowFrame：按 v1.py 的 42 帧和停留时间循环", () => {
-	assert.equal(SAND_FLOW_FRAMES.length, 42);
-	assert.equal(SAND_FLOW_FRAMES[0], "⠁");
-	assert.equal(SAND_FLOW_FRAMES[20], "⣿");
-	assert.equal(SAND_FLOW_FRAMES[21], "⣿");
-	assert.equal(SAND_FLOW_FRAMES[41], "⠁");
-	assert.equal(SAND_FLOW_INTERVALS_MS.length, 42);
-	assert.equal(SAND_FLOW_INTERVALS_MS[0], 110);
-	assert.equal(SAND_FLOW_INTERVALS_MS[5], 70);
-	assert.equal(SAND_FLOW_INTERVALS_MS[19], 85);
-	assert.equal(SAND_FLOW_INTERVALS_MS[21], 220);
-	assert.equal(SAND_FLOW_INTERVALS_MS[37], 110);
-	assert.equal(SAND_FLOW_PERIOD_MS, 3_550);
-	assert.equal(sandFlowFrame(0), "⠁");
-	assert.equal(sandFlowFrame(109), "⠁");
-	assert.equal(sandFlowFrame(110), "⠂");
-	assert.equal(sandFlowFrame(3_550), "⠁");
-	assert.equal(sandFlowFrame(889, 1_000), "⠂");
-	assert.equal(sandFlowFrame(1_000 + 110, 1_000), "⠂");
+	// 行进段 16 个螺旋点位互不重复，每点恰好停留 2 拍。
+	assert.equal(new Set(SPIRAL_COMET_FRAMES.slice(0, 16)).size, 16);
+	for (let step = 0; step < 16; step++) {
+		assert.equal(spiralCometFrame(step * 200), SPIRAL_COMET_FRAMES[step]);
+		assert.equal(spiralCometFrame(step * 200 + 199), SPIRAL_COMET_FRAMES[step]);
+	}
+	// 拉尾收回 → 短暂清空 → 循环回起点；startedAt 偏移与负时间绕回。
+	assert.equal(spiralCometFrame(3_200), SPIRAL_COMET_FRAMES[16]);
+	assert.equal(spiralCometFrame(3_300), SPIRAL_COMET_FRAMES[17]);
+	assert.equal(spiralCometFrame(3_400), "⠀⠀");
+	assert.equal(spiralCometFrame(3_699), "⠀⠀");
+	assert.equal(spiralCometFrame(3_700), SPIRAL_COMET_FRAMES[0]);
+	assert.equal(spiralCometFrame(1_200, 1_000), SPIRAL_COMET_FRAMES[1]);
+	assert.equal(spiralCometFrame(-200), SPIRAL_COMET_FRAMES[18]);
+
+	// 按 100ms 整拍连续采样一整圈，行进段 16 个点全部按序出现、一个不漏。
+	const sampled = Array.from({ length: 37 }, (_, k) => spiralCometFrame(k * ANIMATION_TICK_MS));
+	assert.deepEqual(sampled.slice(0, 32).filter((_, k) => k % 2 === 0), [...SPIRAL_COMET_FRAMES.slice(0, 16)]);
 });
 
 test("hourglassFrame：两列六点，最后一粒过半时切色，按 3.55 秒循环", () => {
@@ -522,14 +510,17 @@ test("hourglassFrame：两列六点，最后一粒过半时切色，按 3.55 秒
 	assert.ok(frames.size > 20);
 	const top = HOURGLASS_TOP_RGB;
 	const bottom = HOURGLASS_BOTTOM_RGB;
+	// 落沙段 17 个姿态的停留区间均匀相接，按各区间中点取样能依次完整取到。
+	const fallGlyphs = ["⠙⠋", "⠙⠍", "⠹⠉", "⠹⠃", "⢙⠃", "⢙⠅", "⢘⠇", "⢘⡃", "⢘⡅", "⢸⡁", "⢸⡂", "⣘⡂", "⣘⡄", "⣘⡠", "⣐⡢", "⣐⣂", "⣐⣄"];
+	assert.deepEqual(fallGlyphs.map((_, i) => hourglassFrame(i * 118 + 59).glyph), fallGlyphs);
 	for (const [elapsed, glyph, color] of [
-		[0, "⠙⠋", top], [299, "⠙⠋", top], [300, "⠙⠍", top],
+		[0, "⠙⠋", top], [117, "⠙⠋", top], [118, "⠙⠍", top],
 		// 窄口先并排两点，再留中左一点；最后一粒进入下半部才切色。
-		[1_699, "⣐⣂", top], [1_700, "⣐⣄", top], [2_009, "⣐⣄", top], [2_010, "⣠⣄", bottom],
+		[1_769, "⣐⡢", top], [1_770, "⣐⣂", top], [2_009, "⣐⣄", top], [2_010, "⣠⣄", bottom],
 		[2_554, "⣠⣄", bottom], [2_555, "⣤⡄", bottom], [2_804, "⣶⠀", bottom],
 		// 翻转期间，最后一粒回到上半部才切回暖橙。
 		[3_301, "⠻⠁", bottom], [3_302, "⠛⠃", top], [3_549, "⠙⠋", top],
-		[period, "⠙⠋", top], [period + 300, "⠙⠍", top], [-1, "⠙⠋", top],
+		[period, "⠙⠋", top], [period + 118, "⠙⠍", top], [-1, "⠙⠋", top],
 	] as const) {
 		assert.deepEqual(hourglassFrame(elapsed), { glyph, color }, `相位 ${elapsed}ms`);
 	}
@@ -2252,7 +2243,7 @@ test("子代理：新版单代理 details 校验、状态行、底行与候选�
 	assert.equal(taskFromArgs({}), undefined);
 
 	assert.deepEqual(progressRows({ role: "scout", status: "queued", phase: "queued" }, 0), [
-		{ mark: sandFlowFrame(0), color: PALETTE_TOOL_REGISTERED, text: "排队中" },
+		{ mark: spiralCometFrame(0), color: PALETTE_TOOL_REGISTERED, text: "排队中" },
 	]);
 	assert.deepEqual(
 		progressRows({
@@ -3450,8 +3441,10 @@ test("子代理：标题用注册工具色、任务行用暗黄、成功/失败�
 	const dim = (rgb: typeof PALETTE_OK) => mixRgb(rgb, [0, 0, 0], 0.25);
 	assert.ok(statusMarkText({ kind: "ok" }).includes(sgr(PALETTE_OK) + "✔"));
 	assert.ok(statusMarkText({ kind: "fail" }).includes(sgr(PALETTE_BAD) + "✘"));
-	assert.ok(statusMarkText({ kind: "running" }, 0, 0).includes(sgr(dim(PALETTE_WARN)) + "✶"));
+	assert.ok(statusMarkText({ kind: "running" }, 0, 0).includes(sgr(dim(PALETTE_WARN)) + spiralCometFrame(0, 0)));
 	assert.ok(!statusMarkText({ kind: "running" }, 0, 0).includes(sgr(dim(PALETTE_TOOL_REGISTERED))));
+	// 标题内的耗时与状态彗星使用同一个入参 now，不另读 Date.now()。
+	assert.ok(stripAnsi(subagentTitle("scout", { kind: "running" }, { startedAt: 1_000 }, true, 2_500)).includes("1.5s"));
 });
 
 test("历史问答视图：助手图标用主色，用户消息仍为用户色，不再用旧天蓝",  () => {
