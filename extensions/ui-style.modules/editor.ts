@@ -3,6 +3,9 @@
  */
 
 import {
+	decodePrintableKey,
+	matchesKey,
+	visibleWidth,
 	type EditorTheme,
 	type TUI,
 	type TuiMouseEvent,
@@ -14,6 +17,7 @@ import type {
 	KeybindingsManager,
 } from "@earendil-works/pi-coding-agent";
 import * as Pi from "@earendil-works/pi-coding-agent";
+import { copyToClipboard } from "@earendil-works/pi-coding-agent";
 import { keyText } from "@earendil-works/pi-coding-agent";
 import {
 	BOLD_OFF,
@@ -43,13 +47,23 @@ import {
 import { withPrototypePatch } from "./lifecycle.ts";
 import { thinkingBorderRgb } from "./levels.ts";
 import {
+	applyEditorSelectionEdit,
 	editorAutocompleteHeight,
+	editorCursorPos,
 	editorLines,
+	editorPasteSpans,
+	editorScrollOffset,
+	editorVisibleLineCount,
+	editorVisualRows,
+	exitEditorHistoryBrowsing,
 	loaderPrototype,
 	selectListTheme,
+	setEditorCursorPos,
+	setEditorScrollOffset,
 	themePaletteAppearance,
 	type PiLoaderRuntime,
 } from "./pi-host.ts";
+import { highlightColumnRange } from "./text-selection.ts";
 
 /**
  * 输入框内左边距：输入符号占 1 列 + 其后 1 个空格，因此符号本身落在
@@ -247,7 +261,193 @@ function restoreSelectListThemes(): void {
 
 const EditorBase = Pi.CustomEditor!;
 
-class RoundedEditor extends EditorBase {
+export interface EditorPoint {
+	line: number;
+	col: number;
+}
+
+/** 把任意锚点/光标顺序排成有序选区范围。 */
+export function orderedEditorSelection(a: EditorPoint, b: EditorPoint): { start: EditorPoint; end: EditorPoint } {
+	const aFirst = a.line < b.line || (a.line === b.line && a.col <= b.col);
+	return aFirst ? { start: a, end: b } : { start: b, end: a };
+}
+
+function clampPoint(p: EditorPoint, lines: readonly string[]): EditorPoint {
+	const line = Math.max(0, Math.min(lines.length - 1, p.line));
+	const text = lines[line] ?? "";
+	return { line, col: Math.max(0, Math.min(text.length, p.col)) };
+}
+
+/** 按逻辑行切出选中的纯文本（可替换单行切片实现；软折行不乱插换行，跨逻辑行才用 \n）。 */
+function sliceSelectionWith(
+	lines: readonly string[],
+	a: EditorPoint,
+	b: EditorPoint,
+	sliceLine: (lineText: string, start: number, end: number) => string,
+): string {
+	if (lines.length === 0) return "";
+	const { start, end } = orderedEditorSelection(clampPoint(a, lines), clampPoint(b, lines));
+	if (start.line === end.line) {
+		return sliceLine(lines[start.line] ?? "", start.col, end.col);
+	}
+	const first = lines[start.line] ?? "";
+	const last = lines[end.line] ?? "";
+	const parts: string[] = [sliceLine(first, start.col, first.length)];
+	for (let i = start.line + 1; i < end.line; i += 1) {
+		const line = lines[i] ?? "";
+		parts.push(sliceLine(line, 0, line.length));
+	}
+	parts.push(sliceLine(last, 0, end.col));
+	return parts.join("\n");
+}
+
+/** 按逻辑行切出选中的纯文本（无框线、无行尾补齐；软折行不乱插换行，跨逻辑行才用 \n）。 */
+export function sliceLogicalSelection(lines: readonly string[], a: EditorPoint, b: EditorPoint): string {
+	return sliceSelectionWith(lines, a, b, (lineText, start, end) => lineText.slice(start, end));
+}
+
+/** 展开一行选区内真实登记的长粘贴占位符；普通手写标记保持原样。 */
+function sliceExpandedLine(editor: object, lineText: string, start: number, end: number): string {
+	if (end <= start) return "";
+	const spans = editorPasteSpans(editor, lineText);
+	if (spans.length === 0) return lineText.slice(start, end);
+	let out = "";
+	let pos = start;
+	for (const span of spans) {
+		if (span.end <= start) continue;
+		if (span.start >= end) break;
+		if (span.start > pos) out += lineText.slice(pos, span.start);
+		out += span.expanded;
+		pos = span.end;
+		if (pos >= end) break;
+	}
+	if (pos < end) out += lineText.slice(pos, end);
+	return out;
+}
+
+function sliceExpandedLogicalSelection(
+	editor: object,
+	lines: readonly string[],
+	a: EditorPoint,
+	b: EditorPoint,
+): string {
+	return sliceSelectionWith(lines, a, b, (lineText, start, end) =>
+		sliceExpandedLine(editor, lineText, start, end));
+}
+
+/** 原子粘贴占位符内部不落点，靠近哪侧就吸附到哪侧边界。 */
+function snapPointToPaste(editor: object, lines: readonly string[], point: EditorPoint): EditorPoint {
+	const lineText = lines[point.line] ?? "";
+	const spans = editorPasteSpans(editor, lineText);
+	for (const span of spans) {
+		if (point.col > span.start && point.col < span.end) {
+			const toStart = point.col - span.start;
+			const toEnd = span.end - point.col;
+			return { line: point.line, col: toStart <= toEnd ? span.start : span.end };
+		}
+	}
+	return point;
+}
+
+/** 用 insert 替换选区，返回替换后的行数组与选区起点光标位置（供 Backspace/Delete/改写复用）。 */
+export function spliceLogicalSelection(
+	lines: readonly string[],
+	a: EditorPoint,
+	b: EditorPoint,
+	insert: string,
+): { lines: string[]; cursorLine: number; cursorCol: number } {
+	const safe = lines.length > 0 ? [...lines] : [""];
+	const { start, end } = orderedEditorSelection(clampPoint(a, safe), clampPoint(b, safe));
+	const prefix = (safe[start.line] ?? "").slice(0, start.col);
+	const suffix = (safe[end.line] ?? "").slice(end.col);
+	const ins = insert.split("\n");
+	let merged: string[];
+	let cursorCol: number;
+	if (ins.length === 1) {
+		merged = [`${prefix}${ins[0]}${suffix}`];
+		cursorCol = prefix.length + ins[0]!.length;
+	} else {
+		merged = [`${prefix}${ins[0]}`, ...ins.slice(1, -1), `${ins[ins.length - 1]}${suffix}`];
+		cursorCol = ins[ins.length - 1]!.length;
+	}
+	const nextLines = [...safe.slice(0, start.line), ...merged, ...safe.slice(end.line + 1)];
+	return { lines: nextLines, cursorLine: start.line + ins.length - 1, cursorCol };
+}
+
+export type SelectionKeyAction = "escape" | "clear" | "delete" | "replace";
+
+function isEmptyBracketedPaste(data: string): boolean {
+	const start = "\x1b[200~";
+	const end = "\x1b[201~";
+	return data.startsWith(start) && data.endsWith(end) &&
+		data.length === start.length + end.length;
+}
+
+/** 有选区时的按键分类：Esc 只取消；方向/回车/Ctrl+C 清选区后走原生；退格删除；可打印/粘贴替换。 */
+export function classifyEditorSelectionInput(data: string): SelectionKeyAction {
+	if (matchesKey(data, "escape")) return "escape";
+	if (matchesKey(data, "backspace") || matchesKey(data, "delete")) return "delete";
+	if (matchesKey(data, "enter") || matchesKey(data, "tab")) return "clear";
+	for (const key of ["up", "down", "left", "right", "pageUp", "pageDown"] as const) {
+		if (matchesKey(data, key)) return "clear";
+	}
+	if (data.startsWith("\x1b[200~") || decodePrintableKey(data) !== undefined) return "replace";
+	if (!data.startsWith("\x1b") && data.length > 0 && !/[\x00-\x1f\x7f]/u.test(data)) return "replace";
+	return "clear";
+}
+
+const GRAPHEME_SEGMENTER = typeof Intl.Segmenter === "function"
+	? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+	: undefined;
+
+function graphemeUnits(text: string): Array<{ seg: string; index: number }> {
+	if (!GRAPHEME_SEGMENTER) {
+		const out: Array<{ seg: string; index: number }> = [];
+		let idx = 0;
+		for (const ch of text) { out.push({ seg: ch, index: idx }); idx += ch.length; }
+		return out;
+	}
+	return Array.from(GRAPHEME_SEGMENTER.segment(text), (s) => ({ seg: s.segment, index: s.index }));
+}
+
+function visualColToLocalOffset(chunk: string, targetVisualCol: number): number {
+	let v = 0;
+	for (const { seg, index } of graphemeUnits(chunk)) {
+		const w = Math.max(1, visibleWidth(seg));
+		if (targetVisualCol < v + w) return index;
+		v += w;
+	}
+	return chunk.length;
+}
+
+function localOffsetToVisualCol(chunk: string, localOffset: number): number {
+	let v = 0;
+	for (const { seg, index } of graphemeUnits(chunk)) {
+		if (index >= localOffset) break;
+		v += Math.max(1, visibleWidth(seg));
+	}
+	return v;
+}
+
+/**
+ * 与 pi Editor.render() 完全一致的折行宽度与内边距。
+ * 注意：pi 传给 getVisualLayout 的是 layoutWidth（扣除 paddingX*2 后的宽度），
+ * 不是 innerWidth；若误传 innerWidth，长文本折行后的选区与高亮会和光标错位。
+ */
+export function editorLayoutMetrics(outerWidth: number): {
+	innerWidth: number;
+	paddingX: number;
+	layoutWidth: number;
+	textStartOuter: number;
+} {
+	const innerWidth = Math.max(1, outerWidth - BORDER_INSET * 2);
+	const paddingX = Math.min(PROMPT_WIDTH, Math.max(0, Math.floor((innerWidth - 1) / 2)));
+	const contentWidth = Math.max(1, innerWidth - paddingX * 2);
+	const layoutWidth = Math.max(1, contentWidth - (paddingX ? 0 : 1));
+	return { innerWidth, paddingX, layoutWidth, textStartOuter: BORDER_INSET + paddingX };
+}
+
+export class RoundedEditor extends EditorBase {
 	/** 主题的默认边框色（off / 未知档位用它 → 在 system 主题下就是终端配色）。 */
 	private readonly neutralBorder: (text: string) => string;
 	/** bash 模式（`!` 开头）：边框与 `»` 都用 bashMode 色。 */
@@ -261,6 +461,11 @@ class RoundedEditor extends EditorBase {
 	/** 档位 → 边框上色（按档位缓存，避免每帧重造闭包）。 */
 	private borderLevel: string | undefined;
 	private borderPaint: ((text: string) => string) | undefined;
+	private selAnchor: EditorPoint | undefined;
+	private selSnapshot: readonly string[] | undefined;
+	private selCursor: EditorPoint | undefined;
+	private selDragging = false;
+	private readonly copyText: (text: string) => Promise<unknown>;
 
 	constructor(
 		tui: TUI,
@@ -270,6 +475,7 @@ class RoundedEditor extends EditorBase {
 			paintBash: (text: string) => string;
 			getThinkingLevel: () => string;
 			getAppearance?: () => "dark" | "light" | undefined;
+			copyText?: (text: string) => Promise<unknown>;
 		},
 	) {
 		super(tui, theme, keybindings, { paddingX: PROMPT_WIDTH, embedWorkingStatus: true });
@@ -277,6 +483,7 @@ class RoundedEditor extends EditorBase {
 		this.paintBash = options.paintBash;
 		this.getThinkingLevel = options.getThinkingLevel;
 		this.getAppearance = options.getAppearance ?? (() => undefined);
+		this.copyText = options.copyText ?? copyToClipboard;
 		this.refreshBorderPaint();
 
 		// 边框色按**思考档位**自己算（四档映射，见 `thinkingBorderRgb()`）：
@@ -306,6 +513,12 @@ class RoundedEditor extends EditorBase {
 	 * 调用 setPaddingX 时仍保持 PROMPT_WIDTH，不让内边距被改掉。 */
 	override setPaddingX(_padding: number): void {
 		super.setPaddingX(PROMPT_WIDTH);
+	}
+
+	/** 外部整段替换（setText）立即使旧选区失效，避免旧锚点误删新文本。 */
+	["setText"](text: string): void {
+		this.clearEditorSelection();
+		super.setText(text);
 	}
 
 	/** 档位变了才重算边框上色（映射见 `thinkingBorderRgb()`）。 */
@@ -389,20 +602,232 @@ class RoundedEditor extends EditorBase {
 				lines.push(" ".repeat(BORDER_INSET) + line);
 			}
 		}
+		return this.paintEditorSelection(lines, width, bottomIndex);
+	}
+
+	private clearEditorSelection(): void {
+		this.selAnchor = undefined;
+		this.selSnapshot = undefined;
+		this.selCursor = undefined;
+		this.selDragging = false;
+	}
+
+	private captureSelectionModel(): void {
+		const lines = editorLines(this);
+		this.selSnapshot = Array.isArray(lines) ? [...lines] : undefined;
+		const cur = editorCursorPos(this);
+		this.selCursor = cur ? { line: cur.line, col: cur.col } : undefined;
+	}
+
+	private updateSelectionCursor(): void {
+		const cur = editorCursorPos(this);
+		this.selCursor = cur ? { line: cur.line, col: cur.col } : undefined;
+	}
+
+	private selectionModelCurrent(lines: readonly string[], cur: EditorPoint): boolean {
+		const snapshot = this.selSnapshot;
+		if (!snapshot || snapshot.length !== lines.length) return false;
+		for (let i = 0; i < snapshot.length; i += 1) {
+			if (snapshot[i] !== lines[i]) return false;
+		}
+		if (cur.line < 0 || cur.line >= lines.length) return false;
+		const lineText = lines[cur.line] ?? "";
+		if (cur.col < 0 || cur.col > lineText.length) return false;
+		const tracked = this.selCursor;
+		if (tracked && (tracked.line !== cur.line || tracked.col !== cur.col)) return false;
+		return true;
+	}
+
+	private activeBounds(): { start: EditorPoint; end: EditorPoint } | undefined {
+		if (!this.selAnchor) return undefined;
+		const cur = editorCursorPos(this);
+		const lines = editorLines(this);
+		if (!cur || !lines || !this.selectionModelCurrent(lines, cur)) {
+			this.clearEditorSelection();
+			return undefined;
+		}
+		const anchor = snapPointToPaste(this, lines, clampPoint(this.selAnchor, lines));
+		const cursor = snapPointToPaste(this, lines, clampPoint(cur, lines));
+		const b = orderedEditorSelection(anchor, cursor);
+		return b.start.line === b.end.line && b.start.col === b.end.col ? undefined : b;
+	}
+
+	/** 外框坐标（含左框线）→ 逻辑行/字符列，与 pi 原生 handleMouse 命中口径一致。 */
+	private mapMouseToPoint(x: number, y: number, width: number, snapToPaste = true): EditorPoint | undefined {
+		if (width < 8) return undefined;
+		const m = editorLayoutMetrics(width);
+		const rows = editorVisualRows(this, m.layoutWidth);
+		if (!rows?.length) return undefined;
+		const visible = editorVisibleLineCount(this) || rows.length;
+		const rowInView = Math.max(0, Math.min(visible - 1, Math.trunc(y) - 1));
+		const visualIndex = Math.max(0, Math.min(rows.length - 1, editorScrollOffset(this) + rowInView));
+		const vl = rows[visualIndex];
+		if (!vl) return undefined;
+		const modelLines = editorLines(this) ?? [];
+		const lineText = modelLines[vl.logicalLine] ?? "";
+		const chunk = lineText.slice(vl.startCol, vl.startCol + vl.length);
+		let local = visualColToLocalOffset(chunk, Math.max(0, Math.trunc(x) - m.textStartOuter));
+		const isLastSegment = visualIndex === rows.length - 1 || rows[visualIndex + 1]?.logicalLine !== vl.logicalLine;
+		if (!isLastSegment && local === chunk.length && chunk.length > 0) {
+			const units = graphemeUnits(chunk);
+			if (units.length > 0) local = units[units.length - 1]!.index;
+		}
+		const point = { line: vl.logicalLine, col: vl.startCol + local };
+		return snapToPaste ? snapPointToPaste(this, modelLines, point) : point;
+	}
+
+	/** 只给内容列内的选区范围加反显，绝不触碰左右框线与 `❯` 前缀。 */
+	private paintEditorSelection(lines: string[], width: number, bottomIndex: number): string[] {
+		if (width < 8) return lines;
+		const bounds = this.activeBounds();
+		if (!bounds) return lines;
+		const m = editorLayoutMetrics(width);
+		const { layoutWidth, textStartOuter } = m;
+		const maxTextOuter = Math.max(textStartOuter, width - BORDER_INSET);
+		const visualRows = editorVisualRows(this, layoutWidth) ?? [];
+		const scroll = editorScrollOffset(this);
+		const modelLines = editorLines(this) ?? [];
+		const maxRow = Math.min(bottomIndex - 1, editorVisibleLineCount(this));
+		for (let r = 1; r <= maxRow; r += 1) {
+			const vl = visualRows[scroll + r - 1];
+			if (!vl || vl.logicalLine < bounds.start.line || vl.logicalLine > bounds.end.line) continue;
+			const text = modelLines[vl.logicalLine] ?? "";
+			const chunkStart = vl.startCol;
+			const chunkEnd = vl.startCol + vl.length;
+			const selLo = vl.logicalLine === bounds.start.line ? Math.max(bounds.start.col, chunkStart) : chunkStart;
+			const selHi = vl.logicalLine === bounds.end.line ? Math.min(bounds.end.col, chunkEnd) : chunkEnd;
+			if (selHi <= selLo) continue;
+			const chunk = text.slice(chunkStart, chunkEnd);
+			const rowTextEnd = Math.min(maxTextOuter, textStartOuter + visibleWidth(chunk));
+			const fromOuter = Math.min(rowTextEnd, Math.max(textStartOuter, textStartOuter + localOffsetToVisualCol(chunk, selLo - chunkStart)));
+			const toOuter = Math.min(rowTextEnd, textStartOuter + localOffsetToVisualCol(chunk, selHi - chunkStart));
+			lines[r] = highlightColumnRange(lines[r] ?? "", fromOuter, toOuter);
+		}
 		return lines;
 	}
 
 	override handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
 		// render 给每行加了左右边框（内容整体右移 1 列），并且是用 width-2 调 super.render：
-		// 传给 Editor 的坐标必须同步回“无边框”的空间，否则点正文会偏右一列、
-		// 自动补全列表里的点击也会偏移，窄屏下 padding 上限还会算错。
-		// 极窄终端下 render 不加框，这里也必须保持一致。
-		if (event.width < 8) return super.handleMouse(event);
-		return super.handleMouse({
+		// 传给 Editor 的坐标必须同步回“无边框”的空间。输入框正文划选返回 capture 接管拖拽，
+		// 绕过宿主整屏网格选区，保证只复制逻辑文本、不带上边框。
+		if (event.width < 8) {
+			this.clearEditorSelection();
+			return super.handleMouse(event);
+		}
+		const innerEvent = {
 			...event,
 			x: Math.max(0, event.x - BORDER_INSET),
 			width: Math.max(1, event.width - BORDER_INSET * 2),
-		});
+		};
+		const visible = editorVisibleLineCount(this);
+		const autoStart = (visible || 1) + 2;
+		if (editorAutocompleteHeight(this) > 0 && event.y >= autoStart) {
+			this.clearEditorSelection();
+			return super.handleMouse(innerEvent);
+		}
+		if (event.type === "press" && event.button === "left") {
+			if (event.y >= 1 && event.y <= visible) {
+				const pt = this.mapMouseToPoint(event.x, event.y, event.width);
+				if (pt && setEditorCursorPos(this, pt.line, pt.col)) {
+					const actual = editorCursorPos(this) ?? pt;
+					this.selAnchor = snapPointToPaste(this, editorLines(this) ?? [], actual);
+					this.selDragging = true;
+					this.captureSelectionModel();
+					exitEditorHistoryBrowsing(this);
+					return { handled: true, capture: true, focus: true };
+				}
+			}
+			this.clearEditorSelection();
+			return super.handleMouse(innerEvent);
+		}
+		if (event.type === "drag" && this.selDragging && this.selAnchor) {
+			if (event.y < 1) setEditorScrollOffset(this, editorScrollOffset(this) - 2);
+			else if (event.y > visible) setEditorScrollOffset(this, editorScrollOffset(this) + 2);
+			const pt = this.mapMouseToPoint(event.x, event.y, event.width);
+			if (pt && setEditorCursorPos(this, pt.line, pt.col)) this.updateSelectionCursor();
+			return { handled: true, render: true };
+		}
+		if (event.type === "release" && this.selDragging) {
+			this.selDragging = false;
+			const bounds = this.activeBounds();
+			if (!bounds) {
+				this.clearEditorSelection();
+				return { handled: true, render: true };
+			}
+			const text = sliceExpandedLogicalSelection(this, editorLines(this) ?? [], bounds.start, bounds.end);
+			if (text) void Promise.resolve(this.copyText(text)).catch(() => {});
+			return { handled: true, render: true };
+		}
+		if (event.type === "click") {
+			this.clearEditorSelection();
+			// 点进真实长粘贴占位符内部时，把光标放到最近的占位符边界，
+			// 不让后续输入/退格从占位符中间切坏标记。普通位置仍交给原生 click。
+			if (event.button === "left" && event.y >= 1 && event.y <= visible) {
+				const raw = this.mapMouseToPoint(event.x, event.y, event.width, false);
+				if (raw) {
+					const snapped = snapPointToPaste(this, editorLines(this) ?? [], raw);
+					if (snapped.line !== raw.line || snapped.col !== raw.col) {
+						setEditorCursorPos(this, snapped.line, snapped.col);
+						return { handled: true, render: true };
+					}
+				}
+			}
+			return super.handleMouse(innerEvent);
+		}
+		return super.handleMouse(innerEvent);
+	}
+
+	override handleInput(data: string): void {
+		const bounds = this.activeBounds();
+		if (!bounds) {
+			if (this.selAnchor || this.selSnapshot || this.selCursor) this.clearEditorSelection();
+			super.handleInput(data);
+			return;
+		}
+		const action = classifyEditorSelectionInput(data);
+		if (action === "escape") {
+			this.clearEditorSelection();
+			this.tui.requestRender();
+			return;
+		}
+		if (action === "clear") {
+			this.clearEditorSelection();
+			super.handleInput(data);
+			return;
+		}
+		if (action === "replace" && isEmptyBracketedPaste(data)) {
+			// 空粘贴不替换选区：草稿、光标与原选区都保持不变。
+			this.tui.requestRender();
+			return;
+		}
+		const model = editorLines(this) ?? [""];
+		const next = spliceLogicalSelection(model, bounds.start, bounds.end, "");
+		if (action === "delete") {
+			this.clearEditorSelection();
+			const result = applyEditorSelectionEdit(this, next.lines, next.cursorLine, next.cursorCol);
+			this.tui.requestRender();
+			if (result === "unsupported") super.handleInput(data);
+			return;
+		}
+		// replace：删除选区与原生插入/粘贴合并为一次编辑事务，只压一次旧快照。
+		// 形状缺失时不再改文本，直接让原生输入在当前位置执行（只执行一次）。
+		const result = applyEditorSelectionEdit(
+			this,
+			next.lines,
+			next.cursorLine,
+			next.cursorCol,
+			() => {
+				super.handleInput(data);
+			},
+		);
+		if (result === "applied") {
+			this.clearEditorSelection();
+		} else if (result === "unsupported") {
+			this.clearEditorSelection();
+			super.handleInput(data);
+		}
+		// reverted：原生未处理输入，applyEditorSelectionEdit 已恢复原文与光标，保留原选区。
+		this.tui.requestRender();
 	}
 }
 

@@ -127,10 +127,39 @@ export interface PiSkillBannerRuntime {
 	[key: `ui-style:${string}`]: unknown;
 }
 
+export interface EditorVisualRow {
+	logicalLine: number;
+	startCol: number;
+	length: number;
+}
+
+interface PiEditorUndoSnapshot {
+	state?: { lines?: string[]; cursorLine?: number; cursorCol?: number };
+	pastes?: Map<number, string>;
+	pasteCounter?: number;
+}
+
+interface PiEditorUndoStack {
+	readonly length: number;
+	pop(): PiEditorUndoSnapshot | undefined;
+	push(snapshot: PiEditorUndoSnapshot): void;
+}
+
 interface PiEditorRuntime {
-	/** pi-tui Editor 的私有布局状态；只读 accessor 在下方集中实现。 */
-	state?: { lines?: string[] };
+	/** pi-tui Editor 的私有布局状态；accessor 在下方集中实现，缺失时由调用方降级。 */
+	state?: { lines?: string[]; cursorLine?: number; cursorCol?: number };
 	renderedAutocompleteHeight?: number;
+	renderedVisibleLineCount?: number;
+	scrollOffset?: number;
+	getVisualLayout?: (width: number) => { rows?: EditorVisualRow[] } | undefined;
+	setCursorCol?: (col: number) => void;
+	onChange?: (text: string) => void;
+	getText?: () => string;
+	exitHistoryBrowsing?: () => void;
+	pastes?: Map<number, string>;
+	pasteCounter?: number;
+	lastAction?: string | null;
+	undoStack?: PiEditorUndoStack;
 }
 
 export interface PiThemePaletteRuntime {
@@ -302,6 +331,270 @@ export function editorLines(instance: object): readonly string[] | undefined {
 export function editorAutocompleteHeight(instance: object): number {
 	return editorRuntime(instance).renderedAutocompleteHeight ?? 0;
 }
+
+export function editorCursorPos(instance: object): { line: number; col: number } | undefined {
+	const state = editorRuntime(instance).state;
+	if (!state || typeof state.cursorLine !== "number" || typeof state.cursorCol !== "number") return undefined;
+	return { line: state.cursorLine, col: state.cursorCol };
+}
+
+export function editorVisualRows(instance: object, width: number): readonly EditorVisualRow[] | undefined {
+	try {
+		const rows = editorRuntime(instance).getVisualLayout?.(width)?.rows;
+		return Array.isArray(rows) ? rows : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+export function editorVisibleLineCount(instance: object): number {
+	return editorRuntime(instance).renderedVisibleLineCount ?? 0;
+}
+
+export function editorScrollOffset(instance: object): number {
+	return editorRuntime(instance).scrollOffset ?? 0;
+}
+
+export function setEditorScrollOffset(instance: object, offset: number): void {
+	const rt = editorRuntime(instance);
+	if (typeof rt.scrollOffset === "number") rt.scrollOffset = Math.max(0, Math.floor(offset));
+}
+
+export function exitEditorHistoryBrowsing(instance: object): void {
+	try {
+		editorRuntime(instance).exitHistoryBrowsing?.();
+	} catch {
+		// 忽略私有辅助方法异常：不影响选区本身。
+	}
+}
+
+export function setEditorCursorPos(instance: object, line: number, col: number): boolean {
+	const rt = editorRuntime(instance);
+	if (!rt.state || typeof rt.state.cursorLine !== "number" || typeof rt.state.cursorCol !== "number") return false;
+	rt.state.cursorLine = Math.max(0, line);
+	if (typeof rt.setCursorCol === "function") {
+		try {
+			rt.setCursorCol(Math.max(0, col));
+			return true;
+		} catch {
+			// 宿主私有辅助失败时直接写字段，避免光标停在半更新状态。
+		}
+	}
+	rt.state.cursorCol = Math.max(0, col);
+	return true;
+}
+
+export interface EditorPasteSpan {
+	start: number;
+	end: number;
+	id: number;
+	expanded: string;
+}
+
+interface EditorEditShape {
+	readonly rt: PiEditorRuntime;
+	readonly state: { lines: string[]; cursorLine: number; cursorCol: number };
+	readonly undoStack: PiEditorUndoStack;
+	readonly pastes: Map<number, string>;
+	readonly pasteCounter: number;
+}
+
+function editorEditShape(instance: object): EditorEditShape | undefined {
+	const rt = editorRuntime(instance);
+	const state = rt.state;
+	if (!state || !Array.isArray(state.lines)) return undefined;
+	if (typeof state.cursorLine !== "number" || !Number.isFinite(state.cursorLine)) return undefined;
+	if (typeof state.cursorCol !== "number" || !Number.isFinite(state.cursorCol)) return undefined;
+	const undoStack = rt.undoStack;
+	if (!undoStack || typeof undoStack.length !== "number") return undefined;
+	if (typeof undoStack.pop !== "function" || typeof undoStack.push !== "function") return undefined;
+	if (!(rt.pastes instanceof Map)) return undefined;
+	if (typeof rt.pasteCounter !== "number") return undefined;
+	return {
+		rt,
+		state: state as { lines: string[]; cursorLine: number; cursorCol: number },
+		undoStack,
+		pastes: rt.pastes,
+		pasteCounter: rt.pasteCounter,
+	};
+}
+
+function sameLines(a: readonly string[] | undefined, b: readonly string[]): boolean {
+	if (!Array.isArray(a) || a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i += 1) {
+		if (a[i] !== b[i]) return false;
+	}
+	return true;
+}
+
+function isIntermediateSnapshot(
+	snapshot: PiEditorUndoSnapshot | undefined,
+	lines: readonly string[],
+	cursorLine: number,
+	cursorCol: number,
+): boolean {
+	const state = snapshot?.state;
+	return state !== undefined &&
+		sameLines(state.lines, lines) &&
+		state.cursorLine === cursorLine &&
+		state.cursorCol === cursorCol;
+}
+
+function editorSnapshot(
+	shape: EditorEditShape,
+	lines: readonly string[],
+	cursorLine: number,
+	cursorCol: number,
+	pastes: ReadonlyMap<number, string>,
+	pasteCounter: number,
+): PiEditorUndoSnapshot {
+	return {
+		state: { ...shape.state, lines: [...lines], cursorLine, cursorCol },
+		pastes: new Map(pastes),
+		pasteCounter,
+	};
+}
+
+function notifyEditorChange(shape: EditorEditShape, fallbackLines: readonly string[]): void {
+	try {
+		const text = shape.rt.getText?.() ?? fallbackLines.join("\n");
+		shape.rt.onChange?.(text);
+	} catch {
+		// 通知失败不覆盖已落地的编辑。
+	}
+}
+
+export type EditorSelectionEditResult = "applied" | "reverted" | "unsupported";
+
+/**
+ * 选区编辑的唯一事务入口：
+ * - 删除：压入一次原始快照，写入删除结果并通知 onChange；
+ * - 替换/粘贴：先静默写入删除中间态，让宿主原生输入自己压快照并通知最终 onChange；
+ *   仅当实际文本已变化、且栈顶正是该删除中间态（行与光标都匹配）时，
+ *   才把栈顶改写成编辑前的原始快照。不能靠栈长度判断：满栈时 push 会先
+ *   shift 再 push，长度保持不变。
+ * - 若原生输入没有改变文本（例如不处理的输入），恢复原文与光标并返回
+ *   reverted，不碰撤销栈，调用方保留原选区且不重复执行输入。
+ * 形状缺失时在改动任何状态前返回 unsupported，调用方只回退一次原生输入。
+ */
+export function applyEditorSelectionEdit(
+	instance: object,
+	nextLines: readonly string[],
+	line: number,
+	col: number,
+	feedInput?: () => void,
+): EditorSelectionEditResult {
+	const shape = editorEditShape(instance);
+	if (!shape) return "unsupported";
+	const { rt, state, undoStack } = shape;
+	const originalLines = [...state.lines];
+	const originalCursorLine = state.cursorLine;
+	const originalCursorCol = state.cursorCol;
+	const originalPastes = new Map(shape.pastes);
+	const originalPasteCounter = shape.pasteCounter;
+	const intermediateLines = [...nextLines];
+
+	if (feedInput === undefined) {
+		try {
+			undoStack.push(editorSnapshot(
+				shape,
+				originalLines,
+				originalCursorLine,
+				originalCursorCol,
+				originalPastes,
+				originalPasteCounter,
+			));
+		} catch {
+			return "unsupported";
+		}
+		state.lines = intermediateLines;
+		setEditorCursorPos(instance, line, col);
+		exitEditorHistoryBrowsing(instance);
+		rt.lastAction = null;
+		notifyEditorChange(shape, intermediateLines);
+		return "applied";
+	}
+
+	state.lines = [...intermediateLines];
+	setEditorCursorPos(instance, line, col);
+	exitEditorHistoryBrowsing(instance);
+	rt.lastAction = null;
+	const intermediateCursorLine = state.cursorLine;
+	const intermediateCursorCol = state.cursorCol;
+	feedInput();
+	if (sameLines(state.lines, intermediateLines)) {
+		// 原生输入没有产出真实编辑结果：恢复编辑前文本与光标，保留选区且不动栈。
+		state.lines = originalLines;
+		setEditorCursorPos(instance, originalCursorLine, originalCursorCol);
+		rt.lastAction = null;
+		return "reverted";
+	}
+	if (undoStack.length > 0) {
+		const snapshot = undoStack.pop();
+		if (snapshot !== undefined) {
+			if (isIntermediateSnapshot(
+				snapshot,
+				intermediateLines,
+				intermediateCursorLine,
+				intermediateCursorCol,
+			)) {
+				undoStack.push({
+					...snapshot,
+					state: {
+						...(snapshot.state ?? {}),
+						lines: originalLines,
+						cursorLine: originalCursorLine,
+						cursorCol: originalCursorCol,
+					},
+					pastes: new Map(originalPastes),
+					pasteCounter: originalPasteCounter,
+				});
+			} else {
+				undoStack.push(snapshot);
+			}
+		}
+	}
+	return "applied";
+}
+
+/** 无分配地按换行符数行数；不缓存正文，避免宿主 `pastes.clear()` 后旧内容滞留到会话结束。 */
+function pastedLineCount(content: string): number {
+	let lineCount = 1;
+	let index = content.indexOf("\n");
+	while (index !== -1) {
+		lineCount += 1;
+		index = content.indexOf("\n", index + 1);
+	}
+	return lineCount;
+}
+
+/**
+ * 找出一行里真正登记在 pi 宿主粘贴记录中的占位符；普通手写标记不算。
+ * 只读 pi 1.11/1.12 的 `pastes: Map<number, string>`，字段缺失时保守按普通文本处理。
+ */
+export function editorPasteSpans(instance: object, text: string): readonly EditorPasteSpan[] {
+	const pastes = editorRuntime(instance).pastes;
+	if (!(pastes instanceof Map) || text.length === 0) return [];
+	const spans: EditorPasteSpan[] = [];
+	const re = /\[paste #(\d+) (?:(\d+) chars|\+(\d+) lines)\]/gu;
+	let match: RegExpExecArray | null;
+	while ((match = re.exec(text)) !== null) {
+		const id = Number(match[1]);
+		if (!Number.isSafeInteger(id)) continue;
+		const content = pastes.get(id);
+		if (typeof content !== "string") continue;
+		if (match[2] !== undefined) {
+			const chars = Number(match[2]);
+			if (!Number.isSafeInteger(chars) || content.length !== chars) continue;
+		} else {
+			const lines = Number(match[3]);
+			if (!Number.isSafeInteger(lines) || pastedLineCount(content) !== lines) continue;
+		}
+		spans.push({ start: match.index, end: match.index + match[0].length, id, expanded: content });
+	}
+	return spans;
+}
+
 
 /** Assistant contentContainer 是唯一需要跨模块读取的 pi-tui 内部布局树。 */
 export function assistantContentContainer(instance: object): PiAssistantRuntime["contentContainer"] {

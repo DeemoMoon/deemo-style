@@ -81,6 +81,18 @@ export function extractSelectionText(
 	return out.join("\n");
 }
 
+/** 按可见列区间高亮一行（SGR 后补反显避免色码重置反显）；供弹窗选区与输入框选区共用。 */
+export function highlightColumnRange(line: string, startCol: number, endCol: number): string {
+	const lineWidth = visibleWidth(line);
+	const start = Math.max(0, Math.min(startCol, lineWidth));
+	const end = Math.max(start, Math.min(endCol, lineWidth));
+	if (end <= start) return line;
+	const before = sliceByColumn(line, 0, start, true);
+	const selected = sliceByColumn(line, start, end - start, true);
+	const after = sliceByColumn(line, end, Math.max(0, lineWidth - end), true);
+	return `${before}${inverseHighlight(selected)}${after}`;
+}
+
 export function highlightSelectionRow(
 	line: string,
 	row: number,
@@ -88,15 +100,8 @@ export function highlightSelectionRow(
 	innerWidth: number,
 ): string {
 	const range = rowRange(row, orderedBounds(sel), innerWidth);
-	if (!range || range.end <= range.start) return line;
-	const lineWidth = visibleWidth(line);
-	const start = Math.min(range.start, lineWidth);
-	const end = Math.min(range.end, lineWidth);
-	if (end <= start) return line;
-	const before = sliceByColumn(line, 0, start, true);
-	const selected = sliceByColumn(line, start, end - start, true);
-	const after = sliceByColumn(line, end, Math.max(0, lineWidth - end), true);
-	return `${before}${inverseHighlight(selected)}${after}`;
+	if (!range) return line;
+	return highlightColumnRange(line, range.start, range.end);
 }
 
 function clamp(v: number, min: number, max: number): number {

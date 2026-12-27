@@ -3827,3 +3827,229 @@ test("GitStatusPoller：A→B→A 时旧 A 回调不覆盖新请求",  () => {
 	calls[2]!.cb(null, "## main\n?? fresh\n");
 	assert.deepEqual(updates, [{ changed: 1, ahead: 0, behind: 0 }]);
 });
+
+test("输入框选区纯函数：跨行切片不带框线与补齐、删除/替换拼接、按键分类与软折行语义", async () => {
+	const {
+		orderedEditorSelection, sliceLogicalSelection, spliceLogicalSelection, classifyEditorSelectionInput,
+	} = await import("../extensions/ui-style.modules/editor.ts");
+
+	const lines = ["alpha beta", "gamma delta", "epsilon zeta"];
+	assert.deepEqual(orderedEditorSelection({ line: 2, col: 4 }, { line: 0, col: 2 }), {
+		start: { line: 0, col: 2 }, end: { line: 2, col: 4 },
+	});
+	// 反向拖选（从后往前）与正向得到完全一致的纯文本；不含 │/❯/行尾补齐。
+	assert.equal(sliceLogicalSelection(lines, { line: 2, col: 7 }, { line: 0, col: 0 }), "alpha beta\ngamma delta\nepsilon");
+	assert.equal(sliceLogicalSelection(lines, { line: 0, col: 1 }, { line: 0, col: 5 }), "lpha");
+
+	// 跨行删除：把首尾逻辑行拼接，光标落在拼接点；未触碰的行保留。
+	const del = spliceLogicalSelection(lines, { line: 0, col: 5 }, { line: 2, col: 7 }, "");
+	assert.deepEqual(del, { lines: ["alpha zeta"], cursorLine: 0, cursorCol: 5 });
+	// 多行文本替换选区：光标落在插入文本末尾。
+	const rep = spliceLogicalSelection(["ab", "cd"], { line: 0, col: 1 }, { line: 1, col: 1 }, "X\nY\nZ");
+	assert.deepEqual(rep, { lines: ["aX", "Y", "Zd"], cursorLine: 2, cursorCol: 1 });
+	// 越界点钳制不抛错。
+	assert.doesNotThrow(() => spliceLogicalSelection(["a"], { line: 99, col: 99 }, { line: -5, col: -2 }, ""));
+
+	assert.equal(classifyEditorSelectionInput("\x1b"), "escape");
+	assert.equal(classifyEditorSelectionInput("\x7f"), "delete");
+	assert.equal(classifyEditorSelectionInput("\x1b[3~"), "delete");
+	assert.equal(classifyEditorSelectionInput("\r"), "clear", "Enter 提交应清选区后走原生而非换行");
+	assert.equal(classifyEditorSelectionInput("\x1b[A"), "clear");
+	assert.equal(classifyEditorSelectionInput("\x03"), "clear");
+	assert.equal(classifyEditorSelectionInput("中"), "replace");
+	assert.equal(classifyEditorSelectionInput("\x1b[200~pasted\x1b[201~"), "replace");
+});
+
+test("文件选择弹窗纯函数：目录优先排序、过滤、路径引号、布局宽度与精确命中测试", async () => {
+	const {
+		sortDirEntries, filterDirEntries, formatFileInsertText, buildPickerLayout, hitTestPicker,
+	} = await import("../extensions/ui-style.modules/file-picker.ts");
+
+	const items = [
+		{ name: "z.ts", path: "/w/z.ts", kind: "file" as const },
+		{ name: "b-dir", path: "/w/b-dir", kind: "dir" as const },
+		{ name: "a-dir", path: "/w/a-dir", kind: "dir" as const },
+		{ name: "Alpha.ts", path: "/w/Alpha.ts", kind: "file" as const },
+	];
+	const sorted = sortDirEntries(items);
+	assert.deepEqual(sorted.map((i) => i.name), ["a-dir", "b-dir", "Alpha.ts", "z.ts"]);
+	assert.deepEqual(filterDirEntries(sorted, "ALPHA").map((i) => i.name), ["Alpha.ts"]);
+	assert.equal(filterDirEntries(sorted, "  ").length, 4);
+
+	assert.equal(formatFileInsertText("/w/src/a.ts", "/w"), "src/a.ts ");
+	assert.equal(formatFileInsertText("/w/my file.ts", "/w"), '"my file.ts" ');
+	assert.equal(formatFileInsertText("/w/a\"b.ts", "/w"), '"a\\"b.ts" ');
+
+	const border = (t: string) => t;
+	for (const width of [20, 34, 60]) {
+		const layout = buildPickerLayout({
+			width, viewportRows: 5, currentDir: "/work", query: "", items: sorted,
+			activeIndex: 0, scrollOffset: 0, busy: false, border,
+		});
+		assert.equal(layout.lines.length, 11, "总行数 = viewportRows + 6");
+		for (const line of layout.lines) assert.equal(visibleWidth(line), width, `每行精确占满宽度 ${width}`);
+		// 列表第一行 index 0；按钮行 index 4 + viewportRows。
+		assert.deepEqual(hitTestPicker(5, 3, layout.geometry), { kind: "entry", index: 0 });
+		assert.deepEqual(hitTestPicker(5, 3 + 5 + 1, layout.geometry), { kind: "button", action: "close" }, "底栏左侧为 关闭(ESC)");
+		assert.deepEqual(hitTestPicker(width - 4, 3 + 5 + 1, layout.geometry), { kind: "button", action: "insert" }, "底栏右端为 插入所选(ENTER)");
+		assert.ok(layout.lines[3 + 5]!.replace(/\x1b\[[0-9;]*m/g, "").includes("共 "), "状态行保留计数且无旧提示");
+		assert.ok(!layout.lines[3 + 5]!.includes("单击选中"), "默认操作说明提示已删除");
+		assert.ok(!layout.geometry.buttonRanges.some((b) => b.action === "up" || b.action === "drives"), "底栏已移除 [上一级] 与 [盘符] 按钮");
+		assert.ok(layout.lines[1]!.replace(/\x1b\[[0-9;]*m/g, "").includes("当前[位置]："), "路径行显示 当前[位置]：路径");
+		assert.deepEqual(hitTestPicker(layout.geometry.positionRange.start + 1, 1, layout.geometry), { kind: "button", action: "drives" }, "点击行内 [位置] 触发盘符视图");
+		assert.deepEqual(hitTestPicker(1, 1, layout.geometry), { kind: "none" }, "点击「当前」普通字不触发");
+		const insertBtn = layout.geometry.buttonRanges.find((b) => b.action === "insert")!;
+		assert.deepEqual(hitTestPicker(insertBtn.start, 3 + 5 + 1, layout.geometry), { kind: "button", action: "insert" });
+		assert.deepEqual(hitTestPicker(0, 0, layout.geometry), { kind: "none" });
+	}
+});
+
+test("editorLayoutMetrics 与折行长文本选区坐标：layoutWidth 扣 padding，折行后不偏列", () => {
+	// 纯几何校验（与 pi Editor.render 公式一致：58 内宽 - 2*2 padding = 54 折行宽）。
+	return import("../extensions/ui-style.modules/editor.ts").then(({ editorLayoutMetrics, sliceLogicalSelection }) => {
+		const m = editorLayoutMetrics(60);
+		assert.deepEqual(m, { innerWidth: 58, paddingX: 2, layoutWidth: 54, textStartOuter: 3 });
+		// 模拟 3 个视觉行（54/54/余数）的逻辑区间与选区拼接，首行选区终点与末行起点独立计算不错位。
+		const text = "sadfasd" + "f".repeat(120) + "ggg";
+		const lines = [text];
+		const slice = sliceLogicalSelection(lines, { line: 0, col: 6 }, { line: 0, col: 54 + 20 });
+		assert.equal(slice, text.slice(6, 74));
+		assert.equal(slice.length, 68);
+	});
+});
+
+test("模型弹窗纯函数：上弹位置紧贴状态栏上一行、列对齐与屏幕夹限、合并去重与命中", async () => {
+	const {
+		computeModelPopupPosition, mergePickerModels, buildModelPickerLayout, hitTestModelPicker,
+	} = await import("../extensions/ui-style.modules/model-picker.ts");
+
+	const p1 = computeModelPopupPosition({ row: 30, col: 4 }, 100, 40, 30, 40);
+	assert.equal(p1.row + p1.totalLines, 30, "弹窗下边框紧贴状态栏第 1 行（row=30）的上一行 29");
+	assert.equal(p1.col, 4, "列与模型名左边缘对齐");
+	assert.equal(p1.totalLines, p1.viewportRows + 4);
+
+	const pSmall = computeModelPopupPosition({ row: 30, col: 95 }, 100, 40, 3, 40);
+	assert.equal(pSmall.viewportRows, 3);
+	assert.equal(pSmall.totalLines, 7);
+	assert.ok(pSmall.col + pSmall.width <= 100, "靠右模型名弹出时也不超出终端右边缘");
+
+	const merged = mergePickerModels(
+		[{ model: { id: "a", provider: "p1" } }, { model: { id: "b", provider: "p2" } }],
+		[{ id: "a", provider: "p1" }, { id: "c", provider: "p3" }, { bad: true }],
+	);
+	assert.deepEqual(merged.map((m) => `${m.provider}/${m.id}`), ["p1/a", "p2/b", "p3/c"], "scoped 在前并按 provider/id 去重");
+
+	const models = ["m0", "m1", "m2", "m3"].map((id) => ({ id, provider: "prov" }));
+	const layout = buildModelPickerLayout({
+		width: 36, viewportRows: 3, query: "", models, currentKey: "prov/m1",
+		activeIndex: 1, scrollOffset: 0, busy: false, border: (t) => t,
+	});
+	assert.equal(layout.lines.length, 7);
+	for (const line of layout.lines) assert.equal(visibleWidth(line), 36);
+	assert.deepEqual(hitTestModelPicker(5, 1, layout.geometry), { kind: "none" }, "顶部搜索行不当模型项");
+	assert.deepEqual(hitTestModelPicker(5, 2, layout.geometry), { kind: "model", index: 0 });
+	assert.deepEqual(hitTestModelPicker(5, 4, layout.geometry), { kind: "model", index: 2 });
+	assert.deepEqual(hitTestModelPicker(5, 5, layout.geometry), { kind: "none" }, "底部状态行左侧不当作模型项或关闭按钮");
+});
+
+test("会话名原地编辑纯函数：过滤控制字符与 ANSI、码点安全光标与插删、提交/取消、光标窗口", async () => {
+	const { filterSessionNameInput, stepSessionDraft, windowSessionDraft } = await import("../extensions/ui-style.modules/statusline.ts");
+
+	assert.equal(filterSessionNameInput("a\x1b[31m红\x1b[0m\nb\tc\r"), "a红 b c ");
+	for (const [data, expected] of [["\r", "commit"], ["\x1b", "cancel"], ["\x03", "cancel"]] as const) {
+		const r = stepSessionDraft("abc", 3, data);
+		assert.equal(r.draft, "abc");
+		assert.equal(r.cursor, 3);
+		assert.equal(r.action, expected);
+	}
+	// emoji 代理对不被退格拆半（👋 为 2 个码元）：删掉 👋 后剩 "a"，光标在末尾。
+	const emoji = stepSessionDraft("a👋", 3, "\x7f");
+	assert.equal(emoji.draft, "a");
+	assert.equal(emoji.cursor, 1);
+	// 插入中文 + 左移 + 中间插入。
+	const ins = stepSessionDraft("ab", 2, "新");
+	const mid = stepSessionDraft(ins.draft, ins.cursor, "\x1b[D");
+	assert.equal(mid.draft, "ab新");
+	const inserted = stepSessionDraft(mid.draft, mid.cursor, "X");
+	assert.equal(inserted.draft, "abX新");
+	// 粘贴多行文本压成单行并剥色。
+	const pasted = stepSessionDraft("", 0, "\x1b[200~第一行\n第二\x1b[31m行\x1b[0m\x1b[201~");
+	assert.equal(pasted.draft, "第一行 第二行");
+	// Home / End 移动。
+	assert.equal(stepSessionDraft("abcd", 2, "\x01").cursor, 0);
+	assert.equal(stepSessionDraft("abcd", 2, "\x05").cursor, 4);
+
+	// 超长草稿的光标窗口：起点 + 片段长度精确覆盖原位置。
+	const long = "abcdefgh".repeat(20);
+	const win = windowSessionDraft(long, 80, 20);
+	const beforeLen = win.before.length;
+	assert.ok(win.startU16 >= 0 && win.startU16 + beforeLen === 80, "before 末尾恰为光标位置");
+	assert.ok(win.startU16 > 0, "长草稿光标处窗口左端前移");
+});
+
+test("formatFileInsertText：目录路径末尾补斜杠并正确加引号", async () => {
+	const { formatFileInsertText } = await import("../extensions/ui-style.modules/file-picker.ts");
+	assert.equal(formatFileInsertText("/w/src", "/w", true), "src/ ");
+	assert.equal(formatFileInsertText("/w/src/", "/w", true), "src/ ");
+	assert.equal(formatFileInsertText("/w/my dir", "/w", true), '"my dir/" ');
+	assert.equal(formatFileInsertText("/w/a.ts", "/w", false), "a.ts ");
+});
+
+test("driveRootCandidates：Windows 生成 A:\\ 到 Z:\\ 共 26 个盘根，非 Windows 兜底为 /", async () => {
+	const { driveRootCandidates } = await import("../extensions/ui-style.modules/file-picker.ts");
+	const win = driveRootCandidates("win32");
+	assert.equal(win.length, 26);
+	assert.equal(win[0], "A:\\");
+	assert.equal(win[2], "C:\\");
+	assert.equal(win[25], "Z:\\");
+	assert.deepEqual([...driveRootCandidates("linux")], ["/"]);
+	assert.deepEqual([...driveRootCandidates("darwin")], ["/"]);
+});
+
+test("文件选择：Windows 盘根与跨 UNC 共享、POSIX 反斜杠及 macOS 分解形式", async () => {
+	const { posix, win32 } = await import("node:path");
+	const { formatFileInsertText, filterDirEntries, buildPickerLayout } = await import("../extensions/ui-style.modules/file-picker.ts");
+	assert.equal(formatFileInsertText("C:\\", "C:\\", true, win32), "./ ");
+	assert.equal(formatFileInsertText("C:\\Work\\文 档", "c:\\work", true, win32), '"文 档/" ');
+	assert.equal(formatFileInsertText("D:\\", "C:\\work", true, win32), "D:/ ");
+	assert.equal(formatFileInsertText("\\\\host\\share2\\a", "\\\\host\\share1\\b", false, win32), "//host/share2/a ");
+	assert.equal(formatFileInsertText("/w/test\\a", "/w", false, posix), "test\\a ");
+	const name = "Re\u0301sume\u0301.txt";
+	const items = [{ name, path: "/w/" + name, kind: "file" as const }];
+	assert.equal(filterDirEntries(items, "RÉSUMÉ")[0]?.name, name);
+	assert.equal(formatFileInsertText(items[0]!.path, "/w", false, posix), name + " ");
+	const dirty = "a\n\x1b[31m";
+	const { lines } = buildPickerLayout({width: 50, viewportRows: 2, currentDir: dirty, query: "", activeIndex: 0, scrollOffset: 0, busy: false,
+		items: [{kind: "dir", name: "C:\\", path: "C:\\"}, {kind: "file", name: dirty, path: dirty}], selectedName: dirty, border: s => s });
+	assert.ok(!lines.some(line => line.includes("\n") || line.includes("\x1b[31m") || line.includes("C:\\/")));
+	assert.ok(lines[4]!.includes("\\x0a\\x1b"));
+});
+
+test("终端键盘协议：CSI-u / modifyOtherKeys 输入和快捷键按 Pi 原生口径处理", async () => {
+	const { classifyEditorSelectionInput } = await import("../extensions/ui-style.modules/editor.ts");
+	const { stepSessionDraft } = await import("../extensions/ui-style.modules/statusline.ts");
+	for (const key of ["\x1b[65u", "\x1b[27;2;65~"]) {
+		assert.equal(classifyEditorSelectionInput(key), "replace");
+		assert.equal(stepSessionDraft("", 0, key).draft, "A");
+	}
+	assert.equal(stepSessionDraft("draft", 5, "\x1b[99;5u").action, "cancel");
+	assert.equal(stepSessionDraft("draft", 5, "\x1b[97;5u").cursor, 0);
+	assert.equal(stepSessionDraft("draft", 0, "\x1b[101;5u").cursor, 5);
+});
+
+test("模型搜索过滤：多关键词与空格分词命中 id/provider；headerRows=0 位置开销为 3", async () => {
+	const { filterPickerModels, computeModelPopupPosition } = await import("../extensions/ui-style.modules/model-picker.ts");
+	const ms = [
+		{ id: "claude-opus-5", provider: "anthropic" },
+		{ id: "gpt-5.2", provider: "openai" },
+		{ id: "kimi-3", provider: "magpie" },
+	] as never[];
+	assert.equal(filterPickerModels(ms, "  ").length, 3);
+	assert.equal(filterPickerModels(ms, "OPUS anthropic").length, 1);
+	assert.equal(filterPickerModels(ms, "anthropic gpt").length, 0, "多关键词需同时满足");
+	assert.deepEqual(filterPickerModels(ms, "magpie").map((m: { id: string }) => m.id), ["kimi-3"]);
+	const p = computeModelPopupPosition({ row: 30, col: 4 }, 100, 40, 4, 30, 0);
+	assert.equal(p.viewportRows, 4);
+	assert.equal(p.totalLines, 7, "无搜索框时总高 = 4 + 3 开销");
+	assert.equal(p.row + p.totalLines, 30);
+});

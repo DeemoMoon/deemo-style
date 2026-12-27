@@ -10,9 +10,13 @@ import {
 	visibleWidth,
 	type Component,
 	type TUI,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
+import { claimPickerPress } from "./picker-coordinator.ts";
 import type {
 	ExtensionAPI,
+	ExtensionContext,
 	Theme,
 } from "@earendil-works/pi-coding-agent";
 import {
@@ -21,6 +25,7 @@ import {
 	chromeLine,
 	chromeSeparator,
 	PALETTE_BAD,
+	PALETTE_MUTED,
 	PALETTE_OK,
 	PALETTE_WARN,
 	RESET_FG,
@@ -87,6 +92,8 @@ class InfoBarWidget implements Component {
 	/** 本轮还没有真实 usage 时，用来顶上的“当前上下文大小”估算。 */
 	private readonly getEstimatedInput: () => number | undefined;
 	private readonly speedWaveFrame: () => string;
+	private readonly onOpenFiles?: () => void;
+	private paperclipRange: { start: number; end: number } | undefined;
 
 	constructor(
 		theme: Theme,
@@ -95,6 +102,7 @@ class InfoBarWidget implements Component {
 		turn: TurnStats,
 		getEstimatedInput: () => number | undefined,
 		speedWaveFrame: () => string,
+		onOpenFiles?: () => void,
 	) {
 		this.theme = theme;
 		this.tps = tps;
@@ -102,9 +110,25 @@ class InfoBarWidget implements Component {
 		this.turn = turn;
 		this.getEstimatedInput = getEstimatedInput;
 		this.speedWaveFrame = speedWaveFrame;
+		this.onOpenFiles = onOpenFiles;
 	}
 
 	invalidate(): void {}
+
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		if (!this.onOpenFiles || event.button !== "left") return undefined;
+		const range = this.paperclipRange;
+		if (!range || event.x < range.start || event.x >= range.end) return undefined;
+		if (event.type === "press") {
+			claimPickerPress("file");
+			return { handled: true };
+		}
+		if (event.type === "click") {
+			this.onOpenFiles();
+			return { handled: true, render: false };
+		}
+		return undefined;
+	}
 
 	dispose(): void {}
 
@@ -157,21 +181,37 @@ class InfoBarWidget implements Component {
 			`${elapsedIcon} ${this.currentElapsed()}`,
 		];
 
+		// 行首曲别针入口：热区宽度与渲染前缀同源（图标 + 后空格），窄屏放不下时安全隐藏。
+		const available = Math.max(0, width - CHROME_LEFT_PAD);
+		const rawPaperPrefix = this.onOpenFiles ? `${sgr(PALETTE_MUTED)}\uf0c6${RESET_FG}  ` : "";
+		const rawPaperWidth = visibleWidth(rawPaperPrefix);
+		const paperPrefix = rawPaperWidth > 0 && available >= rawPaperWidth ? rawPaperPrefix : "";
+		const paperWidth = visibleWidth(paperPrefix);
+		this.paperclipRange = paperWidth > 0
+			? { start: CHROME_LEFT_PAD, end: CHROME_LEFT_PAD + paperWidth }
+			: undefined;
+
 		// 优先显示完整输出计数；窄屏先缩写这一格，再走整行原有截断。
 		const sep = chromeSeparator(this.theme);
-		const available = Math.max(1, width - CHROME_LEFT_PAD);
+		const bodyBudget = Math.max(0, available - paperWidth);
 		let line = parts.join(sep);
-		if (hasOutput && visibleWidth(line) > available) {
+		if (hasOutput && visibleWidth(line) > bodyBudget) {
 			parts[1] = outputPart(formatTokens(Math.round(outputTotal)));
 			line = parts.join(sep);
 		}
-		const body = visibleWidth(line) > available ? truncateToWidth(line, available, "...") : line;
+		const body = bodyBudget > 0
+			? (visibleWidth(line) > bodyBudget ? truncateToWidth(line, bodyBudget, "...") : line)
+			: "";
 		// 整条加粗：行内的图标色序列只含前景复位（39），不会关掉加粗。
-		return [chromeLine(body)];
+		return [chromeLine(paperPrefix + body)];
 	}
 }
 
-export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void {
+export function setupInfoBar(
+	pi: ExtensionAPI,
+	onTui?: (tui: TUI) => void,
+	openFiles?: (ctx: ExtensionContext) => void,
+): void {
 	const tps = new TpsEstimator();
 	const task: TaskTimer = { startedAt: undefined, endedAt: undefined, running: false };
 	const turn: TurnStats = { input: 0, output: 0, hasUsage: false };
@@ -347,6 +387,7 @@ export function setupInfoBar(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void
 					turn,
 					() => contextTokens,
 					speedWave.frame,
+					openFiles ? () => openFiles(ctx) : undefined,
 				);
 			},
 			{ placement: "aboveEditor" },

@@ -1405,11 +1405,12 @@ test("信息条图标：双列沙漏随任务起止，按落沙阶段变色、�
 		assert.deepEqual([...new Set(plains.map(elapsedColumn))], [elapsedColumn(strip(idle))],
 			"从 -- 切到数字时，耗时文本起始列不变");
 
-		// 整行有分隔点 muted、速度档位色，以及沙漏的上/下两种阶段色。
+		// 整行有分隔点 muted、曲别针 PALETTE_MUTED、速度档位色，以及沙漏的上/下两种阶段色。
 		assert.deepEqual(
 			[...new Set(colors)].sort(),
 			[
 				theme.fg("muted", "").match(/\x1b\[38;2;\d+;\d+;\d+m/)?.[0] ?? "",
+				sgr(PALETTE_MUTED),
 				sgr(PALETTE_WARN),
 				sgr(PALETTE_SEARCH_INACTIVE),
 			].sort(),
@@ -6737,4 +6738,940 @@ test("openOverlay：浮窗宽度受终端列数限制", async () => {
 	for (const line of view!.render(resolved.width)) {
 		assert.ok(visibleWidth(line) <= resolved.width, `超宽：${line}`);
 	}
+});
+
+test("输入框鼠标划选：capture 接管拖拽、复制纯文本不带边框、Backspace 删选区、打字替换、Esc 取消与软折行", async () => {
+	const { RoundedEditor } = await import("../extensions/ui-style.modules/editor.ts");
+	const copied: string[] = [];
+	const tui = { requestRender() {}, terminal: { rows: 30, columns: 80 } };
+	const kb = { matches: () => false };
+	const editor = new RoundedEditor(tui, theme, kb, {
+		paintBash: (t: string) => t,
+		getThinkingLevel: () => "off",
+		copyText: async (t: string) => { copied.push(t); },
+	});
+	const mouse = (type: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({
+		type, button: "left", x, y, screenX: x, screenY: y, width: 60, height: 10,
+		shift: false, alt: false, ctrl: false, ...extra,
+	});
+
+	editor.setText("alpha beta\ngamma delta\nepsilon zeta");
+	const initial = editor.render(60).map((l) => strip(l));
+	assert.equal(initial[1]?.[3], "a", "正文首字符在第 4 列（索引 3）");
+	assert.equal(initial[2]?.[3], "g");
+
+	// 从 (0,0) 拖到第 3 逻辑行的 epsilon 末尾（col 7）。
+	const pressRes = editor.handleMouse(mouse("press", 3, 1)) as Record<string, unknown>;
+	assert.equal(pressRes?.handled, true);
+	assert.equal(pressRes?.capture, true, "正文按下必须 capture，绕过宿主全屏选区");
+	editor.handleMouse(mouse("drag", 10, 3));
+	editor.handleMouse(mouse("release", 10, 3));
+	await new Promise((r) => setImmediate(r));
+	assert.deepEqual(copied, ["alpha beta\ngamma delta\nepsilon"], "复制的多行是纯逻辑文本，不含框线/提示符");
+
+	const rawRendered = editor.render(60);
+	const highlighted = rawRendered.map((l) => strip(l));
+	assert.ok(editor.render(60).some((l) => l.includes("\x1b[7m")), "松手后选区反显高亮保留");
+	for (let i = 1; i <= 3; i += 1) {
+		const line = highlighted[i]!;
+		assert.ok(line.startsWith("│") && line.endsWith("│") && visibleWidth(rawRendered[i]!) === 60, "框线与总宽度不被选区破坏");
+	}
+	const rawHigh = rawRendered.find((l) => l.includes("\x1b[7m"))!;
+	assert.ok(strip(rawHigh.slice(0, rawHigh.indexOf("\x1b[7m"))).endsWith(" "), "左框线及提示符不在反显范围内");
+
+	// Backspace 删除选区 → 首行空 + 第三行后缀拼接。
+	editor.handleInput("\x7f");
+	assert.equal(editor.getText(), " zeta");
+	assert.ok(!editor.render(60).some((l) => l.includes("\x1b[7m")), "删除后选区高亮清除");
+
+	// 再划选一小段并直接打字替换。
+	editor.handleMouse(mouse("press", 4, 1)); // "zeta" 第 1 列（line0 索引 1）
+	editor.handleMouse(mouse("drag", 6, 1));  // 拖到索引 3
+	editor.handleMouse(mouse("release", 6, 1));
+	await new Promise((r) => setImmediate(r));
+	editor.handleInput("X");
+	assert.equal(editor.getText(), " Xta", "打字替换选中内容（真实插入走原生 Editor）");
+
+	// Esc 取消选区不改文本；单击定位光标并清选区。
+	editor.handleMouse(mouse("press", 1, 1));
+	editor.handleMouse(mouse("drag", 6, 1));
+	editor.handleMouse(mouse("release", 6, 1));
+	editor.handleInput("\x1b");
+	assert.equal(editor.getText(), " Xta");
+	assert.ok(!editor.render(60).some((l) => l.includes("\x1b[7m")), "Esc 只取消选区");
+
+	editor.handleMouse(mouse("press", 4, 1));
+	editor.handleMouse(mouse("drag", 8, 1));
+	editor.handleMouse(mouse("release", 8, 1));
+	editor.handleMouse(mouse("click", 5, 1, { clickCount: 1 }));
+	assert.ok(!editor.render(60).some((l) => l.includes("\x1b[7m")), "单击其它位置取消选区并定位光标");
+
+	// 软折行长逻辑行跨 visual rows 选择：复制结果不插入伪换行。
+	const longLine = "word ".repeat(40).trim();
+	editor.setText(longLine);
+	editor.render(30);
+	editor.handleMouse(mouse("press", 3, 1));
+	editor.handleMouse(mouse("drag", 20, 4));
+	editor.handleMouse(mouse("release", 20, 4));
+	await new Promise((r) => setImmediate(r));
+	const lastCopied = copied[copied.length - 1]!;
+	assert.ok(lastCopied.length > 10 && !lastCopied.includes("\n"), `软折行复制无伪换行：${JSON.stringify(lastCopied)}`);
+});
+
+test("信息条曲别针入口：行首渲染图标、点热区回调一次、点其它位置不触发", async () => {
+	const { setupInfoBar } = await import("../extensions/ui-style.modules/infobar.ts");
+	const { CHROME_LEFT_PAD } = await import("../extensions/ui-style.modules/theme.ts");
+	const handlers = new Map<string, Array<(...args: never[]) => unknown>>();
+	let widget: { render(w: number): string[]; handleMouse?(e: Record<string, unknown>): unknown } | undefined;
+	let clicks = 0;
+	const fakePi = {
+		on(ev: string, fn: (...args: never[]) => unknown) {
+			handlers.set(ev, [...(handlers.get(ev) ?? []), fn]);
+		},
+	};
+	setupInfoBar(fakePi as never, undefined, () => { clicks += 1; });
+	const ctx = {
+		mode: "tui",
+		cwd: "/tmp",
+		sessionManager: sessionManagerMock({ getSessionId: () => "picker-s", getBranch: () => [] }),
+		getContextUsage: () => undefined,
+		ui: {
+			theme,
+			setWidget(key: string, factory: unknown) {
+				if (key === "input-info-bar" && typeof factory === "function") widget = (factory as (t: unknown, th: unknown) => typeof widget)({ requestRender() {} }, theme);
+			},
+			setWorkingIndicator() {},
+			setWorkingMessage() {},
+		},
+	};
+	for (const h of handlers.get("session_start") ?? []) await h({ type: "session_start" } as never, ctx as never);
+	try {
+		assert.ok(widget, "信息条 widget 已创建");
+		const line = widget!.render(90)[0] ?? "";
+		assert.ok(strip(line).includes("\uf0c6"), "行首渲染 Nerd Font 曲别针图标");
+		const mk = (type: string, x: number) => ({ type, button: "left", x, y: 0, width: 90, height: 1 });
+		widget!.handleMouse!(mk("press", CHROME_LEFT_PAD + 1));
+		widget!.handleMouse!(mk("click", CHROME_LEFT_PAD + 1));
+		assert.equal(clicks, 1, "点击曲别针热区恰好触发一次");
+		widget!.handleMouse!(mk("press", 30));
+		widget!.handleMouse!(mk("click", 30));
+		assert.equal(clicks, 1, "点曲别针以外区域不触发文件弹窗");
+	} finally {
+		for (const h of handlers.get("session_shutdown") ?? []) await h({ type: "session_shutdown" } as never, ctx as never);
+	}
+});
+
+test("文件选择弹窗：懒加载、分层进入目录、单击选中/双击或 Enter 插入、搜索过滤与关闭释放", async () => {
+	const fs = await import("node:fs");
+	const os = await import("node:os");
+	const path = await import("node:path");
+	const { FilePickerView } = await import("../extensions/ui-style.modules/file-picker.ts");
+
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "deemo-picker-"));
+	fs.mkdirSync(path.join(tmp, ".git"));
+	fs.mkdirSync(path.join(tmp, "subA"));
+	fs.writeFileSync(path.join(tmp, "subA", "inner.ts"), "export {};\n");
+	fs.writeFileSync(path.join(tmp, "alpha.ts"), "a\n");
+	fs.writeFileSync(path.join(tmp, "my file.ts"), "b\n");
+
+	const waitIdle = async (view: InstanceType<typeof FilePickerView>) => {
+		for (let i = 0; i < 200; i += 1) {
+			const rows = view.render(70).map((l) => strip(l));
+			if (!rows.some((r) => r.includes("读取目录中"))) return rows;
+			await new Promise((r) => setTimeout(r, 5));
+		}
+		throw new Error("文件目录读取超时");
+	};
+	const click = (view: InstanceType<typeof FilePickerView>, x: number, y: number, clickCount = 1) => {
+		view.handleMouse({ type: "click", button: "left", x, y, screenX: x, screenY: y, width: 70, height: 12, clickCount } as never);
+	};
+
+	try {
+		// 1) 分层浏览：单击目录只选中不进入，双击目录才进入；单击文件只选中，Enter/双击文件插入。
+		const inserted: string[] = [];
+		let closes = 0;
+		const v1 = new FilePickerView({
+			cwd: tmp, theme, width: 70, viewportRows: 6,
+			onInsert: (t) => inserted.push(t), onClose: () => { closes += 1; }, requestRender() {},
+		});
+		const r0 = await waitIdle(v1);
+		assert.ok(r0.join("\n").includes("subA") && !r0.join("\n").includes(".git"), "只列当前层非 .git 条目");
+		assert.ok(r0[3]!.includes("..(返回上一层)"), "列表第 1 行固定显示 ..(返回上一层)");
+		assert.ok(r0[4]!.includes("subA"), "目录排在真实条目最前（紧跟 .. 之后）");
+		click(v1, 6, 4, 1); // 单击目录（y=3 是 ..，y=4 是 subA）
+		const rClickedDir = v1.render(70).map((l) => strip(l));
+		assert.ok(rClickedDir.some((l) => l.includes("已选：subA/")), `单击目录只选中并提示已选目录：${rClickedDir[3 + 6]}`);
+		assert.ok(rClickedDir.join("\n").includes("alpha.ts") && !rClickedDir.join("\n").includes("inner.ts"), "单击目录不进入子目录");
+		assert.deepEqual(inserted, []);
+		click(v1, 6, 4, 2); // 双击同一目录 → 打开目录
+		const rIn = await waitIdle(v1);
+		assert.ok(rIn[1]!.includes("subA") && rIn.some((l) => l.includes("inner.ts")), "双击目录进入子目录并列出 inner.ts");
+		assert.ok(rIn[3]!.includes("..(返回上一层)"));
+		assert.deepEqual(inserted, [], "进入目录不往输入区插文本");
+
+		// 点击列表首行 ..(返回上一层)（y=3）回根目录。
+		assert.ok(!rIn.join("\n").includes("[上一级]"), "底栏不再显示 [上一级]");
+		click(v1, 5, 3, 1);
+		await waitIdle(v1);
+		// 单击 alpha.ts（displayItems: ..=0, subA=1, alpha.ts=2 → 行 y = 3 + 2 = 5）。
+		click(v1, 8, 5, 1);
+		const rSel = v1.render(70).map((l) => strip(l));
+		assert.ok(rSel.some((l) => l.includes("已选：alpha.ts")), "单击文件只选中，不立即插入");
+		assert.deepEqual(inserted, []);
+		v1.handleInput("\r");
+		assert.deepEqual(inserted, ["alpha.ts "], "Enter 插入当前选中文件相对路径并附空格");
+		assert.equal(closes, 1, "Enter 插入后关闭一次");
+		v1.dispose(); // 宿主随后再调一次 dispose 必须幂等无副作用
+
+		// 2) 快速双击文件直接送入并关闭；含空格路径加引号。
+		const ins2: string[] = [];
+		let close2 = 0;
+		const v2 = new FilePickerView({
+			cwd: tmp, theme, width: 70, viewportRows: 6,
+			onInsert: (t) => ins2.push(t), onClose: () => { close2 += 1; }, requestRender() {},
+		});
+		await waitIdle(v2);
+		// displayItems 中 my file.ts 为 index 3（首行 .. 占 index 0）→ 行 y = 3 + 3 = 6
+		click(v2, 8, 6, 2);
+		assert.deepEqual(ins2, ['"my file.ts" '], "快速双击文件直接送入输入区且含空格路径加引号");
+		assert.equal(close2, 1);
+
+		// 3) 顶部键盘过滤 + Enter 插入；Esc 关闭不插入。
+		const ins3: string[] = [];
+		let close3 = 0;
+		const v3 = new FilePickerView({
+			cwd: tmp, theme, width: 70, viewportRows: 6,
+			onInsert: (t) => ins3.push(t), onClose: () => { close3 += 1; }, requestRender() {},
+		});
+		await waitIdle(v3);
+		for (const ch of ["m", "y", " "]) v3.handleInput(ch);
+		const rFilter = v3.render(70).map((l) => strip(l)).join("\n");
+		assert.ok(!rFilter.includes("alpha.ts"), `输入过滤词后列表只保留匹配文件：${rFilter}`);
+		v3.handleInput("\r");
+		assert.deepEqual(ins3, ['"my file.ts" '], "过滤后按 Enter 插入匹配到的文件");
+
+		// 4) 关闭后再触发输入/点击/再 dispose 均无副作用，资源已释放。
+		v3.handleInput("x");
+		click(v3, 6, 3, 2);
+		v3.dispose();
+		assert.equal(close3, 1, "关闭后 handleInput/handleMouse/dispose 不再触发重复关闭");
+		assert.equal(ins3.length, 1);
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+test("输入框折行长文本划选：按 layoutWidth（扣内边距）计算视觉行，选区与光标列不错位", async () => {
+	const { RoundedEditor, editorLayoutMetrics, sliceLogicalSelection } = await import("../extensions/ui-style.modules/editor.ts");
+	const { editorCursorPos } = await import("../extensions/ui-style.modules/pi-host.ts");
+	const copied: string[] = [];
+	const tui = { requestRender() {}, terminal: { rows: 36, columns: 80 } };
+	const editor = new RoundedEditor(tui, theme, { matches: () => false }, {
+		paintBash: (t: string) => t,
+		getThinkingLevel: () => "off",
+		copyText: async (t: string) => { copied.push(t); },
+	});
+	const text = "sadfasd" + "f".repeat(200) + "ggg";
+	editor.setText(text);
+	editor.render(80);
+	const m = editorLayoutMetrics(80);
+	const mouse = (type: string, x: number, y: number) => ({
+		type, button: "left", x, y, screenX: x, screenY: y, width: 80, height: 10,
+		shift: false, alt: false, ctrl: false,
+	});
+	// 首视觉行选锚点，拖到第 2 视觉行的 visual col = ex - textStartOuter。
+	const sx = 13, sy = 1;
+	const ex = 23, ey = 2;
+	editor.handleMouse(mouse("press", sx, sy));
+	editor.handleMouse(mouse("drag", ex, ey));
+	editor.handleMouse(mouse("release", ex, ey));
+	await new Promise((r) => setImmediate(r));
+	const { editorVisualRows } = await import("../extensions/ui-style.modules/pi-host.ts");
+	const vRows = editorVisualRows(editor, m.layoutWidth)!;
+	const cur = editorCursorPos(editor)!;
+	const expectedCursorCol = vRows[1]!.startCol + (ex - m.textStartOuter);
+	assert.equal(cur.col, expectedCursorCol, "光标逻辑列 = 第 2 视觉行起点 startCol + 鼠标列偏移");
+	const expected = sliceLogicalSelection([text], { line: 0, col: sx - m.textStartOuter }, { line: 0, col: expectedCursorCol });
+	assert.equal(copied[0], expected, "折行后复制子串起点与终点必须和光标逻辑列完全一致");
+	const row2 = editor.render(80)[2]!;
+	const lastInv = row2.lastIndexOf("\x1b[27m");
+	const firstInv = row2.indexOf("\x1b[7m");
+	assert.ok(firstInv > 0 && lastInv > firstInv);
+	const hlWidth = visibleWidth(row2.slice(firstInv, lastInv).replace(/\x1b\[[0-9;]*m/g, ""));
+	assert.equal(hlWidth, ex - m.textStartOuter, "第 2 视觉行反显高亮宽度恰等于光标在该视觉行的列偏移");
+});
+
+test("状态栏模型名点击：只有模型名热区触发并提供准确屏幕锚点", async () => {
+	const { setupStatusline } = await jiti.import(
+		fileURLToPath(new URL("../extensions/ui-style.modules/statusline.ts", import.meta.url)),
+	);
+	const localHandlers = new Map<string, Array<(...args: unknown[]) => unknown>>();
+	const pi = { on(ev: string, fn: (...args: unknown[]) => unknown) { localHandlers.set(ev, [...(localHandlers.get(ev) ?? []), fn]); }, getThinkingLevel: () => "off" };
+	const anchors: Array<{ row: number; col: number }> = [];
+	setupStatusline(pi as never, undefined, (_ctx, anchor) => { anchors.push(anchor); });
+	let footer: { render(w: number): string[]; handleMouse(e: Record<string, unknown>): unknown } | undefined;
+	const tui = { requestRender() {}, terminal: { rows: 40 } };
+	const footerData = { getGitBranch: () => "", getExtensionStatuses: () => new Map(), getAvailableProviderCount: () => 1, onBranchChange: () => () => {} };
+	const ctx = {
+		mode: "tui", cwd: "/tmp",
+		model: { id: "gpt-x", provider: "prov", contextWindow: 100_000 },
+		sessionManager: sessionManagerMock({ getSessionId: () => "mp-1" }),
+		getContextUsage: () => ({ tokens: 1000, contextWindow: 100_000, percent: 1 }),
+		ui: { theme, setFooter(factory: unknown) { footer = (factory as (t: unknown, th: unknown, fd: unknown) => typeof footer)(tui, theme, footerData); } },
+	};
+	try {
+		for (const h of localHandlers.get("session_start") ?? []) await h({ type: "session_start" }, ctx);
+		assert.ok(footer);
+		const line0 = strip(footer!.render(120)[0] ?? "");
+		const col = line0.indexOf("gpt-x(prov)");
+		assert.ok(col > 0, `状态栏首行应显示模型名：${line0}`);
+		// 模拟组件位于屏幕行 32、起始列 0
+		const base = { y: 0, height: 2, width: 120, screenX: col + 2, screenY: 32 };
+		const press = footer!.handleMouse({ ...base, type: "press", button: "left", x: col + 2 });
+		assert.ok(press && (press as { handled?: boolean }).handled);
+		footer!.handleMouse({ ...base, type: "click", button: "left", x: col + 2, clickCount: 1 });
+		assert.deepEqual(anchors, [{ row: 32, col }], "点击模型名传出的锚点 = 状态栏行屏幕行与模型名起始屏幕列");
+
+		const cacheCol = line0.indexOf("Cache");
+		footer!.handleMouse({ type: "click", button: "left", x: cacheCol, y: 0, screenX: cacheCol, screenY: 32, width: 120, height: 2 });
+		footer!.handleMouse({ type: "click", button: "left", x: col + 2, y: 1, screenX: col + 2, screenY: 33, width: 120, height: 2 });
+		assert.equal(anchors.length, 1, "点击 Cache 或第二行不触发模型选择");
+	} finally {
+		for (const h of localHandlers.get("session_shutdown") ?? []) await h({ type: "session_shutdown" }, ctx);
+	}
+});
+
+test("模型选择弹窗：滚轮移动高亮、单击成功切换关窗、无凭据失败保留弹窗提示、当前模型直接关窗", async () => {
+	const { ModelPickerView } = await import("../extensions/ui-style.modules/model-picker.ts");
+	const models = ["m0", "m1", "m2"].map((id) => ({ id, provider: "prov", contextWindow: 1000, maxTokens: 100 })) as never[];
+	const flush = () => new Promise((r) => setTimeout(r, 5));
+
+	// 成功路径：当前是 m1（index 1，默认高亮 m1），滚轮下移到 m2，再单击 m2 立即调用 choose 并关闭。
+	let closes = 0;
+	const chosen: string[] = [];
+	const v1 = new ModelPickerView({
+		models, currentKey: "prov/m1", theme, width: 40, viewportRows: 5,
+		choose: async (m) => { chosen.push(m.id); return true; },
+		onClose: () => { closes += 1; }, requestRender() {},
+	});
+	v1.handleMouse({ type: "wheel", button: 65, wheelDelta: 1, x: 3, y: 2, width: 40, height: 8 } as never);
+	// 滚轮后 activeIndex=2（m2），搜索行占 y=1，模型行从 y=2 起 → 高亮行 outer y=4
+	const rowText = v1.render(40).map((l) => strip(l));
+	assert.ok(rowText[4]!.includes("m2(prov)"), "滚轮移动高亮到 m2");
+	v1.handleMouse({ type: "click", button: "left", x: 5, y: 4, width: 40, height: 8, clickCount: 1 } as never);
+	await flush();
+	assert.deepEqual(chosen, ["m2"]);
+	assert.equal(closes, 1, "切换成功立即关窗一次");
+
+	// 失败路径：choose 返回 false → 弹窗保留并显示错误，之后点当前模型直接关闭不调 choose。
+	const v2 = new ModelPickerView({
+		models, currentKey: "prov/m1", theme, width: 46, viewportRows: 5,
+		choose: async () => false, onClose: () => { closes += 1; }, requestRender() {},
+	});
+	// 单击 m0（index 0 → 模型行从 y=2 起）
+	v2.handleMouse({ type: "click", button: "left", x: 5, y: 2, width: 46, height: 8, clickCount: 1 } as never);
+	await flush();
+	assert.ok(v2.render(46).some((l) => strip(l).includes("未配置凭据")), "切换失败底行提示未配置凭据");
+	assert.equal(closes, 1, "切换失败不关窗");
+	// 点 m1（当前模型 index 1 → y=3）→ 直接关闭且不再切换
+	v2.handleMouse({ type: "click", button: "left", x: 5, y: 3, width: 46, height: 8, clickCount: 1 } as never);
+	await flush();
+	assert.equal(closes, 2, "点击当前模型直接关闭弹窗");
+});
+
+test("模型弹窗：底栏 [关闭] 按钮鼠标点击与 Esc/Ctrl+C 直接由组件 handleInput 关闭", async () => {
+	const { ModelPickerView, buildModelPickerLayout, hitTestModelPicker } = await import("../extensions/ui-style.modules/model-picker.ts");
+	const models = [{ id: "m1", provider: "prov" }] as never[];
+	let closes = 0;
+	const v = new ModelPickerView({
+		models, currentKey: "prov/m1", theme, width: 40, viewportRows: 4,
+		choose: async () => true, onClose: () => { closes += 1; }, requestRender() {},
+	});
+	v.render(40);
+	const built = buildModelPickerLayout({ width: 40, viewportRows: 4, query: "", models, currentKey: "prov/m1", activeIndex: 0, scrollOffset: 0, busy: false, border: (t) => t });
+	const btn = built.geometry.closeRange;
+	const clickRow = 4 + 2; // viewportRows + 2 = 6 是底部状态行（搜索行占了 y=1）
+	assert.deepEqual(hitTestModelPicker(btn.start + 1, clickRow, built.geometry), { kind: "close" });
+	v.handleMouse({ type: "click", button: "left", x: btn.start + 1, y: clickRow, width: 40, height: 7, clickCount: 1 } as never);
+	assert.equal(closes, 1, "点击底栏 [关闭] 立即关闭一次");
+
+	const v2 = new ModelPickerView({
+		models, currentKey: "prov/m1", theme, width: 40, viewportRows: 4,
+		choose: async () => true, onClose: () => { closes += 1; }, requestRender() {},
+	});
+	v2.handleInput("\x1b");
+	assert.equal(closes, 2, "组件 handleInput 收到 Esc 直接关闭");
+	const v3 = new ModelPickerView({
+		models, currentKey: "prov/m1", theme, width: 40, viewportRows: 4,
+		choose: async () => true, onClose: () => { closes += 1; }, requestRender() {},
+	});
+	v3.handleInput("\x03");
+	assert.equal(closes, 3, "组件 handleInput 收到 Ctrl+C 直接关闭");
+});
+
+test("状态栏会话名原地编辑：点击会话名取焦点、打字/退格、Enter 改名并即时刷新且归还焦点，Esc/Ctrl+C 取消", async () => {
+	const { setupStatusline } = await jiti.import(
+		fileURLToPath(new URL("../extensions/ui-style.modules/statusline.ts", import.meta.url)),
+	);
+	const localHandlers = new Map<string, Array<(...args: unknown[]) => unknown>>();
+	let storedName: string | undefined = "旧名字";
+	const setNameCalls: string[] = [];
+	const pi = {
+		on(ev: string, fn: (...args: unknown[]) => unknown) {
+			localHandlers.set(ev, [...(localHandlers.get(ev) ?? []), fn]);
+		},
+		getThinkingLevel: () => "off",
+		setSessionName(name: string) {
+			setNameCalls.push(name);
+			storedName = name.replace(/[\r\n]+/g, " ").trim() || undefined;
+			for (const h of localHandlers.get("session_info_changed") ?? []) h({ type: "session_info_changed", name: storedName });
+		},
+	};
+	setupStatusline(pi as never);
+	const editorComp = { focused: true, render: () => [""], handleInput() {} };
+	let focusedComp: unknown = editorComp;
+	const tui = {
+		requestRender() {},
+		terminal: { rows: 40, columns: 120 },
+		getFocusedComponent: () => focusedComp,
+		setFocus(c: unknown) {
+			if (focusedComp && typeof focusedComp === "object") (focusedComp as { focused: boolean }).focused = false;
+			focusedComp = c;
+			if (focusedComp && typeof focusedComp === "object") (focusedComp as { focused: boolean }).focused = true;
+		},
+	};
+	let footer: {
+		render(w: number): string[];
+		handleMouse(e: Record<string, unknown>): unknown;
+		handleInput(d: string): void;
+		focused: boolean;
+		capturesViewportInput: boolean;
+		dispose(): void;
+	} | undefined;
+	const footerData = { getGitBranch: () => "main", getExtensionStatuses: () => new Map(), getAvailableProviderCount: () => 1, onBranchChange: () => () => {} };
+	const sessionManager = sessionManagerMock({ getSessionId: () => "rn-1", getSessionName: () => storedName });
+	const ctx = {
+		mode: "tui", cwd: "/tmp",
+		model: { id: "gpt-x", provider: "prov", contextWindow: 100_000 },
+		sessionManager, getContextUsage: () => ({ tokens: 10, contextWindow: 100_000, percent: 1 }),
+		ui: { theme, setFooter(factory: unknown) { footer = (factory as (t: unknown, th: unknown, fd: unknown) => typeof footer)(tui, theme, footerData); } },
+	};
+	try {
+		for (const h of localHandlers.get("session_start") ?? []) await h({ type: "session_start" }, ctx);
+		assert.ok(footer);
+		const line1 = footer!.render(120)[1] ?? "";
+		assert.ok(strip(line1).includes("旧名字"));
+		const nameCol = strip(line1).indexOf("旧名字");
+
+		// 点击第 2 行 git 分支位置不应进入编辑。
+		const gitCol = strip(line1).indexOf("main");
+		footer!.handleMouse({ type: "click", button: "left", x: gitCol + 1, y: 1, screenX: gitCol + 1, screenY: 31, width: 120, height: 2 });
+		assert.equal(footer!.capturesViewportInput, false, "点 git 不进入会话名编辑");
+
+		// 点击会话名热区进入编辑并拿到焦点。
+		footer!.handleMouse({ type: "press", button: "left", x: nameCol + 1, y: 1, screenX: nameCol + 1, screenY: 31, width: 120, height: 2 });
+		footer!.handleMouse({ type: "click", button: "left", x: nameCol + 1, y: 1, screenX: nameCol + 1, screenY: 31, width: 120, height: 2 });
+		assert.equal(footer!.focused, true, "编辑态获得焦点");
+		assert.equal(footer!.capturesViewportInput, true, "编辑态拦截视口按键");
+		assert.equal(focusedComp, footer);
+
+		// 全选太复杂不需要：末尾追加 "-新"，再退格一次。
+		footer!.handleInput("-新");
+		footer!.handleInput("\x7f");
+		assert.ok(strip(footer!.render(120)[1]!).includes("旧名字-"), `编辑中显示草稿：${strip(footer!.render(120)[1]!)}`);
+		footer!.handleInput("\r");
+		assert.deepEqual(setNameCalls, ["旧名字-"]);
+		assert.equal(storedName, "旧名字-");
+		assert.ok(strip(footer!.render(120)[1]!).includes("旧名字-"), "Enter 后状态栏立即显示新名字（不等下一条消息）");
+		assert.equal(focusedComp, editorComp, "提交后焦点还给原输入框组件");
+
+		// 再点会话名，输入后按 Esc → 不保存。
+		const line1b = strip(footer!.render(120)[1]!);
+		const c2 = line1b.indexOf("旧名字-");
+		footer!.handleMouse({ type: "click", button: "left", x: c2 + 1, y: 1, screenX: c2 + 1, screenY: 31, width: 120, height: 2 });
+		assert.equal(footer!.editingName === true || footer!.capturesViewportInput, true);
+		footer!.handleInput("X");
+		footer!.handleInput("\x1b");
+		assert.deepEqual(setNameCalls, ["旧名字-"], "Esc 不调用 setSessionName");
+		assert.equal(focusedComp, editorComp);
+		assert.equal(storedName, "旧名字-");
+
+		// Ctrl+C 取消也不调用 setSessionName、不抛给宿主中断。
+		footer!.handleMouse({ type: "click", button: "left", x: c2 + 1, y: 1, screenX: c2 + 1, screenY: 31, width: 120, height: 2 });
+		footer!.handleInput("\x03");
+		assert.deepEqual(setNameCalls, ["旧名字-"]);
+		assert.equal(focusedComp, editorComp);
+	} finally {
+		for (const h of localHandlers.get("session_shutdown") ?? []) await h({ type: "session_shutdown" }, ctx);
+	}
+});
+
+test("文件选择弹窗滚轮：像模型列表一样滚轮移动高亮选中目录/文件、视口跟随、Enter 生效", async () => {
+	const fs = await import("node:fs");
+	const os = await import("node:os");
+	const path = await import("node:path");
+	const { FilePickerView } = await import("../extensions/ui-style.modules/file-picker.ts");
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "deemo-wheel-sel-"));
+	fs.mkdirSync(path.join(tmp, "dirA"));
+	fs.mkdirSync(path.join(tmp, "dirB"));
+	fs.writeFileSync(path.join(tmp, "dirB", "inside.txt"), "x\n");
+	for (let i = 0; i < 10; i += 1) fs.writeFileSync(path.join(tmp, `f${String(i).padStart(2, "0")}.txt`), "x\n");
+	const waitIdle = async (v: InstanceType<typeof FilePickerView>) => {
+		for (let i = 0; i < 200; i += 1) {
+			const r = v.render(70).map((l) => strip(l));
+			if (!r.some((x) => x.includes("读取目录中"))) return r;
+			await new Promise((r) => setTimeout(r, 5));
+		}
+		throw new Error("读取超时");
+	};
+	const wheel = (v: InstanceType<typeof FilePickerView>, down: boolean) =>
+		v.handleMouse({ type: "wheel", button: down ? 65 : 64, wheelDelta: down ? 1 : -1, x: 10, y: 4, width: 70, height: 12 } as never);
+
+	try {
+		// 1) 滚轮依次经过目录与文件，高亮与「已选」同步，越界时视口跟随滚动；也可滚回首行 ..
+		const ins1: string[] = [];
+		let close1 = 0;
+		const v1 = new FilePickerView({
+			cwd: tmp, theme, width: 70, viewportRows: 4,
+			onInsert: (t) => ins1.push(t), onClose: () => { close1 += 1; }, requestRender() {},
+		});
+		await waitIdle(v1);
+		const hlLine = () => strip(v1.render(70).find((l) => l.includes("\x1b[7m")) ?? "");
+		assert.ok(v1.render(70)[3]!.includes("..(返回上一层)"), "首行固定是 ..");
+		assert.ok(hlLine().includes("dirA"), "初始默认高亮第一个真实条目 dirA（不误落在 ..）");
+		wheel(v1, false); // 向上滚到 index 0 的 ..
+		assert.ok(hlLine().includes("..(返回上一层)"), "滚轮可滚到首行 .. 选中它");
+		wheel(v1, true); // index 1 -> dirA
+		wheel(v1, true); // index 2 -> dirB
+		assert.ok(hlLine().includes("dirB"), "向下滚两下高亮到目录 dirB");
+		assert.ok(strip(v1.render(70)[3 + 4]!).includes("已选：dirB/"), "选中目录显示已选目录");
+		wheel(v1, true); // index 3 -> f00.txt
+		wheel(v1, true); // index 4 -> f01.txt
+		wheel(v1, true); // index 5 -> f02.txt（越过 4 行视口底部，视口跟随滚动）
+		const rAfter = v1.render(70).map((l) => strip(l));
+		assert.ok(hlLine().includes("f02.txt"), "滚轮最终选中 f02.txt");
+		assert.ok(rAfter[3 + 4]!.includes("/13"), `范围计数总数包含首行 .. 共 13 行：${rAfter[3 + 4]}`);
+		v1.handleInput("\r");
+		assert.deepEqual(ins1, ["f02.txt "], "滚轮选中文件后 Enter 直接插入");
+		assert.equal(close1, 1);
+
+		// 2) 滚轮选中目录后按 Enter → 进入该目录而不是插入路径。
+		const ins2: string[] = [];
+		const v2 = new FilePickerView({
+			cwd: tmp, theme, width: 70, viewportRows: 4,
+			onInsert: (t) => ins2.push(t), onClose() {}, requestRender() {},
+		});
+		await waitIdle(v2);
+		wheel(v2, true); // 移到目录 dirB
+		v2.handleInput("\r");
+		const rIn = await waitIdle(v2);
+		assert.ok(rIn[1]!.includes("dirB") && rIn.some((l) => l.includes("inside.txt")), "滚轮选中目录 + Enter 进入子目录");
+		assert.deepEqual(ins2, [], "进入目录不插入文件路径");
+		v2.dispose();
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+test("文件弹窗 [插入所选] 按钮：选中目录也生效插入目录路径并关闭，选中文件插文件路径", async () => {
+	const fs = await import("node:fs");
+	const os = await import("node:os");
+	const path = await import("node:path");
+	const { FilePickerView, buildPickerLayout, hitTestPicker } = await import("../extensions/ui-style.modules/file-picker.ts");
+	const { visibleWidth } = await import("@earendil-works/pi-tui");
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "deemo-insbtn-"));
+	fs.mkdirSync(path.join(tmp, "subA"));
+	fs.writeFileSync(path.join(tmp, "a.ts"), "x\n");
+	try {
+		const ins: string[] = [];
+		let closes = 0;
+		const view = new FilePickerView({
+			cwd: tmp, theme, width: 70, viewportRows: 6,
+			onInsert: (t) => ins.push(t), onClose: () => { closes += 1; }, requestRender() {},
+		});
+		for (let i = 0; i < 200; i += 1) {
+			const r = view.render(70).map((l) => strip(l));
+			if (!r.some((x) => x.includes("读取目录中"))) break;
+			await new Promise((r) => setTimeout(r, 5));
+		}
+		// 计算 [插入所选] 按钮热区中心（buttonRanges 与条目内容无关）。
+		const layout = buildPickerLayout({ width: 70, viewportRows: 6, currentDir: tmp, query: "", items: [], activeIndex: 0, scrollOffset: 0, busy: false, border: (t) => t });
+		const btn = layout.geometry.buttonRanges.find((b) => b.action === "insert")!;
+		const bx = Math.floor((btn.start + btn.end - 1) / 2);
+		const by = 3 + 6 + 1; // 按钮行
+		assert.deepEqual(hitTestPicker(bx, by, layout.geometry), { kind: "button", action: "insert" });
+
+		// 初始高亮就是第一个目录 subA，直接点 [插入所选] → 插入 subA/ 并关闭。
+		view.handleMouse({ type: "click", button: "left", x: bx, y: by, width: 70, height: 12, clickCount: 1 } as never);
+		assert.deepEqual(ins, ["subA/ "], "[插入所选] 对目录生效，插入带斜杠目录路径");
+		assert.equal(closes, 1, "目录插入后关闭弹窗一次");
+
+		// 选中文件 a.ts（displayItems index 2，首行 .. 占 0）→ 行 y = 5，单击选中后点 [插入所选]。
+		const insFile: string[] = [];
+		const view2 = new FilePickerView({
+			cwd: tmp, theme, width: 70, viewportRows: 6,
+			onInsert: (t) => insFile.push(t), onClose: () => { closes += 1; }, requestRender() {},
+		});
+		for (let i = 0; i < 200; i += 1) {
+			const r = view2.render(70).map((l) => strip(l));
+			if (!r.some((x) => x.includes("读取目录中"))) break;
+			await new Promise((r) => setTimeout(r, 5));
+		}
+		view2.handleMouse({ type: "click", button: "left", x: 8, y: 5, width: 70, height: 12, clickCount: 1 } as never);
+		view2.handleMouse({ type: "click", button: "left", x: bx, y: by, width: 70, height: 12, clickCount: 1 } as never);
+		assert.deepEqual(insFile, ["a.ts "], "[插入所选] 对选中文件插入文件路径");
+		assert.equal(closes, 2);
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+test("文件弹窗 [盘符] 入口：盘符视图只列盘符、单击盘符立即切盘、可返回原目录", async () => {
+	const fs = await import("node:fs");
+	const os = await import("node:os");
+	const path = await import("node:path");
+	const { FilePickerView, buildPickerLayout } = await import("../extensions/ui-style.modules/file-picker.ts");
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "deemo-drives-"));
+	const driveC = path.join(tmp, "C-drive"); fs.mkdirSync(driveC);
+	const driveD = path.join(tmp, "D-drive"); fs.mkdirSync(driveD);
+	fs.writeFileSync(path.join(driveC, "c-file.txt"), "c\n");
+	fs.writeFileSync(path.join(driveD, "d-file.txt"), "d\n");
+	const btnGeom = buildPickerLayout({ width: 76, viewportRows: 6, currentDir: driveC, query: "", items: [], activeIndex: 0, scrollOffset: 0, busy: false, border: (t) => t }).geometry;
+	const posRange = btnGeom.positionRange;
+	const clickPosition = (v: InstanceType<typeof FilePickerView>) => {
+		v.handleMouse({ type: "click", button: "left", x: Math.floor((posRange.start + posRange.end) / 2), y: 1, width: 76, height: 12, clickCount: 1 } as never);
+	};
+	const clickBtn = (v: InstanceType<typeof FilePickerView>, btn: { start: number; end: number }) => {
+		v.handleMouse({ type: "click", button: "left", x: Math.floor((btn.start + btn.end) / 2), y: 3 + 6 + 1, width: 76, height: 12, clickCount: 1 } as never);
+	};
+	const waitUntil = async (pred: () => boolean) => {
+		for (let i = 0; i < 200; i += 1) {
+			if (pred()) return;
+			await new Promise((r) => setTimeout(r, 5));
+		}
+		throw new Error("等待超时");
+	};
+	try {
+		const view = new FilePickerView({
+			cwd: driveC, theme, width: 76, viewportRows: 6,
+			onInsert() {}, onClose() {}, requestRender() {},
+			discoverDrives: async () => [driveC, driveD],
+		});
+		await waitUntil(() => !view.render(76).some((l) => strip(l).includes("读取目录中")));
+
+		// 打开盘符视图
+		clickPosition(view);
+		await waitUntil(() => view.render(76).some((l) => strip(l).includes("当前[位置]：盘符列表")));
+		const drivesRows = view.render(76).map((l) => strip(l));
+		assert.ok(drivesRows.some((l) => l.includes("C-drive")) && drivesRows.some((l) => l.includes("D-drive")), "列出两个盘符根");
+		assert.ok(!drivesRows.some((l) => l.includes("c-file.txt")), "盘符视图只列盘符不列原目录文件");
+
+		// 单击第 2 个盘（displayItems 中 ..=0、driveC=1、driveD=2 → 行 y=5）→ 立即切换到 D-drive
+		view.handleMouse({ type: "click", button: "left", x: 12, y: 5, width: 76, height: 12, clickCount: 1 } as never);
+		await waitUntil(() => view.render(76).some((l) => strip(l).includes("d-file.txt")));
+		assert.ok(view.render(76).some((l) => strip(l).includes("d-file.txt")), "单击盘符立即切入该盘目录");
+
+		// 再点 [盘符] 进入盘符视图，然后点首行 ..(返回上一层) 返回之前目录（D-drive）
+		clickPosition(view);
+		await waitUntil(() => view.render(76).some((l) => strip(l).includes("当前[位置]：盘符列表")));
+		assert.ok(view.render(76)[3]!.includes("..(返回上一层)"));
+		view.handleMouse({ type: "click", button: "left", x: 5, y: 3, width: 76, height: 12, clickCount: 1 } as never);
+		await waitUntil(() => view.render(76).some((l) => strip(l).includes("d-file.txt")));
+		assert.ok(view.render(76).some((l) => strip(l).includes("d-file.txt")), "从盘符视图返回进入前目录");
+
+		// 盘符视图内 [插入所选] 不列主目录：dispose 清理干净
+		view.dispose();
+		assert.ok(!view.render(76).some((l) => strip(l).includes("d-file.txt")), "dispose 后清空条目");
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+test("模型选择弹窗搜索：打字过滤后 Enter 或单击切换目标模型，无匹配不触发切换", async () => {
+	const { ModelPickerView } = await import("../extensions/ui-style.modules/model-picker.ts");
+	const models = [
+		{ id: "gpt-4o", provider: "openai" },
+		{ id: "claude-opus-5", provider: "anthropic" },
+		{ id: "gpt-5.2", provider: "openai" },
+	] as never[];
+	const flush = () => new Promise((r) => setTimeout(r, 5));
+	let closes = 0;
+	const chosen: string[] = [];
+	const view = new ModelPickerView({
+		models, currentKey: "openai/gpt-4o", theme, width: 44, viewportRows: 5,
+		choose: async (m) => { chosen.push(m.id); return true; },
+		onClose: () => { closes += 1; }, requestRender() {},
+	});
+	view.render(44);
+	// 输入 "5.2" → 只匹配 gpt-5.2，按 Enter 直接切换它（当前默认高亮是过滤后 index 0）
+	for (const ch of ["5", ".", "2"]) view.handleInput(ch);
+	const filteredText = view.render(44).map((l) => strip(l));
+	assert.ok(filteredText.some((l) => l.includes("gpt-5.2")) && !filteredText.some((l) => l.includes("claude-opus")), `列表只剩匹配模型：${filteredText.join(" | ")}`);
+	view.handleInput("\r");
+	await flush();
+	assert.deepEqual(chosen, ["gpt-5.2"], "搜索后 Enter 直接切换过滤出的模型");
+	assert.equal(closes, 1);
+
+	// 搜索无匹配时按 Enter 不报错也不切换。
+	const view2 = new ModelPickerView({
+		models, currentKey: "openai/gpt-4o", theme, width: 44, viewportRows: 5,
+		choose: async (m) => { chosen.push(m.id); return true; },
+		onClose: () => { closes += 1; }, requestRender() {},
+	});
+	for (const ch of "zzzz") view2.handleInput(ch);
+	assert.ok(view2.render(44).some((l) => strip(l).includes("无匹配模型")), "无匹配时列表提示无匹配模型");
+	view2.handleInput("\r");
+	await flush();
+	assert.equal(chosen.length, 1, "无匹配 Enter 不切换");
+	assert.equal(closes, 1);
+});
+
+test("思考等级点选：ThinkingPickerView 单击切换并关窗、点当前档位或 Esc 直接关闭；状态栏思考文字有独立点击热区", async () => {
+	const { ThinkingPickerView } = await import("../extensions/ui-style.modules/thinking-picker.ts");
+	const chosen: string[] = [];
+	let closes = 0;
+	const levels = ["off", "low", "medium", "high"];
+	const view = new ThinkingPickerView({
+		levels, currentLevel: "off", theme, width: 28, viewportRows: 4,
+		choose: (l) => chosen.push(l), onClose: () => { closes += 1; }, requestRender() {},
+	});
+	view.render(28);
+	// 单击 high（index 3 → outer y = 1 + 3 = 4）
+	view.handleMouse({ type: "click", button: "left", x: 5, y: 4, width: 28, height: 7, clickCount: 1 } as never);
+	assert.deepEqual(chosen, ["high"], "单击档位立即调用 choose");
+	assert.equal(closes, 1, "选择后关窗");
+	view.dispose();
+
+	// 点当前档位直接关窗不改档位
+	const view2 = new ThinkingPickerView({
+		levels, currentLevel: "off", theme, width: 28, viewportRows: 4,
+		choose: (l) => chosen.push(l), onClose: () => { closes += 1; }, requestRender() {},
+	});
+	view2.render(28);
+	view2.handleMouse({ type: "click", button: "left", x: 5, y: 1, width: 28, height: 7, clickCount: 1 } as never);
+	assert.deepEqual(chosen, ["high"], "点当前档位不重复 setThinkingLevel");
+	assert.equal(closes, 2);
+
+	// 滚轮移动到 medium 后 Enter 切换
+	const view3 = new ThinkingPickerView({
+		levels, currentLevel: "off", theme, width: 28, viewportRows: 4,
+		choose: (l) => chosen.push(l), onClose: () => { closes += 1; }, requestRender() {},
+	});
+	for (let i = 0; i < 2; i += 1) view3.handleMouse({ type: "wheel", button: 65, wheelDelta: 1, x: 5, y: 2, width: 28, height: 7 } as never);
+	view3.handleInput("\r");
+	assert.deepEqual(chosen, ["high", "medium"], "滚轮移动后 Enter 选中对应档位");
+
+	// 状态栏第 1 行思考文字热区独立于模型名热区
+	const { setupStatusline } = await jiti.import(
+		fileURLToPath(new URL("../extensions/ui-style.modules/statusline.ts", import.meta.url)),
+	);
+	const localHandlers = new Map<string, Array<(...args: unknown[]) => unknown>>();
+	const pi = { on(ev: string, fn: (...args: unknown[]) => unknown) { localHandlers.set(ev, [...(localHandlers.get(ev) ?? []), fn]); }, getThinkingLevel: () => "medium" };
+	const mAnchors: unknown[] = [], tAnchors: unknown[] = [];
+	setupStatusline(pi as never, undefined, (_c, a) => { mAnchors.push(a); }, (_c, a) => { tAnchors.push(a); });
+	let footer: { render(w: number): string[]; handleMouse(e: Record<string, unknown>): unknown } | undefined;
+	const footerData = { getGitBranch: () => "", getExtensionStatuses: () => new Map(), getAvailableProviderCount: () => 1, onBranchChange: () => () => {} };
+	const ctx = {
+		mode: "tui", cwd: "/tmp", model: { id: "gpt-x", provider: "prov", contextWindow: 1000 },
+		sessionManager: sessionManagerMock({ getSessionId: () => "th-1" }), getContextUsage: () => undefined,
+		ui: { theme, setFooter(f: unknown) { footer = (f as (t: unknown, th: unknown, fd: unknown) => typeof footer)({ requestRender() {}, terminal: { rows: 40 } }, theme, footerData); } },
+	};
+	try {
+		for (const h of localHandlers.get("session_start") ?? []) await h({ type: "session_start" }, ctx);
+		const l0 = strip(footer!.render(120)[0]!);
+		const modelCol = l0.indexOf("gpt-x(prov)");
+		const thinkCol = l0.indexOf("medium");
+		assert.ok(modelCol >= 0 && thinkCol > modelCol, `状态栏应显示模型与思考档位：${l0}`);
+		footer!.handleMouse({ type: "click", button: "left", x: thinkCol + 1, y: 0, screenX: thinkCol + 1, screenY: 38, width: 120, height: 2 });
+		assert.equal(tAnchors.length, 1, "点思考文字触发思考弹窗锚点");
+		assert.equal(mAnchors.length, 0, "点思考文字不触发模型弹窗");
+		footer!.handleMouse({ type: "click", button: "left", x: modelCol + 1, y: 0, screenX: modelCol + 1, screenY: 38, width: 120, height: 2 });
+		assert.equal(mAnchors.length, 1, "点模型名仍触发模型弹窗");
+		assert.equal(tAnchors.length, 1, "点模型名不触发思考弹窗");
+	} finally {
+		for (const h of localHandlers.get("session_shutdown") ?? []) await h({ type: "session_shutdown" }, ctx);
+	}
+});
+
+test("选择弹窗互斥协调器与底栏提示：打开 B 先关 A、迟到注销不误清 B、底行只显示点击切换", async () => {
+	const { togglePicker } = await import("../extensions/ui-style.modules/picker-coordinator.ts");
+	const { buildModelPickerLayout } = await import("../extensions/ui-style.modules/model-picker.ts");
+	const { buildThinkingPickerLayout } = await import("../extensions/ui-style.modules/thinking-picker.ts");
+
+	const calls: string[] = [];
+	let reset!: () => void;
+	const ctx = {
+		mode: "tui",
+		ui: {
+			custom: (factory: Function) => new Promise<void>((done) => {
+				const view = factory({ terminal: { columns: 80, rows: 24 } }, theme, {}, done);
+				reset = () => view.dispose(); // Pi 会话重置只 dispose，不调 done
+			}),
+		},
+	} as never;
+	const open = (kind: "model" | "thinking" | "file") => togglePicker(ctx, kind, ({ lifecycle }) => {
+		calls.push("open:" + kind);
+		return {
+			layout: {},
+			view: {
+				render: () => [], invalidate() {},
+				dispose: lifecycle.onDispose,
+				close: () => { calls.push("close:" + kind); lifecycle.onDispose(); lifecycle.onClose(); },
+			},
+		};
+	});
+	const first = open("model");
+	const second = open("thinking");
+	await first; // A 的 finally 不应清掉 B
+	await open("thinking");
+	await second;
+	assert.deepEqual(calls, ["open:model", "close:model", "open:thinking", "close:thinking"]);
+	void open("file");
+	reset();
+	const afterReset = open("file");
+	await open("file");
+	await afterReset;
+	assert.deepEqual(calls.slice(-3), ["open:file", "open:file", "close:file"]);
+
+	const mLayout = buildModelPickerLayout({ width: 40, viewportRows: 3, query: "", models: [], currentKey: "", activeIndex: 0, scrollOffset: 0, busy: false, border: (t) => t });
+	const tLayout = buildThinkingPickerLayout({ width: 40, viewportRows: 3, levels: [], currentLevel: "", activeIndex: 0, scrollOffset: 0, border: (t) => t });
+	for (const line of [...mLayout.lines, ...tLayout.lines]) {
+		const plain = line.replace(/\x1b\[[0-9;]*m/g, "");
+		assert.ok(!plain.includes("滚轮选择"), "底行不再显示滚轮选择字样");
+	}
+	assert.ok(mLayout.lines.some((l) => l.includes("点击切换")) && tLayout.lines.some((l) => l.includes("点击切换")), "模型与思考弹窗底行显示点击切换");
+});
+
+test("选择弹窗：分包按下同一入口不提前关闭，重置只 dispose 也释放监听并能重开", async () => {
+	const { togglePicker, claimPickerPress } = await import("../extensions/ui-style.modules/picker-coordinator.ts");
+	const before = new Set(process.stdin.listeners("data"));
+	let reset!: () => void;
+	let closes = 0;
+	const ctx = { mode: "tui", ui: {
+		custom: (factory: Function, options: { onHandle(handle: unknown): void }) => new Promise<void>((done) => {
+			const view = factory({ terminal: { columns: 80, rows: 24 } }, theme, {}, done);
+			reset = () => view.dispose();
+			options.onHandle({ getBounds: () => ({ row: 1, col: 1, width: 40, height: 10 }) });
+		}),
+	} } as never;
+	const open = () => togglePicker(ctx, "model", ({ lifecycle }) => ({
+		layout: {}, view: {
+			render: () => [], invalidate() {}, dispose: lifecycle.onDispose,
+			close() { closes++; lifecycle.onDispose(); lifecycle.onClose(); },
+		},
+	}));
+	const observer = () => {
+		const added = process.stdin.listeners("data").filter((l) => !before.has(l));
+		assert.equal(added.length, 1);
+		return added[0]!;
+	};
+	try {
+		const first = open();
+		observer()("\x1b[<0;2;23M");
+		claimPickerPress("model");
+		await Promise.resolve();
+		assert.equal(closes, 0);
+		await open(); // 松开后宿主派发 click
+		await first;
+		assert.equal(closes, 1);
+		void open();
+		reset();
+		assert.equal(process.stdin.listenerCount("data"), before.size);
+		const last = open();
+		observer()("\x1b[<0;80;23M");
+		await last;
+		assert.equal(closes, 2);
+		assert.equal(process.stdin.listenerCount("data"), before.size);
+	} finally {
+		reset?.();
+	}
+});
+
+test("文件选择：POSIX 控制字符不能穿透粘贴协议，增强键盘可以切换关闭", { skip: process.platform === "win32" }, async () => {
+	const fs = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { FilePickerView } = await import("../extensions/ui-style.modules/file-picker.ts");
+	const cwd = fs.mkdtempSync(join(tmpdir(), "deemo-unsafe-"));
+	try {
+		fs.writeFileSync(join(cwd, "a\x1b[201~.txt"), "");
+		let ready!: () => void;
+		const loaded = new Promise<void>(resolve => { ready = resolve; });
+		let closes = 0;
+		const picker = new FilePickerView({ cwd, theme, width: 60, viewportRows: 5,
+			onInsert() { assert.fail("不能插入含控制字符的路径"); },
+			onClose() { closes++; }, requestRender: ready });
+		await loaded;
+		picker.handleInput("\x1b[97u");
+		assert.ok(strip(picker.render(60)[2]!).includes("搜索：a"));
+		picker.handleInput("\r");
+		assert.equal(closes, 0);
+		assert.ok(picker.render(60).some(line => line.includes("无法安全插入")));
+		picker.handleInput("\x1b[111;3u");
+		assert.equal(closes, 1);
+	} finally {
+		fs.rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
+test("点击弹窗外关闭扫描器与监听器：SGR/X10、跨块拼接、忽略滚轮松开，只读不消费且关闭后零残留监听", async () => {
+	const { EventEmitter } = await import("node:events");
+	const { scanOutsideLeftPresses, watchOutsideLeftClick } = await import("../extensions/ui-style.modules/picker-mouse.ts");
+	const rect = { row: 10, col: 20, width: 30, height: 10 }; // x:20..49, y:10..19
+
+	assert.equal(scanOutsideLeftPresses("", "\x1b[<0;25;12M", rect).outsidePress, false, "框内左键按下不关");
+	assert.equal(scanOutsideLeftPresses("", "\x1b[<0;5;12M", rect).outsidePress, true, "框外左侧左键按下要关");
+	assert.equal(scanOutsideLeftPresses("", "\x1b[<0;55;12M", rect).outsidePress, true, "框外右侧左键按下要关");
+	assert.equal(scanOutsideLeftPresses("", "\x1b[<0;5;5M", rect).outsidePress, true, "框外上方左键按下要关");
+	assert.equal(scanOutsideLeftPresses("", "\x1b[<0;25;12m", rect).outsidePress, false, "松开序列 m 不触发");
+	assert.equal(scanOutsideLeftPresses("", "\x1b[<65;5;5M", rect).outsidePress, false, "滚轮序列不触发");
+	assert.equal(scanOutsideLeftPresses("", "\x1b[<32;5;5M", rect).outsidePress, false, "拖拽移动不触发");
+	assert.equal(scanOutsideLeftPresses("", "\x1b[<2;5;5M", rect).outsidePress, false, "右键不触发");
+	assert.equal(scanOutsideLeftPresses("", "\x1b[<0;5;5M", undefined).outsidePress, false, "无矩形时不误关");
+
+	// 跨块半包拼接 + 一个块多条序列
+	const half1 = scanOutsideLeftPresses("", "abc\x1b[<0;60;", rect);
+	assert.equal(half1.outsidePress, false);
+	assert.ok(half1.carry.includes("\x1b[<"), "半包保留在 carry");
+	const half2 = scanOutsideLeftPresses(half1.carry, "12M\x1b[<0;25;12m", rect);
+	assert.equal(half2.outsidePress, true, "跨块拼成完整左键按下后识别框外点击");
+
+	// X10 格式：ESC [ M cb cx cy（cb=32+0 左键按下，cx=32+5 在第 5 列，cy=32+4）
+	const x10 = "\x1b[M" + String.fromCharCode(32, 32 + 5, 32 + 4);
+	assert.equal(scanOutsideLeftPresses("", x10, rect).outsidePress, true, "X10 框外左键按下识别");
+
+	// 即使粘贴包含伪鼠标控制串，任意拆包都不能误关，也不能漏掉粘贴后的真实点击。
+	const paste = "\x1b[200~正文\x1b[<0;5;5M\x1b[201~";
+	for (let split = 0; split <= paste.length; split++) {
+		const a = scanOutsideLeftPresses("", paste.slice(0, split), rect);
+		const b = scanOutsideLeftPresses(a.carry, paste.slice(split), rect);
+		assert.equal(a.outsidePress || b.outsidePress, false);
+		assert.equal(b.carry, "");
+		assert.equal(scanOutsideLeftPresses(a.carry, paste.slice(split) + "\x1b[<0;1;1M", rect).outsidePress, true);
+	}
+	assert.equal(scanOutsideLeftPresses("", "\x1b[<128;5;5M", rect).outsidePress, false);
+
+	// 真实 Node EventEmitter 验证 prepend 顺序、只读不消费、注销零残留
+	const em = new EventEmitter();
+	const hostReceived: string[] = [];
+	const hostListener = (b: Buffer) => hostReceived.push(b.toString("latin1"));
+	em.on("data", hostListener);
+	let closedCount = 0;
+	let stop!: () => void;
+	stop = watchOutsideLeftClick({
+		stdinTarget: em,
+		getRect: () => rect,
+		onOutsideClick: () => { closedCount += 1; stop(); },
+	});
+	assert.equal(em.listeners("data")[0] !== hostListener, true, "观察器插在宿主监听器前面（prepend）");
+	// 框内点击：不关，宿主照常收到原始字节
+	const insideBuf = Buffer.from("\x1b[<0;25;12M", "latin1");
+	em.emit("data", insideBuf);
+	assert.equal(closedCount, 0);
+	assert.deepEqual(hostReceived, [insideBuf.toString("latin1")], "宿主照收原始字节，未被消费");
+	// 框外点击：自动关闭并自摘除监听器
+	em.emit("data", Buffer.from("\x1b[<0;3;3M", "latin1"));
+	assert.equal(closedCount, 1, "框外点击触发一次关闭");
+	assert.equal(em.listenerCount("data"), 1, "关闭时摘除观察器，只剩宿主原监听器（零残留）");
+	stop(); // 再调幂等不报错
 });

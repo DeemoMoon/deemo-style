@@ -69,6 +69,9 @@ import {
 import { setupRoundedEditor } from "./editor.ts";
 import { setupThemePalette } from "./theme-palette.ts";
 import { setupInfoBar } from "./infobar.ts";
+import { openFilePicker, setupFilePicker } from "./file-picker.ts";
+import { openModelPicker } from "./model-picker.ts";
+import { openThinkingPicker } from "./thinking-picker.ts";
 import { setupStatusline } from "./statusline.ts";
 import { setupStartupHeader } from "./startup.ts";
 import { setupJumpToReplyStart } from "./reading.ts";
@@ -123,8 +126,13 @@ export default function (pi: ExtensionAPI): void {
 	}
 	if (capabilityPlan.roundedEditor?.install === true) setupRoundedEditor(pi);
 	const observeTui = FEATURES.toolPanels ? observeResultOverlayTui : undefined;
-	if (FEATURES.infoBar) setupInfoBar(pi, observeTui);
-	if (FEATURES.statusline) setupStatusline(pi, observeTui);
+	if (FEATURES.infoBar) {
+		setupInfoBar(pi, observeTui, (ctx) => { void openFilePicker(ctx); });
+	}
+	setupFilePicker(pi);
+	if (FEATURES.statusline) {
+		setupStatusline(pi, observeTui, (ctx, anchor) => { void openModelPicker(pi, ctx, anchor); }, (ctx, anchor) => { void openThinkingPicker(pi, ctx, anchor); });
+	}
 	if (capabilityPlan.startupHeader?.install === true) setupStartupHeader(pi);
 	if (FEATURES.jumpToReplyStart && capabilityPlan.assistantStyle?.install === true) setupJumpToReplyStart(pi);
 	if (FEATURES.sessionInfoPanel) setupSessionInfoPanel(pi);
