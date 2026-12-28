@@ -9,12 +9,9 @@
  *   - `message` 里 assistant / toolResult 的 usage
  *   - `branch_summary` / `compaction` 的 usage（摘要本身也是一次调用）
  *
- * 时间口径（三个不同的数，别混）：
+ * 时间口径（两个不同的数，别混）：
  *   - `activeMs`：逐轮累加"用户提问 → 该轮最后一个条目"，即真正在生成/执行的时间；
- *   - `wallMs`：首条 → 最后一条的墙钟跨度，包含用户思考和中途离开；
- *   - `sessionAgeMs`：**会话创建 → 现在**的时长（由调用方传入创建时间），
- *     注意：信息面板现显示的是 `createdAt` 的**绝对时刻**（日期/时刻两行），
- *     不是这个相对时长（避免与创建时间重复）；它保留给需要相对时长的调用方与单测。
+ *   - `wallMs`：首条 → 最后一条的墙钟跨度，包含用户思考和中途离开。
  */
 
 import {
@@ -27,7 +24,7 @@ import type {
 } from "./pi-shapes.ts";
 
 /** pi 的 usage 里多带一个 cost（美元）。 */
-export interface StatUsageLike extends UsageLike {
+interface StatUsageLike extends UsageLike {
 	cost?: { total?: number };
 }
 
@@ -56,16 +53,12 @@ export interface SessionStats {
 	outputTokens: number;
 	cacheReadTokens: number;
 	cacheWriteTokens: number;
-	/** 助手消息 + 工具结果消息条数。 */
-	messageCount: number;
 	/** 用户提问轮数。 */
 	turnCount: number;
 	/** 生成/执行累计用时（毫秒）。 */
 	activeMs: number;
 	/** 首条 → 最后一条的墙钟跨度（毫秒）。 */
 	wallMs: number;
-	/** 会话创建 → 现在（毫秒）；拿不到创建时间时为 0。 */
-	sessionAgeMs: number;
 	/** 会话创建时间（毫秒时间戳）；拿不到时为 0。 */
 	createdAt: number;
 }
@@ -88,16 +81,14 @@ export function emptyStats(): SessionStats {
 		outputTokens: 0,
 		cacheReadTokens: 0,
 		cacheWriteTokens: 0,
-		messageCount: 0,
 		turnCount: 0,
 		activeMs: 0,
 		wallMs: 0,
-		sessionAgeMs: 0,
 		createdAt: 0,
 	};
 }
 
-export function addUsage(stats: SessionStats, usage: StatUsageLike | undefined): void {
+function addUsage(stats: SessionStats, usage: StatUsageLike | undefined): void {
 	if (!usage) return;
 	stats.cost += usage.cost?.total ?? 0;
 
@@ -116,7 +107,7 @@ export function addUsage(stats: SessionStats, usage: StatUsageLike | undefined):
 	stats.totalTokens += input + output + cacheRead + cacheWrite;
 }
 
-export function addEntryStats(stats: SessionStats, entry: StatEntryLike): void {
+function addEntryStats(stats: SessionStats, entry: StatEntryLike): void {
 	if (entry.type === "usage") {
 		addUsage(stats, entry.usage);
 		return;
@@ -125,7 +116,6 @@ export function addEntryStats(stats: SessionStats, entry: StatEntryLike): void {
 		const role = entry.message.role;
 		if (role === "assistant" || role === "toolResult") {
 			addUsage(stats, entry.message.usage as StatUsageLike | undefined);
-			stats.messageCount += 1;
 		} else if (role === "user") {
 			stats.turnCount += 1;
 		}
@@ -279,7 +269,7 @@ function createIncremental<S, Out>(options: IncrementalOptions<S, Out>): (
 export function createSessionStatsComputer(): (
 	entries: readonly StatEntryLike[],
 	now?: number,
-	/** 会话创建时间（毫秒）；给了就填 `sessionAgeMs`。 */
+	/** 会话创建时间（毫秒）；给了就填 `createdAt`。 */
 	createdAt?: number,
 ) => SessionStats {
 	return createIncremental<{ base: SessionStats; tracker: TurnTracker }, SessionStats>({
@@ -299,7 +289,6 @@ export function createSessionStatsComputer(): (
 			finalizeStats(stats, state.tracker, now);
 			const valid = createdAt !== undefined && Number.isFinite(createdAt) && createdAt > 0;
 			stats.createdAt = valid ? createdAt : 0;
-			stats.sessionAgeMs = valid ? Math.max(0, now - createdAt) : 0;
 			return stats;
 		},
 	});
@@ -328,7 +317,7 @@ export function sessionCreatedAt(
 export function computeSessionStats(
 	entries: readonly StatEntryLike[],
 	now: number = Date.now(),
-	/** 会话创建时间（毫秒）；给了就填 `sessionAgeMs`。 */
+	/** 会话创建时间（毫秒）；给了就填 `createdAt`。 */
 	createdAt?: number,
 ): SessionStats {
 	const stats = emptyStats();
@@ -341,7 +330,6 @@ export function computeSessionStats(
 	finalizeStats(stats, tracker, now);
 	const valid = createdAt !== undefined && Number.isFinite(createdAt) && createdAt > 0;
 	stats.createdAt = valid ? createdAt : 0;
-	stats.sessionAgeMs = valid ? Math.max(0, now - createdAt) : 0;
 	return stats;
 }
 

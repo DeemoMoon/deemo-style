@@ -10,13 +10,11 @@
  * pi 的 7 档 ramp 走，也不与上下文/速度的状态三色共用常量。
  */
 
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/models";
 import { THINKING_BORDER_CYAN, THINKING_BORDER_RED, THINKING_BORDER_YELLOW } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 
-/** 从低到高的全部档位（pi 的定义顺序）。 */
-export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-
-export type ThinkingLevelName = (typeof THINKING_LEVELS)[number];
+type ThinkingLevelName = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 /**
  * 思考档位 → 输入框边框色（思考档位专用三色，四档映射）：
@@ -45,28 +43,18 @@ export function thinkingBorderRgb(level: string | undefined): Rgb | undefined {
 }
 
 /** 模型能力的形状（只要有这两个字段就够判档位）。 */
-export interface ThinkingModelLike {
+interface ThinkingModelLike {
 	reasoning?: boolean;
 	thinkingLevelMap?: Record<string, unknown> | null;
 }
 
 /**
- * 模型支持的思考档位（与 pi-ai 的 `getSupportedThinkingLevels` 同一规则）：
- * 非推理模型只有 off；`thinkingLevelMap[level] === null` 表示不支持；
- * xhigh / max 必须显式映射才可用。
- *
- * ⚠ 这是**规则副本**：`pi-coding-agent` 的入口没有导出 `getSupportedThinkingLevels`
- * （扩展 API 只有 get/setThinkingLevel，没有"可用档位列表"），扩展里也不该去
- * 依赖 pi-ai 的内部子路径，所以这里抄一份。
- * 对照版本：**pi-ai 1.6.1** 的 `dist/models.js` 的 `getSupportedThinkingLevels()`
- * （`clampThinkingLevel()` 在同一个文件里）。升级 pi 时如果档位列表行为变了，先看这里。
+ * 模型支持的思考档位：直接使用 pi-ai 公开的 `getSupportedThinkingLevels`，不维护规则副本。
+ * 窄输入接口只要求推理标记与映射表；undefined / 非推理模型保持只有 off。
  */
 export function supportedThinkingLevels(model: ThinkingModelLike | undefined): ThinkingLevelName[] {
 	if (!model?.reasoning) return ["off"];
-	return THINKING_LEVELS.filter((level) => {
-		const mapped = model.thinkingLevelMap?.[level];
-		if (mapped === null) return false;
-		if (level === "xhigh" || level === "max") return mapped !== undefined;
-		return true;
-	});
+	return getSupportedThinkingLevels(
+		model as unknown as Parameters<typeof getSupportedThinkingLevels>[0],
+	) as unknown as ThinkingLevelName[];
 }

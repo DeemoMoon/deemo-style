@@ -2,8 +2,7 @@
  * pi 的形状镜像（适配器层）：pi / pi-ai 塞给我们的**外部契约**长什么样。
  *
  * 这里的每个名字都是"外部某个结构里我们用到的那几个字段"。它们随 pi 升级而变，
- * 而文本格式化不随——所以不要和业务逻辑住在一起（原住在 `text.ts`，见
- * `.scratch/architecture-deepening/issues/08`）。
+ * 而文本格式化不随——所以不要和业务逻辑住在一起（原住在 `text.ts`）。
  *
  * 规矩：
  *   - 本文件只描述外部形状 + 解引用助手，**不 import 任何业务模块**；
@@ -77,10 +76,10 @@ export interface RenderResultOptionsLike {
 }
 
 /** keyHint 的形态（pi 渲染上下文提供，等于一个纯格式化函数）。 */
-export type KeyHintFn = (binding: string, description: string) => string;
+type KeyHintFn = (binding: string, description: string) => string;
 
 /** 优先用调用方给的 keyHint（来自渲染上下文），否则退回包里的实现。 */
-export function resolveKeyHint(hint: KeyHintFn | undefined): KeyHintFn {
+function resolveKeyHint(hint: KeyHintFn | undefined): KeyHintFn {
 	return hint ?? (keyHint as unknown as KeyHintFn);
 }
 
@@ -91,7 +90,7 @@ export function resolveKeyHint(hint: KeyHintFn | undefined): KeyHintFn {
  * 无宿主键位上下文提供 pi 默认键位的测试/兼容回退，免得渲染出「（ 展开）」；
  * 正常扩展运行时始终优先使用用户的 keybindings.json，不会走这个回退。
  */
-export function expandKey(): string {
+function expandKey(): string {
 	return keyText("app.tools.expand") || "ctrl+o";
 }
 

@@ -1,3 +1,4 @@
+import { INVERSE_OFF, INVERSE_ON } from "./theme.ts";
 /**
  * 会话信息面板 —— 数据与纯渲染层（从 info-panel.ts 拆出，D4）
  *
@@ -27,6 +28,7 @@ import {
 } from "./path-text.ts";
 import { supportedThinkingLevels } from "./levels.ts";
 import { createSessionStatsComputer, createUsageByKindComputer, sessionCreatedAt, type SessionStats, type StatEntryLike, type UsageKindStat } from "./session-stats.ts";
+import { modelKey, modelsFromContext, type ModelLike } from "./model-selection.ts";
 
 /** 弹窗宽度策略：内容宽度 = 最长一行，夹在 [MIN_INNER, max] 之间。 */
 export const MIN_INNER = 54; // 至少放得下底部提示（见 HINT_IDLE）
@@ -58,10 +60,6 @@ const ARROW_RIGHT = "\u203A";
 export const ARROW_ZONE = `${ARROW_LEFT} ${ARROW_RIGHT}`;
 /** 下拉列表布局：模型 id 列窄一点，把宽度让给 provider/窗口说明。 */
 export const DROPDOWN_LAYOUT = { minPrimaryColumnWidth: 22, maxPrimaryColumnWidth: 24 };
-/** 双击改名后的反显（SGR 7 / 27）。 */
-const SELECT_ALL_ON = "\x1b[7m";
-const SELECT_ALL_OFF = "\x1b[27m";
-
 /** 可编辑的三项（Tab / ↑↓ 切换焦点）。 */
 export type EditableField = "name" | "model" | "thinking";
 
@@ -71,20 +69,6 @@ const FOCUS_MARK = "\u25B8";
 /** 内容行统一左缩进一列（与焦点标记 ▸ 同宽，焦点切换时文字不跳）。 */
 const IND = " ";
 // ---- 纯函数（可单测） ------------------------------------------------------
-
-/** 弹窗里用到的模型最小形状（避免依赖 pi-ai 的 Model 类型）。 */
-export interface ModelLike {
-	id: string;
-	provider: string;
-	contextWindow?: number;
-	reasoning?: boolean;
-	thinkingLevelMap?: Record<string, unknown> | null;
-}
-
-/** 模型的稳定标识（provider/id），用于比较"是不是同一个模型"。 */
-export function modelKey(model: ModelLike | undefined): string {
-	return model ? `${model.provider}/${model.id}` : "";
-}
 
 /** 模型显示名：`id (provider)`，过宽时由调用方截断。 */
 export function modelLabel(model: ModelLike | undefined): string {
@@ -105,7 +89,7 @@ export function cursorAtColumn(chars: string[], column: number): number {
 }
 
 /** 一行里的值可以带 ANSI。 */
-export interface Cell {
+interface Cell {
 	label: string;
 	value: string;
 }
@@ -142,7 +126,7 @@ export interface SessionInfoView {
 }
 
 /** `reconcileModel` 的结果：该用的视图 + 仍需保留的本地权威值。 */
-export interface ModelReconcile {
+interface ModelReconcile {
 	view: SessionInfoView;
 	/** undefined = ctx 已追上（或本来就没有待收敛的值）。 */
 	override: ModelLike | undefined;
@@ -164,8 +148,8 @@ export interface ModelReconcile {
  * 它是**渲染状态**——面板一关就没了，跨面板/跨会话没有意义，也不属于任何域概念。
  * 把它包成一个小状态对象只会多一层没有任何行为的转发（Middle Man），而规则已经在
  * 本函数里；`refresh()` 现在只剩「跑一遍纯函数、把结果写回去」两行。
- * 这个判断记在工单 05 的 Comments 里，**没有**写成 ADR：它不满足「难以回退 /
- * 不写下来会让人把渲染状态误当成域状态。
+ * 这个判断没有写成 ADR：它不满足「难以回退」或「不写下来会让人把渲染状态误当成
+ * 域状态」的收录条件。
  */
 export function reconcileModel(
 	view: SessionInfoView,
@@ -181,7 +165,7 @@ export function reconcileModel(
 }
 
 /** 一个面板会话自己的增量统计 collector；实例之间不共享统计状态。 */
-export interface SessionInfoCollector {
+interface SessionInfoCollector {
 	collect(ctx: ExtensionContext, thinking: string, gitBranch?: string, now?: number): SessionInfoView;
 }
 
@@ -194,17 +178,7 @@ export function createSessionInfoCollector(): SessionInfoCollector {
 			const model = ctx.model as unknown as ModelLike | undefined;
 			const branch = ctx.sessionManager.getBranch() as unknown as readonly StatEntryLike[];
 
-			const scoped = (ctx.scopedModels ?? []).map((entry) => entry.model as unknown as ModelLike);
-			const available = (ctx.modelRegistry?.getAvailable?.() ?? []) as unknown as ModelLike[];
-			const seen = new Set<string>();
-			const models: ModelLike[] = [];
-			for (const candidate of [...scoped, ...available]) {
-				if (!candidate) continue;
-				const key = modelKey(candidate);
-				if (seen.has(key)) continue;
-				seen.add(key);
-				models.push(candidate);
-			}
+			const models = modelsFromContext(ctx);
 			const currentKey = modelKey(model);
 			const modelIndex = models.findIndex(
 				(entry) => modelKey(entry) === currentKey,
@@ -256,7 +230,7 @@ function cellsLine(cells: Cell[], width: number, theme: Theme): string {
 
 /** 可编辑行：焦点行前面加 ▸，标签与值都用强调色。 */
 /** `fieldRow` 的参数（以前是 10 个位置参数，调用点里混排的 `false`/`""`/`0` 极易错位）。 */
-export interface FieldRowOptions {
+interface FieldRowOptions {
 	cell: Cell;
 	field: EditableField;
 	focus?: EditableField;
@@ -310,7 +284,7 @@ function fieldRow(options: FieldRowOptions): {
 		const chars = Array.from(draft);
 		if (selectAll && chars.length > 0) {
 			// 全选态：反显整段（下一次输入就整体替换）
-			value = `${SELECT_ALL_ON}${theme.fg("text", chars.join(""))}${SELECT_ALL_OFF}${theme.fg("accent", "▏")}`;
+			value = `${INVERSE_ON}${theme.fg("text", chars.join(""))}${INVERSE_OFF}${theme.fg("accent", "▏")}`;
 		} else {
 			let start = 0;
 			if (visibleWidth(draft) + 1 > valueBudget) {
@@ -478,7 +452,7 @@ export function buildSessionInfoRows(
 			theme,
 		),
 	});
-	// Git 分支名：非仓库/取数失败时不显示这一行（工单 06 的口径）。
+	// Git 分支名：非仓库/取数失败时不显示这一行。
 	if (view.gitBranch !== undefined) {
 		rows.push({ text: cellsLine([{ label: "分支", value: plain(view.gitBranch) }], inner, theme) });
 	}
@@ -586,5 +560,3 @@ export function panelInnerWidth(maxRowWidth: number, terminalCols: number): numb
 
 export const HINT_IDLE = "Enter 列表/改名 · ←→ 快切 · r 刷新 · Esc 关闭";
 export const HINT_EDITING = "输入名称 · Enter 保存 · Esc 取消";
-
-/** 扩展用 `pi.registerMcpServer()` 注册的 MCP 名单（老版本 pi 没有这个 API）。 */

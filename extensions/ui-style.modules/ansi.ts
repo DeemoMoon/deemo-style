@@ -2,7 +2,7 @@
  * ANSI / 控制字符层：把终端控制序列从文本里剥干净，并判断剥离后还剩什么。
  *
  * 这一族是**纯字符串处理、零外部依赖**，与文本格式化、折叠预览、动画节拍无关，
- * 所以单独成块（候选项见 `.scratch/architecture-deepening/issues/02`）。
+ * 所以单独成块。
  *
  * 口径：
  *   - `stripAnsi` 只剥 ESC 序列，其余原样（用于测量显示宽度前的清理）；
@@ -23,6 +23,8 @@ const OSC_CSI_SOURCE =
 const ANSI_SEQUENCE = new RegExp(`${OSC_CSI_SOURCE}|\\x1b[@-_]`, "g");
 /** 行首连续的一串 OSC/CSI 序列（保留控制序列，只处理其后的空格）。 */
 export const LEADING_ANSI_SOURCE = `(?:(?:${OSC_CSI_SOURCE})*)`;
+/** 单个 SGR 颜色/属性序列的正则源码片段（拼新正则用，字符串常量无 lastIndex 状态）。 */
+export const SGR_SEQUENCE_SOURCE = "\\x1b\\[[0-9;]*m";
 /** 行首的 OSC/CSI 控制序列（模块级常量：map 回调里每行都会用到）。 */
 export const LEADING_CONTROL = new RegExp(`^${LEADING_ANSI_SOURCE}`);
 /** 行首连续空格的匹配。 */

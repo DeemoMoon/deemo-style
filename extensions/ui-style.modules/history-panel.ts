@@ -11,6 +11,7 @@ import { openOverlay } from "./overlay.ts";
 import { panelTheme } from "./panel-chrome.ts";
 import { hostSettings, resolveSessionMarkdownLink } from "./pi-host.ts";
 import {
+	HISTORY_MAX_INNER,
 	HISTORY_TURN_CAP,
 	buildHistoryItems,
 	capHistoryItems,
@@ -48,6 +49,8 @@ export async function openHistoryPanel(ctx: ExtensionContext, pi?: Pick<Extensio
 	};
 	const theme = panelTheme(ctx);
 	const history = buildHistoryItems(branchEntries(ctx));
+	// 首次排版按当前实际宽度（与首帧 rebuild 同宽，命中 layout 缓存，避免历史双渲染）；
+	// 传给 openOverlay 的内宽用自然上限，布局时按实时列数夹取，放大后不被初始窄宽锁住。
 	const inner = historyInnerWidth(terminalColumns());
 
 	// 轮数超上限时先只渲染最近 60 轮（打开要按一下就必须出画面），按 a 在「全部 / 最近 60」间切换。
@@ -74,7 +77,7 @@ export async function openHistoryPanel(ctx: ExtensionContext, pi?: Pick<Extensio
 				: `历史问答 · ${history.turns} 轮`,
 		hint: () =>
 			`n/p 跳轮${canToggle ? (dropped > 0 ? " · a 全部" : ` · a 最近 ${HISTORY_TURN_CAP} 轮`) : ""} · ↑↓ 滚动 · PgUp/PgDn 翻页 · g/G 首尾 · Esc 关闭`,
-		innerWidth: inner,
+		innerWidth: HISTORY_MAX_INNER,
 		lines: layoutAt(inner).lines,
 		rebuild: (width) => layoutAt(width).lines,
 		// 翻历史默认从最近一轮往回看。

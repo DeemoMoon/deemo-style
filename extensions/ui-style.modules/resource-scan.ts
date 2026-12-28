@@ -2,15 +2,14 @@
  * 资源扫描：启动页与状态栏共用的「发现」层。
  *
  * 只做**发现**（异步读盘、解析 settings、扫技能树与扩展目录），不碰渲染，
- * 也不持有**资源缓存**（那在 `resource-cache.ts`）。本文件里唯一的 Map 是
- * `wildcardCache`：把 settings 里的通配符编译成正则后记住，属于模式匹配的一部分，
- * 不是扫描结果缓存。
+ * 也不持有**资源缓存**（那在 `resource-cache.ts`）。
  */
 
 import { readFile as readFileAsync, readdir, realpath, stat } from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { HOME } from "./path-text.ts";
+import { stripBom } from "./ansi.ts";
 import { resolveInstalledExtensionEntries } from "./pi-host.ts";
 import { isEnabledByPatterns, pathKey } from "./resource-patterns.ts";
 
@@ -131,8 +130,7 @@ async function mapLimit<T, R>(
 /** 读文本文件（顺带去掉 BOM）；读不到返回 undefined。 */
 async function readTextFile(path: string): Promise<string | undefined> {
 	try {
-		const text = await readFileAsync(path, "utf8");
-		return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+		return stripBom(await readFileAsync(path, "utf8"));
 	} catch {
 		return undefined;
 	}
@@ -373,16 +371,11 @@ async function collectSkills(cwd: string, settings: SettingsPair): Promise<Skill
 	const files = await collectSkillFiles(cwd, settings);
 	const skills = await mapLimit(files, 8, async (file) => {
 		const { name, modelInvocation } = await parseSkill(file);
-		const skillDirName = basename(dirname(file));
-		const userEnabled = isEnabledByPatterns(settings.user.skills, file, agentDir(), name, [
-			skillDirName,
-		]);
+		const userEnabled = isEnabledByPatterns(settings.user.skills, file, agentDir());
 		const projectEnabled = isEnabledByPatterns(
 			settings.project.skills,
 			file,
 			join(cwd, ".pi"),
-			name,
-			[skillDirName],
 		);
 		return { name, file, enabled: modelInvocation && userEnabled && projectEnabled };
 	});
@@ -491,12 +484,12 @@ async function collectExtensions(
 	});
 	for (const found of perRoot) files.push(...found);
 
-	return extensionEntries(files.map((file) => {
-		const name = basename(file);
-		const userEnabled = isEnabledByPatterns(settings.user.extensions, file, agent, name, [name]);
-		const projectEnabled = isEnabledByPatterns(projectPaths, file, projectDir, name, [name]);
-		return { file, enabled: userEnabled && projectEnabled };
-	}));
+	return extensionEntries(files.map((file) => ({
+		file,
+		enabled:
+			isEnabledByPatterns(settings.user.extensions, file, agent) &&
+			isEnabledByPatterns(projectPaths, file, projectDir),
+	})));
 }
 
 

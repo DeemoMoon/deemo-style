@@ -10,7 +10,10 @@ import {
 	visibleWidth,
 	type Component,
 	type TUI,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
+import { claimPickerPress } from "./picker-coordinator.ts";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
@@ -23,6 +26,11 @@ import {
 	chromeSeparator,
 	FEATURES,
 	fg24,
+	INVERSE_OFF,
+	INVERSE_ON,
+	PALETTE_ACCENT,
+	RESET_FG,
+	sgr,
 } from "./theme.ts";
 import {
 	contextUsageCached,
@@ -57,6 +65,8 @@ import {
 // 注意：缓存命中率是"越高越好"，用 hitRateText（levelOf 是"越高越糟"，别混）
 import { contextPercentRgb, hitRateText, renderContextBar } from "./context-bar.ts";
 import { GIT_STATUS_TTL_MS, GitStatusPoller } from "./git-status-poller.ts";
+import { stepSessionDraft } from "./session-name.ts";
+import { isResultOverlayActive } from "./result-overlay.ts";
 
 /** 色条最少显示 25 格；极窄终端仍允许按现有文案降级。 */
 const MIN_BAR_CELLS = 25;
@@ -98,7 +108,7 @@ function ctxSegment(
 		if (cells < MIN_BAR_CELLS) continue;
 		// 单列宽时右边缘对齐靠 zone 预算本身，gap 恒为 1。
 		const gap = 1;
-		return `${label}${" ".repeat(gap)}${renderContextBar(percent, cells, "box")}`;
+		return `${label}${" ".repeat(gap)}${renderContextBar(percent, cells)}`;
 	}
 
 	// 连“最短文案 + 最少格子”都放不下：从短到长挑一个能放下的文案。
@@ -109,6 +119,58 @@ function ctxSegment(
 	return truncateToWidth(pctText, zone, "...");
 }
 
+
+/** 光标感知窗口：左右各取一段保证光标落在可视窗口内；返回光标两侧的文本片段。 */
+export function windowSessionDraft(
+	draft: string,
+	cursor: number,
+	maxCols: number,
+): { before: string; after: string; startU16: number } {
+	const clamped = Math.max(0, Math.min(draft.length, cursor));
+	const beforeCp = Array.from(draft.slice(0, clamped));
+	const afterCp = Array.from(draft.slice(clamped));
+	const budget = Math.max(3, maxCols);
+	const leftBudget = Math.max(1, Math.floor(budget / 2));
+	let leftUsed = 0, takeL = 0;
+	for (let i = beforeCp.length - 1; i >= 0; i -= 1) {
+		const w = Math.max(1, visibleWidth(beforeCp[i]!));
+		if (leftUsed + w > leftBudget) break;
+		leftUsed += w; takeL += 1;
+	}
+	let rightUsed = 0, takeR = 0;
+	const rightBudget = Math.max(1, budget - leftUsed - 1);
+	for (let i = 0; i < afterCp.length; i += 1) {
+		const w = Math.max(1, visibleWidth(afterCp[i]!));
+		if (rightUsed + w > rightBudget) break;
+		rightUsed += w; takeR += 1;
+	}
+	const before = beforeCp.slice(beforeCp.length - takeL).join("");
+	return {
+		before,
+		after: afterCp.slice(0, takeR).join(""),
+		startU16: clamped - before.length,
+	};
+}
+
+function innerWidthFor(width: number): number {
+	return Math.max(1, width - CHROME_LEFT_PAD - STATUS_RIGHT_PAD);
+}
+
+function draftWindowCols(innerWidth: number): number {
+	return Math.max(8, Math.min(48, Math.floor(innerWidth / 2)));
+}
+
+/** 按可见列偏移求草稿中的码元索引（点击编辑串移动光标用）。 */
+function draftOffsetAtColumn(text: string, col: number): number {
+	if (col <= 0) return 0;
+	let used = 0, idx = 0;
+	for (const ch of text) {
+		const w = Math.max(1, visibleWidth(ch));
+		if (col < used + w) return idx;
+		used += w; idx += ch.length;
+	}
+	return text.length;
+}
 
 class StatusLineFooter implements Component {
 	private stats: SessionStats = emptyStats();
@@ -151,6 +213,18 @@ class StatusLineFooter implements Component {
 	private readonly ctx: ExtensionContext;
 	private readonly getThinkingLevel: () => string;
 	private readonly unsubscribeBranch: () => void;
+	private readonly onOpenModels?: (anchor: { row: number; col: number }) => void;
+	private readonly onOpenThinking?: (anchor: { row: number; col: number }) => void;
+	private modelHitRange: { start: number; end: number } | undefined;
+	private thinkingHitRange: { start: number; end: number } | undefined;
+	private sessionHitRange: { start: number; end: number } | undefined;
+	private editSegmentRange: { start: number; end: number } | undefined;
+	private readonly onRenameSession?: (name: string) => void;
+	private editingName = false;
+	private draftName = "";
+	private draftCursor = 0;
+	private previousFocus: Component | null = null;
+	private focusedFlag = false;
 	private readonly gitPoller: GitStatusPoller;
 
 	constructor(
@@ -160,6 +234,9 @@ class StatusLineFooter implements Component {
 		ctx: ExtensionContext,
 		getThinkingLevel: () => string,
 		unsubscribeBranch: () => void,
+		onOpenModels?: (anchor: { row: number; col: number }) => void,
+		onRenameSession?: (name: string) => void,
+		onOpenThinking?: (anchor: { row: number; col: number }) => void,
 	) {
 		this.tui = tui;
 		this.theme = theme;
@@ -167,6 +244,9 @@ class StatusLineFooter implements Component {
 		this.ctx = ctx;
 		this.getThinkingLevel = getThinkingLevel;
 		this.unsubscribeBranch = unsubscribeBranch;
+		this.onOpenModels = onOpenModels;
+		this.onRenameSession = onRenameSession;
+		this.onOpenThinking = onOpenThinking;
 		this.gitPoller = new GitStatusPoller({
 			onUpdate: () => {
 				this.revision += 1;
@@ -215,8 +295,86 @@ class StatusLineFooter implements Component {
 	}
 
 	dispose(): void {
+		this.editingName = false;
+		this.draftName = "";
+		this.previousFocus = null;
 		this.gitPoller.dispose();
 		this.unsubscribeBranch();
+	}
+
+	get focused(): boolean {
+		return this.focusedFlag;
+	}
+	set focused(value: boolean) {
+		this.focusedFlag = value;
+		// 焦点被外部切走时自动取消编辑（微任务避免在 setFocus 内重入）。
+		if (!value && this.editingName) {
+			queueMicrotask(() => {
+				if (this.editingName && !this.focusedFlag) this.finishRenameSession(false);
+			});
+		}
+	}
+
+	/** 编辑中让全屏视口把方向键/翻页键交给组件 handleInput。 */
+	get capturesViewportInput(): boolean {
+		return this.editingName;
+	}
+
+	private startRenameSession(): void {
+		if (!this.onRenameSession || this.editingName) return;
+		this.previousFocus = (this.tui as unknown as { getFocusedComponent?: () => Component | null }).getFocusedComponent?.() ?? null;
+		this.draftName = this.sessionName;
+		this.draftCursor = this.draftName.length;
+		this.editingName = true;
+		this.safeSetFocus(this);
+		this.tui.requestRender();
+	}
+
+	private safeSetFocus(target: Component | null): void {
+		try {
+			const fn = (this.tui as unknown as { setFocus?: (c: Component | null) => void }).setFocus;
+			fn?.call(this.tui, target);
+		} catch {
+			// 测试桩或无焦点能力的宿主忽略。
+		}
+	}
+
+	private finishRenameSession(commit: boolean): void {
+		if (!this.editingName) return;
+		this.editingName = false;
+		const draft = this.draftName;
+		const prev = this.previousFocus;
+		this.draftName = "";
+		this.draftCursor = 0;
+		this.previousFocus = null;
+		if (commit && this.onRenameSession) {
+			try {
+				this.onRenameSession(draft);
+				// sessionManager 已同步写入 session_info，立即读回真实（归一化后）名称。
+				this.refresh(false);
+			} catch {
+				// setter 异常时按未改名恢复显示。
+				this.refresh(false);
+			}
+		}
+		this.safeSetFocus(prev);
+		this.tui.requestRender();
+	}
+
+	handleInput(data: string): void {
+		if (!this.editingName) return;
+		const next = stepSessionDraft(this.draftName, this.draftCursor, data);
+		if (next.action === "commit") {
+			this.finishRenameSession(true);
+			return;
+		}
+		if (next.action === "cancel") {
+			this.finishRenameSession(false);
+			return;
+		}
+		this.draftName = next.draft;
+		this.draftCursor = next.cursor;
+		this.tui.requestRender();
 	}
 
 	private refreshSkillCounts(): void {
@@ -240,7 +398,7 @@ class StatusLineFooter implements Component {
 		innerWidth: number,
 		separator: string,
 		ctxColumn: number | undefined,
-	): string {
+	): { line: string; firstSegmentWidth: number } {
 		const skillTail = this.skillCounts === undefined ? "" : formatSkillCounts(this.skillCounts);
 		const skillWidth = visibleWidth(skillTail);
 		const skillColumn = ctxColumn !== undefined && ctxColumn >= 2 && skillWidth > 0 && ctxColumn + skillWidth <= innerWidth
@@ -248,7 +406,9 @@ class StatusLineFooter implements Component {
 			: undefined;
 		const baseBudget = skillColumn === undefined ? innerWidth : skillColumn - 1;
 
-		const head = headParts.filter((part) => part !== "").join(separator);
+		const visibleParts = headParts.filter((part) => part !== "");
+		const firstPartWidth = visibleParts.length > 0 ? visibleWidth(visibleParts[0]!) : 0;
+		const head = visibleParts.join(separator);
 		const headWidth = visibleWidth(head);
 		const headSep = head ? visibleWidth(separator) : 0;
 		const cwdLine = shortenPathLine(
@@ -256,8 +416,19 @@ class StatusLineFooter implements Component {
 			Math.max(1, baseBudget - headWidth - headSep),
 		);
 		let base = [head, cwdLine].filter((part) => part !== "").join(separator);
-		if (visibleWidth(base) > baseBudget) base = truncateBold(base, baseBudget);
-		return skillColumn === undefined ? base : `${fitToWidth(base, skillColumn)}${skillTail}`;
+		const baseWidth = visibleWidth(base);
+		// 第一段（会话名 / 编辑草稿）的可点击宽度必须与真正渲染出来的可见前缀同源，
+		// 截断时不能覆盖后面的分隔符、目录或 Skill 计数，也不能命中省略号。
+		let firstSegmentWidth = headWidth > 0 ? Math.min(firstPartWidth, baseWidth) : 0;
+		if (baseWidth > baseBudget) {
+			const keptPrefix = baseBudget > 3 ? visibleWidth(truncateToWidth(base, baseBudget - 3, "")) : 0;
+			firstSegmentWidth = headWidth > 0 ? Math.min(firstPartWidth, keptPrefix) : 0;
+			base = truncateBold(base, baseBudget);
+		}
+		return {
+			line: skillColumn === undefined ? base : `${fitToWidth(base, skillColumn)}${skillTail}`,
+			firstSegmentWidth,
+		};
 	}
 
 	/**
@@ -300,12 +471,13 @@ class StatusLineFooter implements Component {
 			branch,
 			statusText,
 			gitBucket,
+			this.editingName ? `${this.draftName}\u0000${this.draftCursor}` : "",
 		].join("\u0000");
 		return this.renderCache.get(width, cacheKey, () => {
 		const text = (value: string) => theme.fg("text", value);
 		const separator = chromeSeparator(theme);
 		// 缩进之后真正可用的列数，后面所有换行/对齐计算都用它。
-		const innerWidth = Math.max(1, width - CHROME_LEFT_PAD - STATUS_RIGHT_PAD);
+		const innerWidth = innerWidthFor(width);
 
 		// ---- 第一行：模型名(供应商) • 思考强度 • 命中率 ----
 		const modelName = model ? `${model.id}(${model.provider})` : "no-model";
@@ -347,8 +519,13 @@ class StatusLineFooter implements Component {
 				innerWidth - minBarZone - 1,
 			),
 		);
-		const metaSafe = visibleWidth(metaGroup) > maxHalf ? truncateBold(metaGroup, maxHalf) : metaGroup;
+		const metaWidth = visibleWidth(metaGroup);
+		const metaSafe = metaWidth > maxHalf ? truncateBold(metaGroup, maxHalf) : metaGroup;
 		const halfWidth = visibleWidth(metaSafe);
+		// 命中区只覆盖实际保留的可见前缀；截断时省略号与其后区域不响应点击。
+		const metaKeptPrefix = metaWidth > maxHalf
+			? (maxHalf > 3 ? Math.min(halfWidth, visibleWidth(truncateToWidth(metaGroup, maxHalf - 3, ""))) : 0)
+			: halfWidth;
 		const availableRight = Math.max(0, innerWidth - halfWidth - 1);
 		const contextZone = Math.min(
 			Math.max(halfWidth, preferredContextZone),
@@ -377,7 +554,22 @@ class StatusLineFooter implements Component {
 			line2Parts.push(text(git));
 		}
 
-		const line2 = this.renderInfoLine(line2Parts, innerWidth, separator, ctxColumn);
+		let line2: string;
+		let editWidth = 0;
+		let nameWidth = 0;
+		if (this.editingName) {
+			const win = windowSessionDraft(this.draftName, this.draftCursor, draftWindowCols(innerWidth));
+			const cursorChar = Array.from(win.after)[0] ?? " ";
+			const restAfter = win.after.slice(cursorChar.length);
+			const draftSeg = `${sgr(PALETTE_ACCENT)}${win.before}${INVERSE_ON}${cursorChar}${INVERSE_OFF}${restAfter}${RESET_FG}`;
+			const info = this.renderInfoLine([draftSeg, ...line2Parts.slice(1)], innerWidth, separator, ctxColumn);
+			line2 = info.line;
+			editWidth = info.firstSegmentWidth;
+		} else {
+			const info = this.renderInfoLine(line2Parts, innerWidth, separator, ctxColumn);
+			line2 = info.line;
+			nameWidth = info.firstSegmentWidth;
+		}
 
 		const lines = [line1, line2];
 
@@ -391,12 +583,86 @@ class StatusLineFooter implements Component {
 			const fitted = fitToWidth(entry, index < 2 ? target : innerWidth);
 			return chromeLine(fitted);
 		});
-		return result;
+			const modelShowWidth = Math.max(0, Math.min(visibleWidth(modelName), metaKeptPrefix, target));
+			this.modelHitRange = this.onOpenModels && modelShowWidth > 0 && width >= 30
+				? { start: CHROME_LEFT_PAD, end: CHROME_LEFT_PAD + modelShowWidth }
+				: undefined;
+			const thinkOffset = visibleWidth(modelName) + visibleWidth(separator);
+			const thinkShown = Math.max(0, Math.min(visibleWidth(thinking), metaKeptPrefix - thinkOffset));
+			const thinkStart = CHROME_LEFT_PAD + thinkOffset;
+			this.thinkingHitRange = this.onOpenThinking && thinkShown > 0 && width >= 30
+				? { start: thinkStart, end: thinkStart + thinkShown }
+				: undefined;
+			this.sessionHitRange = this.onRenameSession && !this.editingName && nameWidth > 0 && width >= 30
+				? { start: CHROME_LEFT_PAD, end: CHROME_LEFT_PAD + nameWidth }
+				: undefined;
+			this.editSegmentRange = this.editingName && editWidth > 0
+				? { start: CHROME_LEFT_PAD, end: CHROME_LEFT_PAD + editWidth }
+				: undefined;
+			return result;
 		});
+	}
+
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		// 结果弹窗在最上层时吃掉点击，避免隔着弹窗触发状态栏改名 / 模型 / 思考。
+		if (isResultOverlayActive()) return { handled: true };
+		if (event.button !== "left") return undefined;
+		// 会话名（第 2 行）原地编辑：编辑中点编辑串内移光标，点别处取消编辑并放行。
+		if (this.editingName) {
+			if (event.type !== "click") return { handled: true };
+			const range = this.editSegmentRange;
+			if (event.y === 1 && range && event.x >= range.start && event.x < range.end) {
+				const beforeCols = Math.max(0, event.x - range.start);
+				const eventWidth = typeof event.width === "number" && Number.isFinite(event.width)
+					? event.width
+					: (this.tui.terminal?.columns ?? 80);
+				const win = windowSessionDraft(this.draftName, this.draftCursor, draftWindowCols(innerWidthFor(eventWidth)));
+				const winText = win.before + win.after;
+				const localOff = draftOffsetAtColumn(winText, beforeCols);
+				this.draftCursor = Math.max(0, Math.min(this.draftName.length, win.startU16 + localOff));
+				this.tui.requestRender();
+				return { handled: true };
+			}
+			this.finishRenameSession(false);
+			return undefined;
+		}
+		if (event.y === 1 && this.sessionHitRange) {
+			const range = this.sessionHitRange;
+			if (event.x < range.start || event.x >= range.end) return undefined;
+			if (event.type === "press") return { handled: true };
+			if (event.type === "click") {
+				this.startRenameSession();
+				return { handled: true, render: true };
+			}
+			return undefined;
+		}
+		if (event.y !== 0) return undefined;
+		const hit = (r: { start: number; end: number } | undefined) => r && event.x >= r.start && event.x < r.end ? r : undefined;
+		const mr = this.onOpenModels ? hit(this.modelHitRange) : undefined;
+		const tr = this.onOpenThinking ? hit(this.thinkingHitRange) : undefined;
+		const cb = mr ? this.onOpenModels : tr ? this.onOpenThinking : undefined;
+		const active = mr ?? tr;
+		if (!cb || !active) return undefined;
+		if (event.type === "press") {
+			claimPickerPress(mr ? "model" : "thinking");
+			return { handled: true };
+		}
+		if (event.type === "click") {
+			const sx = typeof event.screenX === "number" ? event.screenX : event.x;
+			const sy = typeof event.screenY === "number" ? event.screenY : event.y;
+			cb({ row: sy - event.y, col: (sx - event.x) + active.start });
+			return { handled: true, render: false };
+		}
+		return undefined;
 	}
 }
 
-export function setupStatusline(pi: ExtensionAPI, onTui?: (tui: TUI) => void): void {
+export function setupStatusline(
+	pi: ExtensionAPI,
+	onTui?: (tui: TUI) => void,
+	openModels?: (ctx: ExtensionContext, anchor: { row: number; col: number }) => void,
+	openThinking?: (ctx: ExtensionContext, anchor: { row: number; col: number }) => void,
+): void {
 	let footer: StatusLineFooter | undefined;
 
 	const refresh = () => footer?.refresh();
@@ -405,6 +671,7 @@ export function setupStatusline(pi: ExtensionAPI, onTui?: (tui: TUI) => void): v
 	pi.on("message_end", refresh);
 	pi.on("turn_end", refresh);
 	pi.on("session_compact", refresh);
+	pi.on("session_info_changed", refresh);
 	pi.on("session_tree", refresh);
 	pi.on("agent_settled", refresh);
 
@@ -419,6 +686,9 @@ export function setupStatusline(pi: ExtensionAPI, onTui?: (tui: TUI) => void): v
 				ctx,
 				() => pi.getThinkingLevel(),
 				footerData.onBranchChange(() => tui.requestRender()),
+				openModels ? (anchor) => openModels(ctx, anchor) : undefined,
+				(name) => pi.setSessionName(name),
+				openThinking ? (anchor) => openThinking(ctx, anchor) : undefined,
 			);
 			return footer;
 		});

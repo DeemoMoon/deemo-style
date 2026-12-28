@@ -2,21 +2,11 @@
  * ui-style —— pi 界面样式自定义（合并版入口）
  *
  * 一个扩展收纳整套 UI 定制，按分区放在 ./ui-style.modules/ 下；顶部 theme.ts 的
- * FEATURES 开关可单独启停每个功能块（比 settings.json 按文件排除更细）：
- *
- *   ┌ assistant.ts    助手消息：\uE22C 悬挂缩进 + 去背景 + 思考块折叠预览（原型补丁）
- *   ├ user-message.ts 用户消息：\uE370 图标 + 加粗 + 整体左移（markdown 变换 + 原型补丁）；
- *   │                 h3~h6 标题改写也在这里
- *   ├ theme-palette.ts 统一色板注入（独立 `themePalette` 开关）：把色板写进 pi Theme 的 token
- *   ├ editor.ts       圆角输入框 + ❯/⌘/» 输入符号 + 工作中呼吸动画
- *   ├ infobar.ts      输入框上方信息条：tokens/速度/首字延迟/耗时
- *   ├ statusline.ts   输入框下方状态栏：模型(供应商)/缓存/▣❑ 上下文色条
- *   ├ info-panel.ts  会话信息面板（`alt+i`）：模型/思考/会话名可改 + 时长/目录 + token/缓存/费用
- *   ├ session-stats.ts 会话统计口径（状态栏与信息面板共用）
- *   ├ startup.ts      启动页生命周期（扫描/缓存/渲染见 resource-scan / resource-cache / startup-view）
- *   ├ skill-banner.ts 技能调用横幅：无背景 + 预览样式（原型补丁）
- *   ├ bash-exec.ts    `!` 内联命令：内置工具族色圆角边框整块包裹（原型补丁）
- *   └ panels.ts       工具面板：bash/codemode/read/write/edit/grep/find/ls/powershell
+ * FEATURES 开关可单独启停每个功能块（比 settings.json 按文件排除更细）。
+ * 模块职责以 ui-style.modules/README.md 的模块表为准：共享层 19 个平级模块，
+ * 其余功能模块覆盖助手/用户消息、工具与子代理块、圆角输入框与信息条/状态栏、
+ * 会话信息面板（alt+i）、上下文面板（/context）、资源面板（alt+r）、历史问答视图
+ * （alt+h / /history）、启动页、命令菜单中文描述与兼容性自检（alt+c）。
  *
  * 各面板统一视觉：Nerd Font 图标 + 着色工具名 + ⎿ 连接的折叠预览（用户配置的展开键）、
  * 无状态背景色、块左边缘与助手图标同列（0）。仅显示层，不影响会话内容。
@@ -40,9 +30,10 @@
  * toolResult.durationMs），仍然显示或干脆不显示，不会伪造 0.0s；<1s 的
  * 耗时用毫秒（一位小数会把 17ms 显示成 0.0s）。
  *
- * 安装：仓库入口 ui-style.ts 同步部署为 <agent-dir>/extensions/deemo-style/index.ts
- * （真正的实现在同目录的 ui-style.modules/ 下，那个目录没有 index.ts/package.json，
- * pi 不会把它当成第二个扩展加载），然后 /reload 或重启 pi。
+ * 加载：在 settings.json 的 extensions 里直接指向仓库入口 extensions/ui-style.ts，
+ * 或用 scripts/sync-to-live.sh 复制部署为 <agent-dir>/extensions/deemo-style/index.ts
+ * （实现都在 ui-style.modules/ 下，那个目录没有 index.ts/package.json，不会被当成
+ * 第二个扩展加载），然后 /reload 或重启 pi。
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -78,6 +69,9 @@ import {
 import { setupRoundedEditor } from "./editor.ts";
 import { setupThemePalette } from "./theme-palette.ts";
 import { setupInfoBar } from "./infobar.ts";
+import { openFilePicker, setupFilePicker } from "./file-picker.ts";
+import { openModelPicker } from "./model-picker.ts";
+import { openThinkingPicker } from "./thinking-picker.ts";
 import { setupStatusline } from "./statusline.ts";
 import { setupStartupHeader } from "./startup.ts";
 import { setupJumpToReplyStart } from "./reading.ts";
@@ -132,8 +126,13 @@ export default function (pi: ExtensionAPI): void {
 	}
 	if (capabilityPlan.roundedEditor?.install === true) setupRoundedEditor(pi);
 	const observeTui = FEATURES.toolPanels ? observeResultOverlayTui : undefined;
-	if (FEATURES.infoBar) setupInfoBar(pi, observeTui);
-	if (FEATURES.statusline) setupStatusline(pi, observeTui);
+	if (FEATURES.infoBar) {
+		setupInfoBar(pi, observeTui, (ctx) => { void openFilePicker(ctx); });
+	}
+	setupFilePicker(pi);
+	if (FEATURES.statusline) {
+		setupStatusline(pi, observeTui, (ctx, anchor) => { void openModelPicker(pi, ctx, anchor); }, (ctx, anchor) => { void openThinkingPicker(pi, ctx, anchor); });
+	}
 	if (capabilityPlan.startupHeader?.install === true) setupStartupHeader(pi);
 	if (FEATURES.jumpToReplyStart && capabilityPlan.assistantStyle?.install === true) setupJumpToReplyStart(pi);
 	if (FEATURES.sessionInfoPanel) setupSessionInfoPanel(pi);

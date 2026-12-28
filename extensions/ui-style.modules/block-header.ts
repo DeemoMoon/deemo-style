@@ -13,7 +13,7 @@ import { blockTitle } from "./block-clock.ts";
 import { shimmerFrame } from "./motion.ts";
 import { CachedView } from "./tail.ts";
 
-export interface BlockHeaderSpec {
+interface BlockHeaderSpec {
 	/** 前缀图标；"" 或 undefined 表示不带。 */
 	icon?: string;
 	label: string;
@@ -30,7 +30,7 @@ export interface BlockHeaderParts {
 }
 
 /** 降级后实际画出来的标题内容。 */
-export interface BlockHeaderLayout {
+interface BlockHeaderLayout {
 	clock?: string;
 	lines?: string;
 	summary?: string;
@@ -38,7 +38,7 @@ export interface BlockHeaderLayout {
 	errorMark?: true;
 }
 
-export interface BlockHeaderRenderOptions {
+interface BlockHeaderRenderOptions {
 	/** running 时整行扫光（需要 startedAt）。 */
 	running: boolean;
 	startedAt?: number;
@@ -95,11 +95,11 @@ export function layoutBlockHeader(
 	return withError(variants.find(fits) ?? {});
 }
 
-/** 把降级结果拼成一行（上色 / 扫光走 `blockTitle`）。 */
+/** 把降级结果拼成一行（上色 / 扫光走 `blockTitle`）；传 `now` 时选帧与扫光共用它。 */
 export function blockHeaderLine(
 	spec: BlockHeaderSpec,
 	layout: BlockHeaderLayout,
-	options: Pick<BlockHeaderRenderOptions, "running" | "startedAt">,
+	options: Pick<BlockHeaderRenderOptions, "running" | "startedAt"> & { now?: number },
 ): string {
 	return blockTitle({
 		icon: spec.icon,
@@ -107,6 +107,7 @@ export function blockHeaderLine(
 		accent: spec.accent,
 		running: options.running,
 		startedAt: options.startedAt,
+		now: options.now,
 		...(layout.errorMark ? { errorMark: true } : {}),
 		extras: [
 			layout.clock === undefined ? undefined : `${ICON_CLOCK} ${layout.clock}`,
@@ -123,16 +124,17 @@ export function blockHeaderLine(
  */
 export class BlockHeaderView extends CachedView {
 	private readonly spec: BlockHeaderSpec;
-	private readonly getParts: () => BlockHeaderParts;
+	private readonly getParts: (now: number) => BlockHeaderParts;
 	private readonly options: BlockHeaderRenderOptions;
 	/** cacheKey() 里现取、renderLines() 里复用，避免一帧内取两次。 */
 	private currentParts: BlockHeaderParts = {};
 	private currentFrame = 0;
+	private currentNow = 0;
 	private actionRange?: { start: number; end: number; width: number };
 
 	constructor(
 		spec: BlockHeaderSpec,
-		getParts: () => BlockHeaderParts,
+		getParts: (now: number) => BlockHeaderParts,
 		options: BlockHeaderRenderOptions,
 	) {
 		super();
@@ -152,7 +154,9 @@ export class BlockHeaderView extends CachedView {
 	}
 
 	protected override cacheKey(now: number): string {
-		this.currentParts = this.getParts();
+		// 本帧的选帧、耗时取数与扫光都用同一个 now（CachedView 传进来的 renderNow）。
+		this.currentNow = now;
+		this.currentParts = this.getParts(now);
 		this.currentFrame = this.options.running ? shimmerFrame(this.options.startedAt, now) : 0;
 		return [
 			this.options.running ? 1 : 0,
@@ -181,7 +185,11 @@ export class BlockHeaderView extends CachedView {
 
 	protected renderLines(width: number): string[] {
 		const layout = layoutBlockHeader(width, this.spec, this.currentParts, this.options);
-		const line = UI_INDENT + blockHeaderLine(this.spec, layout, this.options);
+		const line = UI_INDENT + blockHeaderLine(this.spec, layout, {
+			running: this.options.running,
+			startedAt: this.options.startedAt,
+			now: this.currentNow,
+		});
 		const end = layout.action === undefined ? 0 : visibleWidth(line);
 		this.actionRange = layout.action === undefined ? undefined : { start: end - visibleWidth(layout.action), end, width };
 		return [line, ...this.extraLines(width)];

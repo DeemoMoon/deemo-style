@@ -170,7 +170,7 @@ export function resetCompactionTiming(): void {
 }
 
 /** 取这个块对应的本地记录（优先按 entry id，其次用最近一次）。 */
-export function compactionRecord(entryId?: string): CompactionRecord | undefined {
+function compactionRecord(entryId?: string): CompactionRecord | undefined {
 	// 有 id 就必须按 id 命中：**不能**回退到"最近一次压缩"——否则历史回放中，
 	// 老的 compaction 块会显示新一次压缩的耗时。
 	if (entryId !== undefined) return compactionByEntryId.get(entryId);
@@ -182,7 +182,7 @@ export function compactionRecord(entryId?: string): CompactionRecord | undefined
  *
  * 时钟只在测到真实耗时时显示；历史回放没有本地记录就不编造耗时。
  */
-export function summaryTitle(options: {
+function summaryTitle(options: {
 	icon: string;
 	label: string;
 	accent: Rgb;
@@ -213,7 +213,7 @@ export function summaryTitle(options: {
  *
  * 与其它块同一套纪律：本视图只管折行与缩进，超宽由 `CachedView` 统一硬切。
  */
-export class SummaryBlockView extends CachedView {
+class SummaryBlockView extends CachedView {
 	private readonly title: string;
 	private readonly text: string;
 	/** 内容版本号：构造时算一次（P1：避免每帧 cacheKey 里对全文做 O(n) 哈希）。 */

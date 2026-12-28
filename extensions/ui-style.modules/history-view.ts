@@ -31,7 +31,7 @@ export const HISTORY_MAX_INNER = 110;
 const SUMMARY_PREVIEW_LINES = 5;
 
 /** 一轮问答。 */
-export interface HistoryTurn {
+interface HistoryTurn {
 	kind: "turn";
 	/** 从 1 开始的轮次（与 `session-stats` 的 `turnCount` 同口径）。 */
 	no: number;
@@ -53,22 +53,44 @@ export interface HistoryTurn {
 	durationMs?: number;
 }
 
+/**
+ * 未配对的助手消息（早于任何 user 消息）。
+ *
+ * 保留正文、时间与用量，但它不是一轮：不占轮号、不计入最近 60 轮上限、
+ * 也不作为 `n`/`p` 的跳轮锚点。轮次口径与 `session-stats` 一样只数 user 消息。
+ */
+interface HistoryUnpairedAssistant {
+	kind: "unpaired";
+	/** 助手正文分段（同一组未配对 assistant 消息按顺序并入）。 */
+	segments: string[];
+	toolCalls: number;
+	thoughtRuns: number;
+	/** 第一条未配对助手消息的时间戳（ISO 字符串，取不到就没有）。 */
+	at?: string;
+	/** 最后一次请求的输入 token；未知则 undefined。 */
+	inputTokens?: number;
+	/** 各次请求的输出 token 之和；没拿到用量则 undefined。 */
+	outputTokens?: number;
+	/** 首条到末条未配对助手消息的耗时，毫秒；取不到时间戳则 undefined。 */
+	durationMs?: number;
+}
+
 /** 压缩分隔条目。 */
-export interface HistoryCompaction {
+interface HistoryCompaction {
 	kind: "compaction";
 	summary: string;
 	tokensBefore?: number;
 }
 
-export type HistoryItem = HistoryTurn | HistoryCompaction;
+export type HistoryItem = HistoryTurn | HistoryUnpairedAssistant | HistoryCompaction;
 
 /** `buildHistoryItems` 的结果：条目 + 总轮数（截断后总轮数仍然要用）。 */
-export interface HistoryDoc {
+interface HistoryDoc {
 	items: HistoryItem[];
 	turns: number;
 }
 
-export interface HistoryRenderOptions {
+interface HistoryRenderOptions {
 	/** 内容宽度（不含浮层边框）。 */
 	width: number;
 	/** pi 的主题（正文的 Markdown 配色由它拼出，与主视图同一套 token）。 */
@@ -113,11 +135,12 @@ function clockOf(at: string | undefined): string {
  *
  * - 一条 user 消息开一轮，其后的 assistant 正文与计数都归这一轮；
  * - 下一条 user 消息开新轮；压缩条目单独成条、不属于任何一轮；
+ * - 任何 user 之前的孤立 assistant 单独成“未配对”条目，不占轮次与锚点；
  * - 其余条目（system / toolResult / 分支摘要 / 自定义消息 / 用量 / 上下文编辑）不进列表。
  */
 export function buildHistoryItems(entries: readonly unknown[]): HistoryDoc {
 	const items: HistoryItem[] = [];
-	let current: HistoryTurn | undefined;
+	let current: HistoryTurn | HistoryUnpairedAssistant | undefined;
 	let turns = 0;
 	/** 当前轮的用量/耗时累计（换轮时清空、收尾时写回 current）。 */
 	let inputTokens: number | undefined;
@@ -189,15 +212,12 @@ export function buildHistoryItems(entries: readonly unknown[]): HistoryDoc {
 		}
 		if (role !== "assistant") continue;
 
-		// 助手消息出现在任何 user 消息之前（极少见）也要有个归属，否则正文会丢。
+		// 孤立助手消息（早于任何 user）：保留正文/时间/用量，但不占轮次与锚点。
 		if (!current) {
 			finalizeSpend();
-			turns += 1;
 			resetSpend(timeOf(entry.timestamp));
 			current = {
-				kind: "turn",
-				no: turns,
-				question: "",
+				kind: "unpaired",
 				segments: [],
 				toolCalls: 0,
 				thoughtRuns: 0,
@@ -242,7 +262,7 @@ export function buildHistoryItems(entries: readonly unknown[]): HistoryDoc {
 }
 
 /** 过程统计：只报非零次数，均为零时返回空串；视图去掉旧前缀并放入分区线右组。 */
-export function historyTraceLine(toolCalls: number, thoughtRuns: number): string {
+function historyTraceLine(toolCalls: number, thoughtRuns: number): string {
 	const parts: string[] = [];
 	if (toolCalls > 0) parts.push(`${toolCalls} 次工具调用`);
 	if (thoughtRuns > 0) parts.push(`${thoughtRuns} 段思考`);
@@ -281,7 +301,7 @@ const pad2 = (value: number): string => String(value).padStart(2, "0");
  *
  * `bare=true` 时给窄终端用的短格式：当天 `14:05`，其它 `1-2 14:05`（跨年带年份）。
  */
-export function formatTurnStamp(at: string | undefined, now: number, bare = false): string {
+function formatTurnStamp(at: string | undefined, now: number, bare = false): string {
 	if (!at) return "";
 	const date = new Date(at);
 	if (Number.isNaN(date.getTime())) return "";
@@ -421,18 +441,26 @@ export function renderHistoryItems(
 			continue;
 		}
 
-		turnStarts.push(lines.length);
+		const isTurn = item.kind === "turn";
+		if (isTurn) turnStarts.push(lines.length);
 		const stampFull = formatTurnStamp(item.at, now);
 		const stampBare = formatTurnStamp(item.at, now, true);
 		const suffix = (stamp: string): string => (stamp ? ` · ${stamp}` : "");
 		// 退化顺序：先丢「共 N 轮」，再缩短时刻；时间留到最后。
-		const leftVariants = [
-			`第 ${item.no} 轮 · 共 ${options.turns} 轮${suffix(stampFull)}`,
-			`${item.no}/${options.turns}${suffix(stampFull)}`,
-			`${item.no}/${options.turns}${suffix(stampBare)}`,
-			stampBare,
-			`${item.no}/${options.turns}`,
-		].filter((variant, index, all) => variant !== "" && all.indexOf(variant) === index);
+		const leftVariants = (item.kind === "turn"
+			? [
+				`第 ${item.no} 轮 · 共 ${options.turns} 轮${suffix(stampFull)}`,
+				`${item.no}/${options.turns}${suffix(stampFull)}`,
+				`${item.no}/${options.turns}${suffix(stampBare)}`,
+				stampBare,
+				`${item.no}/${options.turns}`,
+			]
+			: [
+				`未配对的助手消息${suffix(stampFull)}`,
+				`未配对的助手消息${suffix(stampBare)}`,
+				"未配对的助手消息",
+			]
+		).filter((variant, index, all) => variant !== "" && all.indexOf(variant) === index);
 		const span = formatSpanShort(item.durationMs) ?? "";
 		const tokens = turnTokenText(item.inputTokens, item.outputTokens);
 		const tools = historyTraceLine(item.toolCalls, item.thoughtRuns).replace(/^⋯ /u, "");
@@ -442,10 +470,11 @@ export function renderHistoryItems(
 			span,
 			"",
 		];
-		lines.push(divider(leftVariants, rightVariants, "━"));
+		// 轮与轮之间是实线；压缩/未配对助手消息不是一轮，用虚线区分。
+		lines.push(divider(leftVariants, rightVariants, isTurn ? "━" : "┄"));
 		lines.push("");
 
-		if (item.question) {
+		if (item.kind === "turn" && item.question) {
 			// `withIcon=false`：这里自己放图标，才能让续行也挂到第 2 列。
 			const source = transformUserMarkdown(item.question, false, false);
 			// 图标后的空格要一起染色：PUA 字形在 CJK 终端可能按 2 列渲染，
@@ -453,7 +482,7 @@ export function renderHistoryItems(
 			lines.push(...renderBlock(source, userColor(`${ICON_USER_MESSAGE} `), { color: userColor }));
 		}
 		if (item.segments.length === 0) {
-			lines.push(`${indent}${muted("（还没有回复）")}`);
+			if (item.kind === "turn") lines.push(`${indent}${muted("（还没有回复）")}`);
 			continue;
 		}
 		// 同一轮的正文段合并成一个块：图标只出现在第一行，其余行统一悬挂缩进。

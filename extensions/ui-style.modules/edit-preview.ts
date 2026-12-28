@@ -29,10 +29,10 @@ import {
 import { resolvePiLocalPath } from "./path-text.ts";
 
 /** 执行中 diff 预览读取文件的大小上限（异步读，但超大文件也没必要为预览重塑）。 */
-export const MAX_EDIT_PREVIEW_BYTES = 1_000_000;
+const MAX_EDIT_PREVIEW_BYTES = 1_000_000;
 
 /** diff 预览的输入：路径 + 编辑列表（单编辑形式归一成数组）。 */
-export interface PreviewInput {
+interface PreviewInput {
 	path: string;
 	edits: Array<{ oldText: string; newText: string }>;
 }
@@ -83,7 +83,7 @@ export function getPreviewInput(args: unknown): PreviewInput | undefined {
 // 差别只有一处：预览不需要把归一化结果回写到原始字节，所以省掉了
 // widenReplacementsToLines 那一步。
 
-export function normalizeToLF(text: string): string {
+function normalizeToLF(text: string): string {
 	return normalizeNewlines(text);
 }
 

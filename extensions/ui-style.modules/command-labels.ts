@@ -9,7 +9,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import type { AutocompleteItem } from "@earendil-works/pi-tui";
 
 /** 内置命令的中文描述（键是命令名，不含 `/`）。 */
-export const COMMAND_LABELS: Readonly<Record<string, string>> = {
+const COMMAND_LABELS: Readonly<Record<string, string>> = {
 	settings: "打开设置菜单",
 	model: "选择模型（打开选择器）",
 	tree: "浏览会话树（切换分支）",

@@ -1,12 +1,13 @@
 /** Pi `CodemodeToolDetails` 的运行进度适配器；工具块生命周期与正文窗口仍由共享层处理。 */
 import type { Theme } from "@earendil-works/pi-coding-agent";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import type { ToolPanelOptions } from "./panel-kit.ts";
 import { isRecord } from "./pi-shapes.ts";
 import { ToolBodyView } from "./panel-views.ts";
 import {
 	PALETTE_BAD, PALETTE_MUTED, PALETTE_OK, PALETTE_WARN, RESET_FG, sgr,
 } from "./theme.ts";
-import { starPulseFrame } from "./motion.ts";
+import { spiralCometFrame } from "./motion.ts";
 import { oneLine } from "./text-preview.ts";
 import { toolDisplayName, toolTarget } from "./tool-target.ts";
 
@@ -34,15 +35,16 @@ function nestedCalls(details: unknown): NestedCall[] | undefined {
 
 function callLine(call: NestedCall, theme: Theme, now: number): string {
 	const { mark, color } = CALL_STATUS[call.status];
-	const glyph = call.status === "running" ? starPulseFrame(now) : mark;
+	const glyph = call.status === "running" ? spiralCometFrame(now) : mark;
+	const slot = glyph + (visibleWidth(glyph) < 2 ? " ".repeat(2 - visibleWidth(glyph)) : "");
 	const name = oneLine(toolDisplayName(call.name));
 	const args = oneLine(call.args);
-	return `${sgr(color)}${glyph}${RESET_FG} ${theme.fg("text", name)}${args ? theme.fg("muted", ` · ${args}`) : ""}`;
+	return `${sgr(color)}${slot}${RESET_FG} ${theme.fg("text", name)}${args ? theme.fg("muted", ` · ${args}`) : ""}`;
 }
 
-/** Codemode 顶层运行占位：星脉冲标记 +「执行中」，不使用省略号。 */
+/** Codemode 顶层运行占位：螺旋彗星标记 +「执行中」，不使用省略号。 */
 export function codemodeRunningPlaceholder(now: number, theme: Theme): string {
-	return `${sgr(PALETTE_WARN)}${starPulseFrame(now)}${RESET_FG} ${theme.fg("text", "执行中")}`;
+	return `${sgr(PALETTE_WARN)}${spiralCometFrame(now)}${RESET_FG} ${theme.fg("text", "执行中")}`;
 }
 
 export const createCodemodePresentation: NonNullable<ToolPanelOptions["createPresentation"]> = () => {

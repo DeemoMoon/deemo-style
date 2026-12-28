@@ -19,7 +19,7 @@ import type { Rgb } from "./theme.ts";
 import { shortenHome, shortenPathLine } from "./path-text.ts";
 
 /** 目标的排版方式：路径（左省略）还是自由文本（折叠空白 + 右截断）。 */
-export type TargetKind = "path" | "text";
+type TargetKind = "path" | "text";
 
 export interface ToolTarget {
 	kind: TargetKind;
@@ -108,6 +108,17 @@ function cleanValue(raw: string): string {
 function looksLikePath(text: string): boolean {
 	if (/[\r\n]/u.test(text)) return false;
 	return /^\s*(?:~[\\/]|[\\/]|[A-Za-z]:[\\/]|\.{1,2}[\\/])/u.test(text);
+}
+
+/**
+ * 目标字符串按路径还是文本排版（供已提取 target 的进度行等调用，与 toolTarget 同一套工具分类）：
+ * bash/powershell/codemode 命令与 grep/find 模式永远按文本；读/写/编辑/ls 按路径；未知工具看字符串形状。
+ */
+export function isPathTarget(toolName: string, text: string): boolean {
+	const name = toolName.toLowerCase();
+	if (name === "bash" || name === "powershell" || name === "codemode" || name === "grep" || name === "find") return false;
+	if (isCoreTool(name)) return true;
+	return looksLikePath(text);
 }
 
 /**

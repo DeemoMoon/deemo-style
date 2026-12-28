@@ -91,48 +91,43 @@ export function loopFrame(now = Date.now(), startedAt?: number): string {
 	return LOOP_FRAMES[Math.floor(phase / LOOP_FRAME_MS) % LOOP_FRAMES.length]!;
 }
 
-/** 星脉冲状态标记的帧序列与停留时间。 */
-export const STAR_PULSE_FRAMES = ["✶", "✷", "✸", "✹", "✺", "✹", "✸", "✷"] as const;
-export const STAR_PULSE_INTERVALS_MS = [220, 90, 70, 90, 250, 90, 70, 90] as const;
-export const STAR_PULSE_PERIOD_MS = STAR_PULSE_INTERVALS_MS.reduce((sum, ms) => sum + ms, 0);
-
-/** 按经过时间取 star_pulse 当前帧；无起点时按当前时间循环。 */
-export function starPulseFrame(now = Date.now(), startedAt?: number): string {
-	return timedFrameAt(STAR_PULSE_FRAMES, STAR_PULSE_INTERVALS_MS, cyclePhaseMs(now, startedAt, STAR_PULSE_PERIOD_MS));
-}
-
-/** 等待／排队的单列沙流。 */
-const SAND_FLOW_FORWARD = Array.from("⠁⠂⠄⡀⠈⡈⡐⡠⣀⣁⣂⣄⣌⣔⣤⣥⣦⣮⣶⣷⣿");
-export const SAND_FLOW_FRAMES = [
-	...SAND_FLOW_FORWARD,
-	"⣿",
-	...SAND_FLOW_FORWARD.slice(0, -1).reverse(),
+/**
+ * 向内螺旋彗星（取自 animations.py 的 spiral_comet）：16 个螺旋点位沿外圈旋入中心，
+ * 随后逐帧拉尾收回并短暂清空再出发。每步停留都是 ANIMATION_TICK_MS（100ms）的整数倍——
+ * 行进段每点 200ms（恰好 2 拍匀速一格），收回段每步 100ms，空白收尾 300ms；
+ * 避免原脚本 2.88s/16 步的非整数倍时长在 100ms 采样下出现走走停停。
+ * 全部帧固定两列盲文宽（含收尾空白帧），由调用方按场景状态色上色。
+ */
+export const SPIRAL_COMET_FRAMES = [
+	"⠁⠀", "⠉⠀", "⠉⠁", "⠉⠉", "⠉⠙", "⠈⠹", "⠀⢹", "⠀⣸",
+	"⢀⣰", "⣀⣠", "⣄⣀", "⣆⡀", "⣖⠀", "⡖⠂", "⠒⠆", "⠠⠆",
+	"⠠⠄", "⠠⠀", "⠀⠀",
 ] as const;
-const SAND_FLOW_MID = Math.floor(SAND_FLOW_FRAMES.length / 2);
-export const SAND_FLOW_INTERVALS_MS = SAND_FLOW_FRAMES.map((_, index) => {
-	if (index <= 4 || index >= SAND_FLOW_FRAMES.length - 5) return 110;
-	if (index === SAND_FLOW_MID) return 220;
-	if (Math.abs(index - SAND_FLOW_MID) <= 2) return 85;
-	return 70;
-}) as readonly number[];
-export const SAND_FLOW_PERIOD_MS = SAND_FLOW_INTERVALS_MS.reduce((sum, ms) => sum + ms, 0);
+export const SPIRAL_COMET_INTERVALS_MS = [
+	200, 200, 200, 200, 200, 200, 200, 200,
+	200, 200, 200, 200, 200, 200, 200, 200,
+	100, 100, 300,
+] as const;
+export const SPIRAL_COMET_PERIOD_MS = SPIRAL_COMET_INTERVALS_MS.reduce((sum, ms) => sum + ms, 0);
 
-/** 按经过时间取 sand_flow 当前帧；无起点时按当前时间循环。 */
-export function sandFlowFrame(now = Date.now(), startedAt?: number): string {
-	return timedFrameAt(SAND_FLOW_FRAMES, SAND_FLOW_INTERVALS_MS, cyclePhaseMs(now, startedAt, SAND_FLOW_PERIOD_MS));
+/** 按经过时间取向内螺旋彗星当前帧；无起点时按当前时间循环。 */
+export function spiralCometFrame(now = Date.now(), startedAt?: number): string {
+	return timedFrameAt(SPIRAL_COMET_FRAMES, SPIRAL_COMET_INTERVALS_MS, cyclePhaseMs(now, startedAt, SPIRAL_COMET_PERIOD_MS));
 }
 
 /** 信息条的双列翻转沙漏：保留预览的错峰落沙、中左单点收口和逐点翻转。
+ * 落沙段每帧约 118ms（合计 2.010s），消除 20–40ms 短帧漏播与 300ms 级长停，贴合 100ms 节拍采样；
+ * 从下往上的后半段保持原 124–125ms 步进。
  * 帧中的「⠀」是占一列的盲文空白；第二列为空时也不改变计时数字的位置。
  */
 const HOURGLASS_KEYFRAMES = [
 	{
 		color: HOURGLASS_TOP_RGB,
 		frames: [
-			["⠙⠋", 300], ["⠙⠍", 181], ["⠹⠉", 29], ["⠹⠃", 61],
-			["⢙⠃", 40], ["⢙⠅", 229], ["⢘⠇", 30], ["⢘⡃", 81],
-			["⢘⡅", 200], ["⢸⡁", 39], ["⢸⡂", 50], ["⣘⡂", 70],
-			["⣘⡄", 140], ["⣘⡠", 70], ["⣐⡢", 20], ["⣐⣂", 160], ["⣐⣄", 310],
+			["⠙⠋", 118], ["⠙⠍", 118], ["⠹⠉", 118], ["⠹⠃", 118],
+			["⢙⠃", 118], ["⢙⠅", 118], ["⢘⠇", 118], ["⢘⡃", 118],
+			["⢘⡅", 118], ["⢸⡁", 118], ["⢸⡂", 118], ["⣘⡂", 118],
+			["⣘⡄", 118], ["⣘⡠", 118], ["⣐⡢", 118], ["⣐⣂", 118], ["⣐⣄", 122],
 		],
 	},
 	{

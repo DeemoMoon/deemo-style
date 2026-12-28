@@ -7,26 +7,26 @@ import {
 	type SnapshotOptions,
 } from "./context-snapshot.ts";
 
-export interface ContextModelIdentity {
+interface ContextModelIdentity {
 	provider?: string;
 	api?: string;
 	id?: string;
 }
 
-export interface ContextRequestInput {
+interface ContextRequestInput {
 	sessionId: string;
 	payload: unknown;
 	options: SnapshotOptions;
 	model?: ContextModelIdentity;
 }
 
-export interface ContextMessageInput {
+interface ContextMessageInput {
 	sessionId: string;
 	message: unknown;
 	currentModel?: ContextModelIdentity;
 }
 
-export interface ContextCaptureView {
+interface ContextCaptureView {
 	snapshot?: ContextSnapshot;
 	reportedInput?: number;
 }

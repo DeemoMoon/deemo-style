@@ -1,7 +1,7 @@
 /**
  * overlay 面板基建：居中浮层的外框、滚动、键位。
  *
- * `openOverlay` 为上下文、资源、兼容性与历史视图共用边框、标题、底部提示和滚动键。
+ * `openOverlay` 为上下文、资源、兼容性与历史视图共用边框、标题、底部提示、滚动键与弹窗内划选自动复制。
  * 会话信息面板和工具结果弹窗保留各自的交互组件。
  *
  * 约定：
@@ -10,10 +10,28 @@
  *   - 认不出的按键交回调用方（`onKey`），它可以直接关闭面板。
  */
 
-import { isKeyRelease, matchesKey, visibleWidth, type Component, type TUI } from "@earendil-works/pi-tui";
-import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import {
+	isKeyRelease,
+	matchesKey,
+	truncateToWidth,
+	visibleWidth,
+	type Component,
+	type OverlayOptions,
+	type TUI,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
+} from "@earendil-works/pi-tui";
+import { copyToClipboard, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { stripAnsi } from "./ansi.ts";
-import { FRAME_EXTRA, framePanel, clampScroll, terminalInnerWidth } from "./panel-chrome.ts";
+import {
+	FRAME_EXTRA,
+	ROW_PREFIX_WIDTH,
+	framePanel,
+	clampScroll,
+	readTerminalSize,
+	terminalInnerWidth,
+} from "./panel-chrome.ts";
+import { OverlaySelector } from "./text-selection.ts";
 
 /** 浮层内宽的下限 / 上限（不含边框）。 */
 const MIN_OVERLAY_INNER = 30;
@@ -23,7 +41,7 @@ const MAX_OVERLAY_INNER = 110;
 export const OVERLAY_HINT = "↑↓ 滚动 · PgUp/PgDn 翻页 · g/G 首尾 · Esc 关闭";
 
 /** 一次浮层的内容：调用方只需要给出这些。 */
-export interface OverlaySpec {
+interface OverlaySpec {
 	/** 顶行标题（`framePanel` 会加两侧装饰）；内容变了需要改标题时给函数。 */
 	title: string | (() => string);
 	/** 已渲染好的内容行（不含边框）。 */
@@ -53,7 +71,7 @@ export interface OverlaySpec {
 }
 
 /** 导航键的语义（纯函数，方便单测）。 */
-export type OverlayNav = "up" | "down" | "pageUp" | "pageDown" | "home" | "end" | "close" | undefined;
+type OverlayNav = "up" | "down" | "pageUp" | "pageDown" | "home" | "end" | "close" | undefined;
 
 export function overlayNavAction(data: string): OverlayNav {
 	if (matchesKey(data, "up") || data === "k") return "up";
@@ -73,20 +91,42 @@ export class OverlayPanelView implements Component {
 	private readonly done: () => void;
 	/** 当前内容行（rebuild 之后是重排过的）。 */
 	private lines: readonly string[];
-	/** 盒高上限（含 2 行边框），由 `openOverlay` 按区域算好后注入。 */
-	private boxCap = 3;
-	/** 上一次渲染的宽度（含边框）；0 = 需要重排。 */
+	/** 盒高上限（含 2 行边框）；`openOverlay` 注入实时 getter，固定调用方直接给数值。 */
+	private boxCap: number | (() => number) = 3;
+	/** 上一次渲染的宽度（含边框）。 */
 	private width = 0;
 	private top = 0;
+	private readonly selector: OverlaySelector;
+	private lastInner = 80;
+	private lastLeftPrefix = ROW_PREFIX_WIDTH;
+	private lastBodyStartY = 1;
+	private lastVisibleRows = 1;
+	private lastBordered = true;
 
-	constructor(tui: TUI, theme: Theme, spec: OverlaySpec, done: () => void) {
+	constructor(
+		tui: TUI,
+		theme: Theme,
+		spec: OverlaySpec,
+		done: () => void,
+		copyText: (text: string) => Promise<unknown> = copyToClipboard,
+	) {
 		this.tui = tui;
 		this.theme = theme;
 		this.spec = spec;
 		this.done = done;
 		this.lines = spec.lines;
-		this.width = 0;
 		this.top = spec.startAtEnd ? Number.MAX_SAFE_INTEGER : 0;
+		this.selector = new OverlaySelector({
+			lines: () => this.lines,
+			innerWidth: () => this.lastInner,
+			leftPrefix: () => this.lastLeftPrefix,
+			bodyStartY: () => this.lastBodyStartY,
+			top: () => this.top,
+			setTop: (top) => { this.top = top; },
+			viewportRows: () => this.lastVisibleRows,
+			copyText,
+			requestRender: () => this.tui.requestRender(),
+		});
 	}
 
 	invalidate(): void {
@@ -104,41 +144,77 @@ export class OverlayPanelView implements Component {
 		this.tui.requestRender();
 	}
 
-	/** 盒高上限（含 2 行边框）由 `openOverlay` 按区域算好后注入。 */
-	setBoxCap(boxCap: number): void {
+	/** 盒高上限（含 2 行边框）由 `openOverlay` 按区域算好后注入；也可传实时 getter。 */
+	setBoxCap(boxCap: number | (() => number)): void {
 		this.boxCap = boxCap;
 	}
 
-	private viewport(): number {
-		return Math.max(1, Math.min(this.lines.length, Math.max(1, this.boxCap - 2)));
+	private currentBoxCap(rows = readTerminalSize(this.tui, { cols: 0, rows: 0 }).rows): number {
+		const raw = typeof this.boxCap === "function" ? this.boxCap() : this.boxCap;
+		const cap = Math.max(1, Math.floor(Number.isFinite(raw) ? raw : 1));
+		return rows > 0 ? Math.min(cap, rows) : cap;
+	}
+
+	private viewport(cap = this.currentBoxCap()): number {
+		const total = this.lines.length;
+		if (!this.lastBordered) return Math.max(1, Math.min(total, cap));
+		return cap < 3 ? 0 : Math.max(1, Math.min(total, cap - 2));
 	}
 
 	render(width: number): string[] {
-		const effective = Math.max(FRAME_EXTRA + 1, width);
-		if (this.width !== effective) {
-			this.width = effective;
-			const inner = effective - FRAME_EXTRA;
+		const terminal = readTerminalSize(this.tui, { cols: 0, rows: 0 });
+		const requested = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
+		const totalW = terminal.cols > 0 ? Math.min(requested, terminal.cols) : requested;
+		const bordered = totalW >= FRAME_EXTRA + 1;
+		const inner = bordered ? totalW - FRAME_EXTRA : totalW;
+		if (this.width !== totalW) {
+			this.width = totalW;
 			this.lines = this.spec.rebuild?.(inner) ?? this.spec.lines;
+			this.selector.reset(false);
 		}
-		const viewport = this.viewport();
-		this.top = clampScroll(this.top, this.lines.length, viewport);
-		return framePanel(
-			this.lines.map((text) => ({ text })),
-			effective - FRAME_EXTRA,
+		this.lastBordered = bordered;
+		const cap = this.currentBoxCap(terminal.rows);
+		const viewport = this.viewport(cap);
+		this.top = clampScroll(this.top, this.lines.length, Math.max(1, viewport));
+		this.lastInner = inner;
+		this.lastLeftPrefix = bordered ? ROW_PREFIX_WIDTH : 0;
+		this.lastBodyStartY = bordered ? 1 : 0;
+
+		if (!bordered) {
+			const out = this.lines
+				.slice(this.top, this.top + viewport)
+				.map((text, i) => truncateToWidth(this.selector.highlightRow(text, this.top + i, inner), inner, "…"));
+			this.lastVisibleRows = out.length;
+			return out;
+		}
+
+		const baseHint = this.spec.hint === undefined
+			? OVERLAY_HINT
+			: typeof this.spec.hint === "function"
+				? this.spec.hint()
+				: this.spec.hint;
+		const notice = this.selector.notice;
+		const hint = notice
+			? this.theme.fg(notice.ok ? "success" : "error", `${notice.text} · Esc 关闭`)
+			: baseHint;
+		const framed = framePanel(
+			this.lines.map((text, i) => ({ text: this.selector.highlightRow(text, i, inner) })),
+			inner,
 			this.theme,
 			typeof this.spec.title === "function" ? this.spec.title() : this.spec.title,
-			(this.spec.hint === undefined
-				? OVERLAY_HINT
-				: typeof this.spec.hint === "function"
-					? this.spec.hint()
-					: this.spec.hint),
+			hint,
 			viewport,
 			this.top,
 		);
+		const capped = cap === 1 ? framed.slice(0, 1) : framed;
+		this.lastVisibleRows = Math.max(0, capped.length - (cap === 1 ? 1 : 2));
+		return capped;
 	}
 
 	handleInput(data: string): void {
 		if (isKeyRelease(data)) return;
+		this.selector.reset();
+		this.tui.requestRender();
 		const action = overlayNavAction(data);
 		if (action === "close") {
 			this.done();
@@ -158,8 +234,6 @@ export class OverlayPanelView implements Component {
 			return;
 		}
 		if (extra !== undefined && typeof extra === "object") {
-			// 内容可能换了（`rerender`）：先把宽度作废，下一帧由 `rebuild` 重排；
-			// 目标行号交给那一帧的 `clampScroll` 收口。
 			if (extra.rerender) this.width = 0;
 			const before = this.top;
 			this.top = extra.scrollTo;
@@ -167,19 +241,22 @@ export class OverlayPanelView implements Component {
 		}
 	}
 
-	/** 鼠标只认滚轮：点击/拖动在只读面板里没有语义。 */
-	handleMouse(event: { type?: string; wheelDelta?: number }): { handled: boolean; render?: boolean } | undefined {
-		if (event?.type !== "wheel") return undefined;
-		const before = this.top;
-		const delta = event.wheelDelta ?? 0;
-		const viewport = this.viewport();
-		this.top = clampScroll(this.top + delta, this.lines.length, viewport);
-		if (this.top !== before) this.tui.requestRender();
-		return { handled: true, render: this.top !== before };
+	/** 滚轮照旧滚动；正文内左键划选交给共享选区状态机（松手自动复制）。 */
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		if (event.type === "wheel") {
+			this.selector.reset(false);
+			const before = this.top;
+			const delta = event.wheelDelta ?? 0;
+			const viewport = Math.max(1, this.viewport());
+			this.top = clampScroll(this.top + delta, this.lines.length, viewport);
+			if (this.top !== before) this.tui.requestRender();
+			return { handled: true, render: this.top !== before };
+		}
+		return this.selector.handleMouse(event);
 	}
 
 	private scroll(action: Exclude<OverlayNav, undefined | "close">): void {
-		const viewport = this.viewport();
+		const viewport = Math.max(1, this.viewport());
 		const page = Math.max(1, viewport - 1);
 		const before = this.top;
 		switch (action) {
@@ -231,20 +308,9 @@ const REGION_BIAS = 2;
 /** 扫不到输入框时，底部 dock 按几行估算。 */
 const DOCK_FALLBACK_ROWS = 8;
 
-/** 终端列数（拿不到返回 0，交给调用方保留原宽度）。 */
-function terminalColumnsOf(tui: TUI): number {
-	const columns = (tui as unknown as { terminal?: { columns?: number } }).terminal?.columns;
-	return typeof columns === "number" && columns > 0 ? columns : 0;
-}
-
-/** 终端行数（拿不到就给 24 的安全默认值）。 */
-export function terminalRowsOf(tui: TUI): number {
-	const rows = (tui as unknown as { terminal?: { rows?: number } }).terminal?.rows;
-	return typeof rows === "number" && rows > 0 ? rows : 24;
-}
 
 /** `TuiAltScreen.getScreenLines()`（公开方法；测试桩没有就给空数组）。 */
-export function screenLinesOf(tui: TUI): string[] {
+function screenLinesOf(tui: TUI): string[] {
 	const fn = (tui as unknown as { getScreenLines?: () => string[] }).getScreenLines;
 	try {
 		const lines = typeof fn === "function" ? fn.call(tui) : [];
@@ -255,7 +321,7 @@ export function screenLinesOf(tui: TUI): string[] {
 }
 
 /** 从上一帧屏幕行里找输入框（圆角框）的上边框：从下往上找最后一条以 `╭` 开头的行。 */
-export function editorTopRow(screenLines: readonly string[]): number | undefined {
+function editorTopRow(screenLines: readonly string[]): number | undefined {
 	for (let i = screenLines.length - 1; i >= 0; i -= 1) {
 		if (stripAnsi(screenLines[i] ?? "").trimStart().startsWith("╭")) return i;
 	}
@@ -276,63 +342,75 @@ export function overlayRegion(
 	const found = editorTopRow(screenLines);
 	const candidate = found ?? terminalRows - DOCK_FALLBACK_ROWS;
 	const bottom = Math.min(terminalRows, Math.max(start + 3, Math.floor(candidate)));
-	return { top: start, bottom: Math.max(start + 1, bottom) };
+	return { top: start, bottom };
 }
 
 /**
  * 打开一个浮层：外框、滚动、键位、尺寸与定位都由这里管，调用方只给内容。
  *
  * 统一策略（所有 `openOverlay` 面板一致）：
- *   - **宽度**：内容自适应（`innerWidth` 固定内宽仅供按固定宽度排版的面板用，如 `/context` 的网格）；
- *   - **高度**：`min(内容行数 + 2 边框, 区域高 − 2)`；
+ *   - **宽度**：内容自适应（`innerWidth` 固定内宽仅供按固定宽度排版的面板用，如 `/context` 的网格），
+ *     随实时终端列数夹取；
+ *   - **高度**：`min(内容行数 + 2 边框, 区域高 − 2)`，随实时终端行数夹取；
  *   - **定位**：水平居中；垂直在「终端第 1 行 ~ 输入框上边框」区域里居中，再上移 `REGION_BIAS` 行。
  *     `margin` 圈区域 + `row:"50%"` 交给 pi 居中/夹取，不写死绝对行号。
  *
- * 宽高在打开时定一次（pi 只解析一次 `overlayOptions`）；内容变化只重排不改盒子。
+ * pi 只在挂载时解析一次 `overlayOptions`；返回对象用 getter 实时重算，布局与 view 盒高同源。
+ * 区域在挂载时读一次屏幕找输入框，缩放时按打开时锚定的底部留白平移，不重复 `getScreenLines()`
+ * （避免读到浮层自身或宿主重入）。
  */
 export async function openOverlay(ctx: ExtensionContext, spec: OverlaySpec): Promise<void> {
 	if (ctx.mode !== "tui") return;
-	let width = overlayWidthFor(spec);
-	// pi 在 factory 返回之后才解析 `overlayOptions`，所以先拿到 tui、量好区域，
-	// 再把定位结果留给下面的闭包读。
-	type OverlayPlacement = {
-		width: number;
-		maxHeight: number;
-		row: `${number}%`;
-		offsetY: number;
-		margin: { top: number; bottom: number; left: number; right: number };
-	};
-	let positioned: OverlayPlacement | undefined;
+	const preferredWidth = overlayWidthFor(spec);
+	let layout: OverlayOptions = {};
 
 	await ctx.ui.custom(
 		(tui, theme, _keybindings, done) => {
 			const view = new OverlayPanelView(tui, theme, spec, () => done(undefined));
-			const rows = terminalRowsOf(tui);
-			const cols = terminalColumnsOf(tui);
-			if (cols > 0) width = Math.min(width, terminalInnerWidth(cols) + FRAME_EXTRA);
-			const region = overlayRegion(screenLinesOf(tui), rows);
-			const regionHeight = region.bottom - region.top;
-			// 区域内上下各留 1 行呼吸；盒高 = min(内容 + 边框, 区域 − 2)。
-			const boxCap = Math.max(3, regionHeight - 2);
-			view.setBoxCap(boxCap);
-			positioned = {
-				width,
-				maxHeight: boxCap,
+			const initial = readTerminalSize(tui, { cols: 0, rows: 24 });
+			const initialRegion = overlayRegion(screenLinesOf(tui), initial.rows);
+			const bottomGap = Math.max(0, initial.rows - initialRegion.bottom);
+			let cached: {
+				size: string;
+				width: number;
+				maxHeight: number;
+				margin: { top: number; bottom: number; left: number; right: number };
+			} | undefined;
+			const metrics = () => {
+				const size = readTerminalSize(tui, { cols: 0, rows: 24 });
+				const key = `${size.cols}x${size.rows}`;
+				if (cached?.size === key) return cached;
+				const rows = size.rows;
+				const width = size.cols > 0
+					? Math.max(1, Math.min(preferredWidth, terminalInnerWidth(size.cols) + FRAME_EXTRA))
+					: preferredWidth;
+				const start = Math.max(0, Math.min(REGION_TOP, Math.max(0, rows - 1)));
+				const bottom = Math.min(rows, Math.max(start + 3, Math.floor(rows - bottomGap)));
+				const regionHeight = Math.max(1, bottom - start);
+				// 区域内上下各留 1 行呼吸；盒高上限 = min(区域高, max(3, 区域高 − 2))。
+				const maxHeight = Math.max(1, Math.min(regionHeight, Math.max(3, regionHeight - 2)));
+				cached = {
+					size: key,
+					width,
+					maxHeight,
+					margin: { top: start, bottom: Math.max(0, rows - bottom), left: 1, right: 1 },
+				};
+				return cached;
+			};
+			layout = {
+				get width() { return metrics().width; },
+				get maxHeight() { return metrics().maxHeight; },
+				get margin() { return metrics().margin; },
 				row: "50%",
 				offsetY: -REGION_BIAS,
-				margin: { top: region.top, bottom: Math.max(0, rows - region.bottom), left: 1, right: 1 },
 			};
+			// 盒高上限与 layout.maxHeight 同源（同一份实时 metrics）。
+			view.setBoxCap(() => metrics().maxHeight);
 			return view;
 		},
 		{
 			overlay: true,
-			overlayOptions: (): OverlayPlacement => positioned ?? {
-				width,
-				maxHeight: 3,
-				row: "50%",
-				offsetY: -REGION_BIAS,
-				margin: { top: 0, bottom: 0, left: 1, right: 1 },
-			},
+			overlayOptions: () => layout,
 		},
 	);
 }

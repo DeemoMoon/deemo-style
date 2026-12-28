@@ -29,7 +29,7 @@ export interface ContextCategoryInput {
 	unknown?: boolean;
 }
 
-export interface ContextPanelInput {
+interface ContextPanelInput {
 	categories: readonly ContextCategoryInput[];
 	windowTokens: number;
 	/** Pi 的当前已用估算。未知填 null，不拿部分明细代替。 */
@@ -42,7 +42,7 @@ export interface ContextPanelInput {
 	calibrated?: boolean;
 }
 
-export interface ContextCategoryModel {
+interface ContextCategoryModel {
 	key: ContextCategoryKey;
 	label: string;
 	chars: number;
@@ -54,7 +54,7 @@ export interface ContextCategoryModel {
 	unknown?: boolean;
 }
 
-export interface ContextPanelModel {
+interface ContextPanelModel {
 	windowTokens: number;
 	baseTokens: number | null;
 	reportedInputTokens?: number;
@@ -208,7 +208,13 @@ function padRight(text: string, width: number): string {
 	return widthNow >= width ? text : text + " ".repeat(width - widthNow);
 }
 
-function gridLines(model: ContextPanelModel, theme: Theme): string[] {
+/** 按显示宽度左侧补空格（右对齐）。 */
+function padLeft(text: string, width: number): string {
+	const widthNow = visibleWidth(text);
+	return widthNow >= width ? text : " ".repeat(width - widthNow) + text;
+}
+
+function gridLines(model: ContextPanelModel, theme: Theme, gap = 1): string[] {
 	const cell = (index: number): string => {
 		if (index === -1) return fg24(PALETTE_MUTED, "⛀");
 		if (index === -2) return theme.fg("dim", "⛶");
@@ -217,41 +223,125 @@ function gridLines(model: ContextPanelModel, theme: Theme): string[] {
 		if (!key || key === "upstream") return theme.fg("dim", "⛶");
 		return fg24(CONTEXT_CATEGORY_COLORS[key], "⛁");
 	};
+	const separator = " ".repeat(gap);
 	const lines: string[] = [];
 	for (let row = 0; row < GRID_ROWS; row += 1) {
 		const cells: string[] = [];
 		for (let col = 0; col < GRID_COLS; col += 1) cells.push(cell(model.grid[row * GRID_COLS + col] ?? -2));
-		lines.push(cells.join(" "));
+		lines.push(cells.join(separator));
 	}
 	return lines;
 }
 
-function summaryLines(model: ContextPanelModel, theme: Theme): string[] {
-	const summaryText = (category: ContextCategoryModel): string => {
-		const size = category.unverified
+interface SummaryRow {
+	prefix: string;
+	label: string;
+	size: string;
+	percent: string;
+}
+
+function categorySummary(category: ContextCategoryModel): Pick<SummaryRow, "size" | "percent"> {
+	return {
+		size: category.unverified
 			? "未核实"
 			: category.unknown
 				? (category.tokens > 0 ? `≈${formatTokens(category.tokens)}+未知` : "未知")
-				: `≈${tokText(category.tokens)}`;
-		const percent = category.unverified || (category.unknown && category.tokens === 0) ? "--" : `≈${pct(category.percent)}`;
-		return `${padRight(category.label, 12)}${" ".repeat(Math.max(0, 10 - visibleWidth(size)))}${size}${percent.padStart(7)}`;
+				: `≈${tokText(category.tokens)}`,
+		percent: category.unverified || (category.unknown && category.tokens === 0)
+			? "--"
+			: `≈${pct(category.percent)}`,
 	};
-	const lines = model.categories.flatMap((category) => {
+}
+
+function summaryRows(model: ContextPanelModel, theme: Theme): SummaryRow[] {
+	const rows: SummaryRow[] = model.categories.flatMap((category) => {
 		if (category.key === "upstream") return [];
-		return [`${fg24(CONTEXT_CATEGORY_COLORS[category.key], "⛁")} ${summaryText(category)}`];
+		return [{
+			prefix: `${fg24(CONTEXT_CATEGORY_COLORS[category.key], "⛁")} `,
+			label: category.label,
+			...categorySummary(category),
+		}];
 	});
-	if (model.upstream) lines.push(`  ${summaryText(model.upstream)}`);
+	if (model.upstream) {
+		rows.push({
+			prefix: "  ",
+			label: model.upstream.label,
+			...categorySummary(model.upstream),
+		});
+	}
 	const reserveSwatch = fg24(PALETTE_MUTED, "⛀");
-	const reserveText = model.reserveTokens === null ? "--" : formatTokens(model.reserveTokens);
-	const reservePctText = model.reserveTokens === null ? "--" : pct(model.reservePercent);
 	const reserveLabel = model.compactionEnabled === false ? "压缩预留（关）" : "压缩预留";
-	lines.push(
-		`${reserveSwatch} ${padRight(reserveLabel, 12)}${(reserveText === "--" ? "--" : tokText(model.reserveTokens ?? 0)).padStart(10)}${reservePctText.padStart(7)}`,
-	);
+	rows.push({
+		prefix: `${reserveSwatch} `,
+		label: reserveLabel,
+		size: model.reserveTokens === null ? "--" : tokText(model.reserveTokens),
+		percent: model.reserveTokens === null ? "--" : pct(model.reservePercent),
+	});
 	const free = model.baseTokens === null ? "--" : tokText(model.freeTokens);
 	const freePercent = model.baseTokens === null ? "--" : pct(model.freePercent);
-	lines.push(`${theme.fg("dim", "⛶")} ${padRight("剩余", 12)}${free.padStart(10)}${freePercent.padStart(7)}`);
-	return lines;
+	rows.push({ prefix: `${theme.fg("dim", "⛶")} `, label: "剩余", size: free, percent: freePercent });
+	return rows;
+}
+
+interface SummaryLayout {
+	rows: SummaryRow[];
+	natural: string[];
+	width: number;
+}
+
+function layoutSummary(model: ContextPanelModel, theme: Theme): SummaryLayout {
+	const rows = summaryRows(model, theme);
+	const natural = rows.map((row) =>
+		`${row.prefix}${padRight(row.label, 12)}${padLeft(row.size, 10)}${padLeft(row.percent, 7)}`,
+	);
+	const width = natural.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
+	return { rows, natural, width };
+}
+
+function fitSummary(layout: SummaryLayout, width: number): string[] {
+	const { rows, natural, width: naturalWidth } = layout;
+	if (width >= naturalWidth) return natural;
+
+	const minLabel = rows.reduce((max, row) => Math.max(max, visibleWidth(row.label)), 0);
+	const minSize = rows.reduce((max, row) => Math.max(max, visibleWidth(row.size)), 0);
+	const minPct = rows.reduce((max, row) => Math.max(max, visibleWidth(row.percent)), 0);
+	const budget = Math.max(0, width - 2);
+	let labelWidth: number;
+	let sizeWidth: number;
+	let pctWidth: number;
+	if (budget >= minLabel + minSize + minPct) {
+		labelWidth = minLabel;
+		sizeWidth = minSize;
+		pctWidth = minPct;
+		let extra = budget - minLabel - minSize - minPct;
+		const grow = (current: number, target: number): number => {
+			const add = Math.min(extra, Math.max(0, target - current));
+			extra -= add;
+			return current + add;
+		};
+		labelWidth = grow(labelWidth, Math.max(12, minLabel));
+		sizeWidth = grow(sizeWidth, Math.max(10, minSize));
+		pctWidth = grow(pctWidth, Math.max(7, minPct));
+	} else {
+		labelWidth = Math.max(0, budget - minSize - minPct);
+		sizeWidth = minSize;
+		pctWidth = minPct;
+	}
+	return rows.map((row) => {
+		const label = labelWidth <= 0
+			? ""
+			: visibleWidth(row.label) > labelWidth
+				? truncateToWidth(row.label, labelWidth, "…")
+				: row.label;
+		return `${row.prefix}${padRight(label, labelWidth)}${padLeft(row.size, sizeWidth)}${padLeft(row.percent, pctWidth)}`;
+	});
+}
+
+/** 按可用内宽选明细列数：常规 3 列，窄屏降为 2 列或 1 列，避免整行截断丢后面列。 */
+function detailColumnCount(width: number): number {
+	const minColumn = 18;
+	const gap = 3;
+	return Math.max(1, Math.min(3, Math.floor((width - 2 + gap) / (minColumn + gap))));
 }
 
 function detailLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
@@ -273,9 +363,10 @@ function detailLines(model: ContextPanelModel, width: number, theme: Theme): str
 				: `≈${formatTokens(item.tokens)}`,
 			pct: item.unknown && item.tokens === 0 ? "--" : `≈${pct(item.percent)}`,
 		}));
+		const columns = detailColumnCount(width);
 		const rows: Array<Array<{ name: string; size: string; pct: string }>> = [];
-		for (let i = 0; i < fields.length; i += 3) rows.push(fields.slice(i, i + 3));
-		const widths = [0, 1, 2].map((column) => {
+		for (let i = 0; i < fields.length; i += columns) rows.push(fields.slice(i, i + columns));
+		const widths = Array.from({ length: columns }, (_, column) => {
 			const columnFields = rows.flatMap((row) => (row[column] ? [row[column]!] : []));
 			return {
 				name: Math.max(0, ...columnFields.map((field) => visibleWidth(field.name))),
@@ -284,7 +375,8 @@ function detailLines(model: ContextPanelModel, width: number, theme: Theme): str
 			};
 		});
 		const naturalNames = widths.map((fieldWidth) => fieldWidth.name);
-		const fixedTotal = widths.reduce((sum, fieldWidth) => sum + fieldWidth.size + fieldWidth.pct + 4, 0) + 8;
+		const fixedTotal = widths.reduce((sum, fieldWidth) => sum + fieldWidth.size + fieldWidth.pct + 4, 0)
+			+ 2 + 3 * (columns - 1);
 		const availableNames = width - fixedTotal;
 		const naturalTotal = naturalNames.reduce((sum, n) => sum + n, 0);
 		const minimumNames = naturalNames.map((n) => n > 0 ? 1 : 0);
@@ -346,8 +438,10 @@ function centerIn(text: string, width: number): string {
 }
 
 export function renderContextPanelLines(model: ContextPanelModel, width: number, theme: Theme): string[] {
-	const grid = gridLines(model, theme);
-	const summary = summaryLines(model, theme);
+	const gridWide = gridLines(model, theme);
+	const summary = layoutSummary(model, theme);
+	const gridWidth = gridWide.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
+	const summaryWidth = summary.width;
 	const used = model.baseTokens === null ? "未知" : `≈${formatTokens(model.baseTokens)} (${pct(model.percent)})`;
 	const window = formatTokens(model.windowTokens);
 	const fullHeader = `上下文窗口 ${window} · Pi 估算已用 ${used}`;
@@ -358,12 +452,22 @@ export function renderContextPanelLines(model: ContextPanelModel, width: number,
 	// 保持居中和网格前的空行；极窄时也不截断实报的有效整数。
 	const headings = visibleWidth(combined) <= width ? [combined] : [header, reported].flatMap((line) => wrapTextWithAnsi(line, width));
 	const upper = [...headings.map((line) => centerLine(line, width)), ""];
-	// 顶部：先把面板左右平分，网格在左半区居中、汇总在右半区居中。
+	// 常规宽度：左右平分，网格在左半区居中、汇总在右半区居中。
+	// 半区放不下完整网格/汇总（内宽 60/61 时 31 列网格会被截掉末格）就上下堆叠，
+	// 窄到 31 列以下时缩掉网格列间距；两边都不超宽、不靠超出可用宽度的硬最小值。
 	const leftHalf = Math.floor(width / 2);
 	const rightHalf = width - leftHalf;
-	const rowCount = Math.max(grid.length, summary.length);
-	for (let i = 0; i < rowCount; i += 1) {
-		upper.push(centerIn(`${grid[i] ?? ""}`, leftHalf) + centerIn(`${summary[i] ?? ""}`, rightHalf));
+	if (leftHalf >= gridWidth && rightHalf >= summaryWidth) {
+		const rowCount = Math.max(gridWide.length, summary.natural.length);
+		for (let i = 0; i < rowCount; i += 1) {
+			upper.push(centerIn(`${gridWide[i] ?? ""}`, leftHalf) + centerIn(`${summary.natural[i] ?? ""}`, rightHalf));
+		}
+	} else {
+		const grid = width >= gridWidth ? gridWide : gridLines(model, theme, 0);
+		const stack = [...grid, ...fitSummary(summary, width)];
+		const stackWidth = stack.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
+		const stackPad = Math.max(0, Math.floor((width - stackWidth) / 2));
+		for (const line of stack) upper.push(`${` `.repeat(stackPad)}${line}`.trimEnd());
 	}
 	// 明细整块先水平居中，块内部仍左对齐（标题顶格、子项缩进）。
 	const details = detailLines(model, width, theme);

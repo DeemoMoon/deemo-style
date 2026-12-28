@@ -8,7 +8,9 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CASE_INSENSITIVE_FS } from "./resource-patterns.ts";
+
+/** 路径大小写是否不敏感（Windows / macOS 默认卷）；Linux 上区分大小写。 */
+export const CASE_INSENSITIVE_FS = process.platform === "win32" || process.platform === "darwin";
 
 /**
  * home 目录：只解析一次。Windows 上 Node 的 homedir() 每次调用都要读环境变量，
@@ -29,7 +31,7 @@ function expandPiLocalPath(input: string, windows: boolean): string {
 	return input.startsWith("file://") ? fileURLToPath(input, { windows }) : input;
 }
 
-/** 镜像 Pi 1.11 的字面路径解析，不检查文件存在性，也不尝试替代拼法。 */
+/** 镜像当前 Pi（1.12）的字面路径解析：展开 `~`、`file://` 与 Windows Git Bash / WSL / Cygwin 盘符写法，不检查文件存在性，也不尝试替代拼法。 */
 export function resolvePiLocalPath(input: string, cwd: string): string {
 	const windows = process.platform === "win32";
 	const path = windows ? win32 : posix;

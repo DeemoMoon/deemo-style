@@ -8,23 +8,6 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { cleanText } from "./ansi.ts";
 
-/**
- * 结论的折叠视图：**看头部** N 行（结论通常先说结论，后文是细节）。
- *
- * 返回要显示的行 + 被折叠掉的行数（0 表示全部显示）。
- */
-export function conclusionHead(
-	text: string,
-	maxLines: number,
-): { lines: string[]; remaining: number } {
-	const lines = normalizeNewlines(text).split("\n");
-	// 尾部空行不计入（模型常在结尾多留一个换行）。
-	let end = lines.length;
-	while (end > 0 && (lines[end - 1] ?? "").trim() === "") end--;
-	if (end <= maxLines) return { lines: lines.slice(0, end), remaining: 0 };
-	return { lines: lines.slice(0, maxLines), remaining: end - maxLines };
-}
-
 /** 换行归一（`\r\n` / `\r` → `\n`）。面板、diff 预览、子代理结论都走这一份。 */
 export function normalizeNewlines(text: string): string {
 	return text.replace(/\r\n?/g, "\n");

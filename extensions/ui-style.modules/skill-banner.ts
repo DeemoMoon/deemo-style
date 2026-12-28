@@ -18,7 +18,6 @@ import { readFileSync } from "node:fs";
 import {
 	Markdown,
 	MouseRegion,
-	truncateToWidth,
 	wrapTextWithAnsi,
 	type Component,
 	type MarkdownTheme,
@@ -26,7 +25,7 @@ import {
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 // 消息块（原型补丁）没有 ToolRenderContext 的 keyHint：提示句式走 pi-shapes 的
-// hiddenLinesHint（内部退回包里的实现，vendored 部署下与 pi 同实例）。
+// hiddenLinesHint（内部用包里的实现；Pi 加载器将包映射到宿主实例，任一单一加载方式均同实例）。
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import {
 	ICON_SKILL,
@@ -58,9 +57,6 @@ import {
 	skillBlockSnapshot,
 	type PiSkillBannerRuntime,
 } from "./pi-host.ts";
-
-/** 技能横幅折叠正文里描述的折行上限（超出在末行加 `…`）。 */
-export const SKILL_DESCRIPTION_LINES = 3;
 
 /** 标题标签：`技能名 · N tok`（折叠与展开共用同一份）。 */
 export function skillTitleLabel(name: string, tokens?: number): string {
@@ -156,32 +152,6 @@ export function resetSkillDescriptionCache(): void {
 	DESCRIPTION_CACHE.clear();
 }
 
-/**
- * 描述折行：最多 `maxLines` 行，超出时**末行加 `…`**（不是静默截断）。
- *
- * 宽度进来的是正文可用宽度（已扣掉缩进与连接符），这里不再自己算。
- */
-export function wrapSkillDescription(
-	text: string,
-	width: number,
-	maxLines: number = SKILL_DESCRIPTION_LINES,
-): string[] {
-	const plain = collapseSpaces(text);
-	if (plain === "" || maxLines <= 0) return [];
-
-	const limit = Math.max(1, width);
-	const segments = wrapTextWithAnsi(plain, limit);
-	if (segments.length <= maxLines) return segments;
-
-	const kept = segments.slice(0, maxLines);
-	const lastIndex = kept.length - 1;
-	const last = kept[lastIndex] ?? "";
-	// 末行先收进 1 列给省略号，再补 `…`：来源行可能正好占满整个宽度。
-	const budget = Math.max(0, limit - 1);
-	kept[lastIndex] = `${budget === 0 ? "" : truncateToWidth(last, budget, "")}…`;
-	return kept;
-}
-
 /** 去掉 pi 固定加在技能内容开头的样板话，避免预览里占掉 visual rows。 */
 function stripSkillBoilerplate(body: string): string {
 	const lines = body.split("\n");
@@ -216,7 +186,7 @@ interface SkillBannerViewOptions {
  * 折叠正文 = 描述优先，统一窗口最多 3 个正文 visual rows；没有描述时 = 正文前 3 行；
  * 展开正文 = 技能全文（Markdown）。标题在两种状态下是同一个（走 `BlockHeaderView`）。
  */
-export class SkillBannerView extends BlockHeaderView {
+class SkillBannerView extends BlockHeaderView {
 	private readonly body: string;
 	private readonly description: string;
 	private readonly expanded: boolean;

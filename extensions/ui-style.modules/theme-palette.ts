@@ -37,7 +37,7 @@ import {
 type ColorMode = "truecolor" | "256color";
 
 /** pi `Theme` 的内部 token 由 `pi-host.ts` 统一镜像；这里只保留业务需要的别名。 */
-export type PaletteTheme = PiThemePaletteRuntime;
+type PaletteTheme = PiThemePaletteRuntime;
 /** 用户消息背景：pi 默认会给 `userMessageBg` 上色，这里改成无背景（与旧行为一致）。 */
 const NO_BACKGROUND = "\x1b[49m";
 
@@ -85,9 +85,13 @@ export function themePaletteBgTokens(): Record<string, string> {
 	return { userMessageBg: NO_BACKGROUND };
 }
 
-/** 已打过补丁的 Theme 的 token 表（pi 换外观会新建实例，旧的也要能还原）。 */
-const patchedFgMaps = new Set<Map<string, string>>();
-const patchedBgMaps = new Set<Map<string, string>>();
+/**
+ * 已打过补丁的 Theme 的 token 表（pi 换外观会新建实例，旧的也要能还原）。
+ * 只记 WeakRef 并在写入/还原时清理已回收的引用，避免旧主题的 Map 被强引用留住；
+ * 不用定时器或 FinalizationRegistry。
+ */
+const patchedFgMaps: WeakRef<Map<string, string>>[] = [];
+const patchedBgMaps: WeakRef<Map<string, string>>[] = [];
 /**
  * 上一次刷过色板的 token 表。
  *
@@ -98,8 +102,40 @@ const patchedBgMaps = new Set<Map<string, string>>();
  * `userMessageBg` 就带着真实背景回来了——这就是“用户消息有背景”的根因）。
  * token 表（`fgAnsi` / `bgAnsi`）随 Theme 实例一起新建，所以比它才准。
  */
-let lastAppliedFg: Map<string, string> | undefined;
-let lastAppliedBg: Map<string, string> | undefined;
+let lastAppliedFg: WeakRef<Map<string, string>> | undefined;
+let lastAppliedBg: WeakRef<Map<string, string>> | undefined;
+
+function rememberPatchedMap(refs: WeakRef<Map<string, string>>[], map: Map<string, string>): void {
+	let found = false;
+	let write = 0;
+	const seen = new Set<Map<string, string>>();
+	for (const ref of refs) {
+		const live = ref.deref();
+		if (live === undefined) continue;
+		if (live === map) found = true;
+		if (seen.has(live)) continue;
+		seen.add(live);
+		refs[write++] = ref;
+	}
+	refs.length = write;
+	if (!found) refs.push(new WeakRef(map));
+}
+
+function livePatchedMaps(refs: readonly WeakRef<Map<string, string>>[]): Map<string, string>[] {
+	const maps: Map<string, string>[] = [];
+	for (const ref of refs) {
+		const map = ref.deref();
+		if (map !== undefined) maps.push(map);
+	}
+	return maps;
+}
+
+function sameAppliedMap(
+	ref: WeakRef<Map<string, string>> | undefined,
+	map: Map<string, string> | undefined,
+): boolean {
+	return ref === undefined ? map === undefined : ref.deref() === map;
+}
 
 /**
  * 当前会话的 `ui` 引用：供 markdown transformer 在切换外观后把新 Theme 实例补刷一遍。
@@ -114,7 +150,7 @@ export function refreshThemePalette(): void {
 	// 读的就是代理转发后的真实现值（新实例 → 新 Map）；两表都没变就不必重写。
 	const { fgAnsi: fg, bgAnsi: bg } = themePaletteMaps(theme);
 	if (fg === undefined && bg === undefined) return;
-	if (fg === lastAppliedFg && bg === lastAppliedBg) return;
+	if (sameAppliedMap(lastAppliedFg, fg) && sameAppliedMap(lastAppliedBg, bg)) return;
 	applyThemePalette(theme);
 }
 
@@ -141,14 +177,14 @@ export function applyThemePalette(theme: unknown): void {
 		const { fgAnsi, bgAnsi } = themePaletteMaps(theme);
 		if (fgAnsi !== undefined) {
 			patchMapSlots(fgAnsi, themePaletteFgTokens(mode, themePaletteAppearance(theme)));
-			patchedFgMaps.add(fgAnsi);
+			rememberPatchedMap(patchedFgMaps, fgAnsi);
 		}
 		if (bgAnsi !== undefined) {
 			patchMapSlots(bgAnsi, themePaletteBgTokens());
-			patchedBgMaps.add(bgAnsi);
+			rememberPatchedMap(patchedBgMaps, bgAnsi);
 		}
-		lastAppliedFg = fgAnsi;
-		lastAppliedBg = bgAnsi;
+		lastAppliedFg = fgAnsi === undefined ? undefined : new WeakRef(fgAnsi);
+		lastAppliedBg = bgAnsi === undefined ? undefined : new WeakRef(bgAnsi);
 	} catch {
 		// 主题尚未初始化，或 pi 内部结构变化：尽力而为，不炸调用方。
 	}
@@ -156,22 +192,22 @@ export function applyThemePalette(theme: unknown): void {
 
 /** 还原 `applyThemePalette` 改写的 token（关功能 / 卸载 / 会话结束）。 */
 export function restoreThemePalette(): void {
-	for (const map of patchedFgMaps) {
+	for (const map of livePatchedMaps(patchedFgMaps)) {
 		try {
 			unpatchMapSlots(map, FG_TOKENS);
 		} catch {
 			// pi 内部结构变化：尽力而为。
 		}
 	}
-	for (const map of patchedBgMaps) {
+	for (const map of livePatchedMaps(patchedBgMaps)) {
 		try {
 			unpatchMapSlots(map, BG_TOKENS);
 		} catch {
 			// pi 内部结构变化：尽力而为。
 		}
 	}
-	patchedFgMaps.clear();
-	patchedBgMaps.clear();
+	patchedFgMaps.length = 0;
+	patchedBgMaps.length = 0;
 	lastAppliedFg = undefined;
 	lastAppliedBg = undefined;
 }

@@ -9,18 +9,18 @@ export const GIT_STATUS_TTL_MS = 4000;
 /** git status 失败/超时后的重试间隔（避免大仓库持续 fork+kill 循环）。 */
 export const GIT_STATUS_ERROR_TTL_MS = 15_000;
 
-export interface GitStatus {
+interface GitStatus {
 	changed: number;
 	ahead: number;
 	behind: number;
 }
 
-export type GitStatusExec = (
+type GitStatusExec = (
 	cwd: string,
 	callback: (error: unknown, stdout: string) => void,
 ) => void;
 
-export interface GitStatusPollerOptions {
+interface GitStatusPollerOptions {
 	exec?: GitStatusExec;
 	now?: () => number;
 	onUpdate?: (status: GitStatus | null) => void;
