@@ -1,6 +1,8 @@
 /** 选择弹窗唯一的宿主挂载点。互斥、入口重按和弹窗外点击共用同一份实例登记。 */
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, OverlayOptions, TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { readTerminalSize, type TerminalSize } from "./panel-chrome.ts";
+import { isModelChangePending, notifyModelChangeBlocked, runModelChange } from "./model-selection.ts";
 import { watchOutsideLeftClick } from "./picker-mouse.ts";
 
 type PickerKind = "model" | "thinking" | "file";
@@ -9,11 +11,6 @@ interface PickerSession {
 	kind: PickerKind;
 	close: () => void;
 	outsidePending: boolean;
-}
-
-interface PickerSize {
-	cols: number;
-	rows: number;
 }
 
 /**
@@ -51,97 +48,7 @@ class PickerViewShell implements Component {
 	}
 }
 
-interface SessionIdentity {
-	manager: unknown;
-	id: unknown;
-}
-
-interface PendingModelChange {
-	/** 会话身份：同一会话共享，新会话/重置后不再沿用旧锁。 */
-	session: SessionIdentity;
-	/** 宿主重置只 dispose 不结算 custom；此时旧请求不能再锁住重开/新会话。 */
-	wasReset: () => boolean;
-}
-
 let active: PickerSession | undefined;
-let pendingModelChange: PendingModelChange | undefined;
-
-function dimension(value: unknown, fallback: number): number {
-	return typeof value === "number" && Number.isFinite(value) && value > 0
-		? Math.max(1, Math.trunc(value))
-		: fallback;
-}
-
-/** 实时读取终端尺寸；缺失或非法值退回 80×24，供响应式弹窗布局每次读取。 */
-function readSize(tui: { terminal?: { columns?: unknown; rows?: unknown } }): PickerSize {
-	let columns: unknown;
-	let rows: unknown;
-	try {
-		columns = tui.terminal?.columns;
-		rows = tui.terminal?.rows;
-	} catch {
-		columns = undefined;
-		rows = undefined;
-	}
-	return { cols: dimension(columns, 80), rows: dimension(rows, 24) };
-}
-
-function sessionIdentity(ctx: ExtensionContext): SessionIdentity {
-	const manager = (ctx as { sessionManager?: { getSessionId?: () => unknown } }).sessionManager;
-	if (!manager) return { manager: ctx, id: undefined };
-	let id: unknown;
-	try {
-		id = typeof manager.getSessionId === "function" ? manager.getSessionId() : undefined;
-	} catch {
-		id = undefined;
-	}
-	return { manager, id };
-}
-
-function sameSession(a: SessionIdentity, b: SessionIdentity): boolean {
-	return a.manager === b.manager && a.id === b.id;
-}
-
-function hasPendingModelChange(ctx: ExtensionContext): boolean {
-	const pending = pendingModelChange;
-	if (!pending) return false;
-	if (!sameSession(pending.session, sessionIdentity(ctx)) || pending.wasReset()) {
-		// 上一个会话/已重置宿主遗留的请求不能锁住新弹窗；旧 promise 结算时按 entry 身份判断，不会误清新锁。
-		pendingModelChange = undefined;
-		return false;
-	}
-	return true;
-}
-
-function notifyModelChanging(ctx: ExtensionContext): void {
-	try {
-		ctx.ui?.notify?.("模型切换中，请稍后重试");
-	} catch {
-		// 通知失败不能影响弹窗入口的可用性。
-	}
-}
-
-function createModelChangeRunner(
-	ctx: ExtensionContext,
-	wasReset: () => boolean,
-): (choose: () => Promise<boolean>) => Promise<boolean> {
-	const session = sessionIdentity(ctx);
-	return (choose) => {
-		if (hasPendingModelChange(ctx)) return Promise.resolve(false);
-		const entry: PendingModelChange = { session, wasReset };
-		pendingModelChange = entry;
-		let work: Promise<boolean>;
-		try {
-			work = Promise.resolve(choose());
-		} catch (error) {
-			work = Promise.reject(error);
-		}
-		return work.finally(() => {
-			// 只在结算的仍是本次请求时释放；重置后新会话的新请求不能被旧请求清掉。
-			if (pendingModelChange === entry) pendingModelChange = undefined;
-		});
-	};
-}
 
 /** 同一入口的 press 交给 Pi 合成 click，不能在按下时关、松手时又重开。 */
 export function claimPickerPress(kind: PickerKind): void {
@@ -155,10 +62,15 @@ interface PickerLifecycle {
 	runModelChange: (choose: () => Promise<boolean>) => Promise<boolean>;
 }
 
+/** 当前是否已有该类选择弹窗挂载（用于区分「同入口重按关闭」与「新入口检查」）。 */
+export function isPickerOpen(kind: PickerKind): boolean {
+	return active?.kind === kind;
+}
+
 export async function togglePicker(
 	ctx: ExtensionContext,
 	kind: PickerKind,
-	create: (opts: { theme: Theme; cols: number; rows: number; size: () => PickerSize; lifecycle: PickerLifecycle }) => {
+	create: (opts: { theme: Theme; cols: number; rows: number; size: () => TerminalSize; lifecycle: PickerLifecycle }) => {
 		view: PickerView;
 		layout: OverlayOptions;
 	},
@@ -167,8 +79,8 @@ export async function togglePicker(
 	const previous = active;
 	const sameEntry = previous?.kind === kind;
 	// 模型切换在途时只挡模型/思考入口；同一入口仍可关闭，文件选择始终可用。
-	if (kind !== "file" && !sameEntry && hasPendingModelChange(ctx)) {
-		notifyModelChanging(ctx);
+	if (kind !== "file" && !sameEntry && isModelChangePending(ctx)) {
+		notifyModelChangeBlocked(ctx, "pending");
 		return;
 	}
 	previous?.close();
@@ -184,7 +96,7 @@ export async function togglePicker(
 	};
 	try {
 		await ctx.ui.custom<void>((tui, theme, _kb, done) => {
-			const initialSize = readSize(tui);
+			const initialSize = readTerminalSize(tui);
 			let viewClosed = false;
 			let viewDisposed = false;
 			const wasReset = () => viewDisposed && !viewClosed;
@@ -192,7 +104,7 @@ export async function togglePicker(
 				theme,
 				cols: initialSize.cols,
 				rows: initialSize.rows,
-				size: () => readSize(tui),
+				size: () => readTerminalSize(tui),
 				lifecycle: {
 					onClose: () => {
 						viewClosed = true;
@@ -203,7 +115,7 @@ export async function togglePicker(
 						release();
 					},
 					requestRender: () => tui.requestRender(),
-					runModelChange: createModelChangeRunner(ctx, wasReset),
+					runModelChange: (choose) => runModelChange(ctx, choose, { wasReset }),
 				},
 			});
 			layout = placement;

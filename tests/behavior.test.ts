@@ -1101,6 +1101,7 @@ test("session_start 接线：状态栏 / 信息条 / 输入框 / 启动页都能
 		ui,
 		model: { id: "demo-model", provider: "demo", contextWindow: 200_000 },
 		sessionManager,
+		isIdle: () => true,
 		getContextUsage: () => ({ tokens: 12_345, contextWindow: 200_000, percent: 6.2 }),
 	};
 
@@ -1296,6 +1297,7 @@ test("工作中：月相转圈 + 亮黄↔暗紫滚动呼吸文案", async () =>
 		ui,
 		model: { id: "m", provider: "p", contextWindow: 1000 },
 		sessionManager,
+		isIdle: () => true,
 		getContextUsage: () => undefined,
 	};
 
@@ -1362,6 +1364,7 @@ test("信息条图标：双列沙漏随任务起止，按落沙阶段变色、�
 		ui,
 		model: { id: "m", provider: "p", contextWindow: 1000 },
 		sessionManager,
+		isIdle: () => true,
 		getContextUsage: () => undefined,
 	};
 	for (const h of handlers.get("session_start") ?? []) await h({ type: "session_start" }, ctx);
@@ -2289,6 +2292,7 @@ test("阅读辅助：整轮结束按条件跳回回复开头（跟随 + 长回�
 		ui,
 		model: { id: "m", provider: "p", contextWindow: 1000 },
 		sessionManager,
+		isIdle: () => true,
 		getContextUsage: () => undefined,
 	};
 	for (const h of handlers.get("session_start") ?? []) await h({ type: "session_start" }, ctx);
@@ -3173,11 +3177,12 @@ test("#7 原型补丁：unpatch 有所有权校验（别人改过就不动），
 	patchAssistantMessageStyle();
 });
 
-test("对外只注册 alt+i / alt+r / alt+h / alt+c 快捷键与 /context / /history 命令", () => {
+test("对外只注册 alt+i / alt+r / alt+h / alt+c / alt+o 快捷键与 /context / /history 命令", () => {
 	assert.ok(shortcuts.get("alt+i"), "应注册 alt+i");
 	assert.ok(shortcuts.get("alt+r"), "应注册 alt+r");
 	assert.ok(shortcuts.get("alt+h"), "应注册 alt+h");
 	assert.ok(shortcuts.get("alt+c"), "兼容性自检应注册 alt+c");
+	assert.ok(shortcuts.get("alt+o"), "文件选择器应注册 alt+o");
 	assert.equal(shortcuts.get("alt+d"), undefined, "alt+d 还给编辑器的「向前删词」");
 	assert.deepEqual([...commands.keys()], ["context", "history"], "只应注册 /context 与 /history 命令");
 });
@@ -3702,6 +3707,7 @@ test("状态栏缓存命中率：有缓存数据时必须渲染成功，≥90% �
 		cwd: "/tmp",
 		model: { id: "demo", provider: "p", contextWindow: 200000 },
 		sessionManager,
+		isIdle: () => true,
 		getContextUsage: () => ({ tokens: 1000, contextWindow: 200000, percent: 0.5 }),
 		ui: {
 			theme,
@@ -3753,6 +3759,7 @@ test("状态栏：上下文色条在第一行右侧、短左侧时至少 25 格�
 		cwd: "/tmp",
 		model: { id: "claude-sonnet-4-5-thinking", provider: "anthropic", contextWindow: 1000000 },
 		sessionManager,
+		isIdle: () => true,
 		getContextUsage: () => ({ tokens: 311000, contextWindow: 1000000, percent: 29.7 }),
 		ui: {
 			theme,
@@ -4988,8 +4995,9 @@ async function exerciseTitleOverlayCase(spec) {
 	registerToolRenderers({ registerToolRenderer(fn) { resolve = fn; } });
 	const opened = [];
 	overlayMod.setOverlayUiForTest({
+		onTerminalInput: () => () => {},
 		custom: async (factory) => {
-			opened.push(factory({ terminal: { columns: 100, rows: 24 } }, theme, {}, () => {}));
+			opened.push(factory({ terminal: { columns: 100, rows: 24 }, requestRender() {} }, theme, {}, () => {}));
 		},
 	});
 	try {
@@ -6419,7 +6427,7 @@ test("历史问答所在浮层：弹窗内鼠标划选松手自动复制，跨�
 });
 
 test("结果弹窗：弹窗内划选松手复制局部，模态鼠标分流只放行框内拖拽", async () => {
-	const { ResultOverlay, showResultOverlay, setOverlayUiForTest } = await import("../extensions/ui-style.modules/result-overlay.ts");
+	const { ResultOverlay, showResultOverlay, setOverlayUiForTest, isResultOverlayActive } = await import("../extensions/ui-style.modules/result-overlay.ts");
 	const copied = [];
 	const body = "AlphaBeta GammaDelta endline\n\nSecondPara ThirdPara\n\nTailOmega";
 	const view = new ResultOverlay({
@@ -6446,19 +6454,35 @@ test("结果弹窗：弹窗内划选松手复制局部，模态鼠标分流只�
 	assert.deepEqual(copied, ["Beta"], `结果弹窗应精确复制选中的局部字符：${JSON.stringify(copied)}`);
 	assert.ok(strip(view.render(w).at(-1) ?? "").includes("已复制"));
 
-	// showResultOverlay 的模态输入拦截：框外鼠标仍吞掉，框内鼠标放行给宿主解码，Esc/Ctrl+C 规则不变
+	// showResultOverlay 的模态输入拦截：模拟真实宿主 pending custom，关闭前不结算；
+	// 框外鼠标仍吞掉，框内鼠标放行给宿主解码，Esc/Ctrl+C 规则不变。
 	let inputHandler;
+	let retainedInput;
+	let unsubscribed = 0;
 	let options;
+	let settleCustom;
+	const pendingCustom = new Promise((resolve) => { settleCustom = resolve; });
 	setOverlayUiForTest({
-		onTerminalInput: (fn) => { inputHandler = fn; return () => {}; },
-		custom: async (factory, opts) => {
+		onTerminalInput: (fn) => {
+			inputHandler = fn;
+			retainedInput = fn;
+			return () => {
+				unsubscribed += 1;
+				if (inputHandler === fn) inputHandler = undefined;
+			};
+		},
+		custom: (factory, opts) => {
 			options = opts;
-			factory({ terminal: { columns: 100, rows: 24 } }, theme, {}, () => {});
+			factory({ terminal: { columns: 100, rows: 24 }, requestRender() {} }, theme, {}, () => settleCustom?.());
+			return pendingCustom;
 		},
 	});
+	let opening;
 	try {
-		await showResultOverlay({ title: "弹窗", body: "short body line one\nline two" });
+		assert.equal(isResultOverlayActive(), false, "打开前不应残留守卫");
+		opening = showResultOverlay({ title: "弹窗", body: "short body line one\nline two" });
 		assert.ok(inputHandler && options, "应注册输入监听并打开浮层");
+		assert.equal(isResultOverlayActive(), true, "弹窗打开期间守卫必须生效");
 		options.overlayOptions(); // 触发宿主解析，确定外框位置
 		const sgrMouse = (b, x1, y1) => `\x1b[<${b};${x1};${y1}M`;
 		assert.equal(inputHandler(sgrMouse(0, 50, 12)), undefined, "框内鼠标 press 必须放行给 Pi 解码派发");
@@ -6475,14 +6499,26 @@ test("结果弹窗：弹窗内划选松手复制局部，模态鼠标分流只�
 		assert.equal(inputHandler("\x03"), undefined, "Ctrl+C 仍放行");
 		assert.ok(inputHandler("\x1b[<32;2;2M").consume, "Ctrl+C 后拖出框外的 drag 不再放行");
 		assert.ok(inputHandler("\x1b[<0;2;2m").consume, "Ctrl+C 后框外 release 也不残留拖拽会话");
+
+		// Esc 关闭 → 释放守卫、注销监听并结算 pending custom；再断言零残留。
+		assert.deepEqual(inputHandler("\x1b"), { consume: true }, "Esc 关闭弹窗并消费按键");
+		assert.equal(unsubscribed, 1, "Esc 关闭立即注销输入监听，不等宿主结算");
+		assert.equal(isResultOverlayActive(), false, "Esc 关闭立即释放守卫");
+		assert.equal(inputHandler, undefined, "关闭后不再持有监听回调");
+		assert.equal(retainedInput("x"), undefined, "已注销的旧回调不再吞键");
+		await opening;
+		assert.equal(unsubscribed, 1, "pending custom 结算后 finally 幂等，不重复注销");
+		assert.equal(isResultOverlayActive(), false, "结算后仍无残留守卫");
 	} finally {
+		settleCustom?.();
 		setOverlayUiForTest(undefined);
+		await opening?.catch(() => {});
 	}
 });
 
 test("弹窗选区边界：空内容不选边框、极窄宽度不超宽不读旧缓存、高度预算不裁正文", async () => {
 	const { OverlayPanelView } = await import("../extensions/ui-style.modules/overlay.ts");
-	const { ResultOverlay, showResultOverlay, setOverlayUiForTest } = await import("../extensions/ui-style.modules/result-overlay.ts");
+	const { ResultOverlay, showResultOverlay, setOverlayUiForTest, isResultOverlayActive } = await import("../extensions/ui-style.modules/result-overlay.ts");
 
 	const copiedEmpty = [];
 	const emptyView = new OverlayPanelView({ requestRender() {} }, theme, { title: "空", lines: [] }, () => {}, async (t) => { copiedEmpty.push(t); });
@@ -6528,21 +6564,34 @@ test("弹窗选区边界：空内容不选边框、极窄宽度不超宽不读�
 
 	let openedOpts;
 	let openedView;
+	let settleCustom;
+	let unsubscribed = 0;
+	const pendingCustom = new Promise((resolve) => { settleCustom = resolve; });
 	setOverlayUiForTest({
-		onTerminalInput: () => () => {},
-		custom: async (factory, opts) => {
+		onTerminalInput: () => () => { unsubscribed += 1; },
+		custom: (factory, opts) => {
 			openedOpts = opts;
-			openedView = factory({ terminal: { columns: 30, rows: 40 } }, theme, {}, () => {});
+			openedView = factory({ terminal: { columns: 30, rows: 40 }, requestRender() {} }, theme, {}, () => settleCustom?.());
+			return pendingCustom;
 		},
 	});
+	let opening;
 	try {
-		await showResultOverlay({ title: "窄屏", body: longBody });
+		opening = showResultOverlay({ title: "窄屏", body: longBody });
+		assert.ok(openedOpts && openedView, "应同步挂载待结算的弹窗");
 		const resolved = openedOpts.overlayOptions();
 		const frame = openedView.render(resolved.width);
 		assert.ok(frame.length <= resolved.maxHeight, `maxHeight=${resolved.maxHeight} 不应裁剪 ${frame.length} 行正文`);
 		assert.equal(resolved.maxHeight, frame.length, "maxHeight 与实际渲染行数一致，宿主不做二次裁切");
+		// 视图自己 Esc/done 后才让 pending custom 结算，再确认无监听/守卫残留。
+		openedView.handleInput("\x1b");
+		await opening;
+		assert.equal(unsubscribed, 1, "Esc/done 后只注销一次输入监听");
+		assert.equal(isResultOverlayActive(), false, "Esc/done 后无残留结果守卫");
 	} finally {
+		settleCustom?.();
 		setOverlayUiForTest(undefined);
+		await opening?.catch(() => {});
 	}
 });
 
@@ -6834,6 +6883,7 @@ test("信息条曲别针入口：行首渲染图标、点热区回调一次、�
 		mode: "tui",
 		cwd: "/tmp",
 		sessionManager: sessionManagerMock({ getSessionId: () => "picker-s", getBranch: () => [] }),
+		isIdle: () => true,
 		getContextUsage: () => undefined,
 		ui: {
 			theme,
@@ -6858,6 +6908,119 @@ test("信息条曲别针入口：行首渲染图标、点热区回调一次、�
 		assert.equal(clicks, 1, "点曲别针以外区域不触发文件弹窗");
 	} finally {
 		for (const h of handlers.get("session_shutdown") ?? []) await h({ type: "session_shutdown" } as never, ctx as never);
+	}
+});
+
+test("结果弹窗模态拦截跨入口：真实信息条与输入框在弹窗活跃时只认领不动作，关闭后恢复", async () => {
+	const { setupInfoBar } = await import("../extensions/ui-style.modules/infobar.ts");
+	const { RoundedEditor } = await import("../extensions/ui-style.modules/editor.ts");
+	const { setOverlayUiForTest, showResultOverlay, isResultOverlayActive } = await import("../extensions/ui-style.modules/result-overlay.ts");
+	const { CHROME_LEFT_PAD } = await import("../extensions/ui-style.modules/theme.ts");
+
+	let widget: { render(w: number): string[]; handleMouse?(e: Record<string, unknown>): unknown } | undefined;
+	let clicks = 0;
+	const infoHandlers = new Map<string, Array<(...args: never[]) => unknown>>();
+	setupInfoBar({
+		on(event: string, fn: (...args: never[]) => unknown) {
+			infoHandlers.set(event, [...(infoHandlers.get(event) ?? []), fn]);
+		},
+	} as never, undefined, () => { clicks += 1; });
+	const infoCtx = {
+		mode: "tui",
+		cwd: "/tmp",
+		sessionManager: sessionManagerMock({ getSessionId: () => "modal-s", getBranch: () => [] }),
+		isIdle: () => true,
+		getContextUsage: () => undefined,
+		ui: {
+			theme,
+			setWidget(key: string, factory: unknown) {
+				if (key === "input-info-bar" && typeof factory === "function") {
+					widget = (factory as (t: unknown, th: unknown) => typeof widget)({ requestRender() {} }, theme);
+				}
+			},
+			setWorkingIndicator() {},
+			setWorkingMessage() {},
+		},
+	};
+	for (const h of infoHandlers.get("session_start") ?? []) await h({ type: "session_start" } as never, infoCtx as never);
+	assert.ok(widget, "信息条 widget 已创建");
+	widget!.render(90); // 建立曲别针热区
+
+	const copied: string[] = [];
+	const tui = { requestRender() {}, terminal: { rows: 30, columns: 80 } };
+	const editor = new RoundedEditor(tui, theme, { matches: () => false }, {
+		paintBash: (t: string) => t,
+		getThinkingLevel: () => "off",
+		copyText: async (t: string) => { copied.push(t); },
+	});
+	editor.setText("alpha beta\ngamma delta");
+	editor.render(60); // 建立输入框几何
+	const editorMouse = (type: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({
+		type, button: "left", x, y, screenX: x, screenY: y, width: 60, height: 10,
+		shift: false, alt: false, ctrl: false, ...extra,
+	});
+	const infoMouse = (type: string, x: number) => ({ type, button: "left", x, y: 0, width: 90, height: 1 });
+
+	// 必须与 infobar/editor 用同一原生 ESM 缓存加载 result-overlay；混用 jiti 会另起模块 realm。
+	let listener;
+	let openedView;
+	let settleCustom;
+	let unsubscribed = 0;
+	const pendingCustom = new Promise((resolve) => { settleCustom = resolve; });
+	setOverlayUiForTest({
+		onTerminalInput: (fn) => {
+			listener = fn;
+			return () => { unsubscribed += 1; listener = undefined; };
+		},
+		custom: (factory) => {
+			openedView = factory({ terminal: { columns: 100, rows: 24 }, requestRender() {} }, theme, {}, () => settleCustom?.());
+			return pendingCustom;
+		},
+	});
+	let opening;
+	try {
+		opening = showResultOverlay({ title: "结果", body: "BODY" });
+		assert.ok(listener && openedView, "结果弹窗已挂载");
+		assert.equal(isResultOverlayActive(), true, "结果模态应已激活");
+
+		const infoPress = widget!.handleMouse!(infoMouse("press", CHROME_LEFT_PAD + 1)) as { handled?: boolean } | undefined;
+		const infoClick = widget!.handleMouse!(infoMouse("click", CHROME_LEFT_PAD + 1)) as { handled?: boolean } | undefined;
+		assert.equal(infoPress?.handled, true, "模态期信息条 press 只认领");
+		assert.equal(infoClick?.handled, true, "模态期信息条 click 只认领");
+		assert.equal(clicks, 0, "模态期点曲别针不得打开文件选择器");
+
+		const editorPress = editor.handleMouse(editorMouse("press", 3, 1)) as Record<string, unknown>;
+		assert.equal(editorPress?.handled, true, "模态期输入框 press 只认领");
+		assert.notEqual(editorPress?.capture, true, "模态期输入框 press 不进入 capture 划选");
+		editor.handleMouse(editorMouse("drag", 10, 2));
+		editor.handleMouse(editorMouse("release", 10, 2));
+		const editorClick = editor.handleMouse(editorMouse("click", 4, 1, { clickCount: 1 })) as Record<string, unknown>;
+		assert.equal(editorClick?.handled, true, "模态期输入框 click 只认领");
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.deepEqual(copied, [], "模态期输入框 drag/release 不得触发复制");
+		assert.ok(!editor.render(60).some((line) => line.includes("\x1b[7m")), "模态期输入框不产生选区高亮");
+
+		assert.deepEqual(listener("\x1b"), { consume: true }, "Esc 关闭结果弹窗");
+		await opening;
+		assert.equal(unsubscribed, 1, "关闭后输入监听注销一次");
+		assert.equal(isResultOverlayActive(), false, "关闭后结果守卫释放");
+
+		widget!.handleMouse!(infoMouse("press", CHROME_LEFT_PAD + 1));
+		widget!.handleMouse!(infoMouse("click", CHROME_LEFT_PAD + 1));
+		assert.equal(clicks, 1, "关闭后曲别针入口恢复");
+
+		const restorePress = editor.handleMouse(editorMouse("press", 3, 1)) as Record<string, unknown>;
+		assert.equal(restorePress?.capture, true, "关闭后输入框 press 恢复 capture 划选");
+		editor.handleMouse(editorMouse("drag", 10, 2));
+		editor.handleMouse(editorMouse("release", 10, 2));
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(copied.length, 1, "关闭后输入框划选复制恢复");
+		assert.ok((copied[0]?.length ?? 0) > 0, "恢复后复制的文本非空");
+	} finally {
+		settleCustom?.();
+		setOverlayUiForTest(undefined);
+		await opening?.catch(() => {});
+		for (const h of infoHandlers.get("session_shutdown") ?? []) await h({ type: "session_shutdown" } as never, infoCtx as never);
 	}
 });
 

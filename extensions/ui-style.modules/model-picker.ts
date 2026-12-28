@@ -15,15 +15,16 @@ import {
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { modelKey, type ModelLike } from "./info-panel-view.ts";
-import { highlightColumnRange } from "./text-selection.ts";
 import {
-	computeModelPopupPosition,
-	createPickerLayout,
-	padInner,
-	pickerFrame,
-	type ModelPickerPosition,
-} from "./picker-layout.ts";
+	modelChangeBlock,
+	modelChangeBlockMessage,
+	modelKey,
+	modelsFromContext,
+	notifyModelChangeBlocked,
+	type ModelLike,
+} from "./model-selection.ts";
+import { highlightColumnRange } from "./text-selection.ts";
+import { createPickerLayout, padInner, pickerFrame } from "./picker-layout.ts";
 import {
 	PickerFilterCache,
 	PickerListState,
@@ -40,29 +41,9 @@ import {
 	type PickerHitGeometry,
 	type PickerViewLayoutOptions,
 } from "./picker-list.ts";
-import { togglePicker } from "./picker-coordinator.ts";
+import { isPickerOpen, togglePicker } from "./picker-coordinator.ts";
 import { WidthKeyCache } from "./tail.ts";
 import { PALETTE_BAD, PALETTE_MUTED, PALETTE_OK, RESET_FG, sgr } from "./theme.ts";
-
-export { computeModelPopupPosition };
-export type { ModelPickerPosition };
-
-export function mergePickerModels(
-	scopedModels: readonly { model: unknown }[] | undefined,
-	availableModels: readonly unknown[],
-): ModelLike[] {
-	const out: ModelLike[] = [];
-	const seen = new Set<string>();
-	const scoped = (scopedModels ?? []).map((entry) => entry?.model as ModelLike | undefined);
-	for (const candidate of [...scoped, ...(availableModels as ModelLike[])]) {
-		if (!candidate || typeof candidate.id !== "string" || typeof candidate.provider !== "string") continue;
-		const key = modelKey(candidate);
-		if (seen.has(key)) continue;
-		seen.add(key);
-		out.push(candidate);
-	}
-	return out;
-}
 
 /** 模型搜索：空格分词，每个词都命中模型 id / provider 子串（不区分大小写）。 */
 export function filterPickerModels(models: readonly ModelLike[], query: string): ModelLike[] {
@@ -180,7 +161,8 @@ interface ModelPickerViewOptions extends PickerViewLayoutOptions {
 	models: ModelLike[];
 	currentKey: string;
 	theme: Theme;
-	choose: (model: ModelLike) => Promise<boolean>;
+	/** 返回 false 表示未配置凭据；返回字符串表示已处理的失败提示（如忙/生成中）。 */
+	choose: (model: ModelLike) => Promise<boolean | string>;
 	onClose: () => void;
 	requestRender: () => void;
 	onDispose?: () => void;
@@ -191,7 +173,7 @@ export class ModelPickerView implements Component {
 	private readonly preferredW: number;
 	private readonly fixedVRows: number;
 	private readonly layout?: PickerViewLayoutOptions["layout"];
-	private readonly choose: (model: ModelLike) => Promise<boolean>;
+	private readonly choose: (model: ModelLike) => Promise<boolean | string>;
 	private readonly onClose: () => void;
 	private readonly requestRender: () => void;
 	private readonly onDisposeHook?: () => void;
@@ -301,10 +283,14 @@ export class ModelPickerView implements Component {
 		this.invalidate();
 		this.requestRender();
 		let ok = false;
+		let failure: string | undefined;
 		try {
-			ok = await this.choose(target);
-		} catch {
+			const result = await this.choose(target);
+			if (typeof result === "string") failure = result;
+			else ok = result;
+		} catch (error) {
 			ok = false;
+			failure = error instanceof Error && error.message ? error.message : undefined;
 		}
 		if (this.disposed) return;
 		this.busy = false;
@@ -312,7 +298,7 @@ export class ModelPickerView implements Component {
 			this.close();
 		} else {
 			this.isError = true;
-			this.statusMessage = `${target.provider} 未配置凭据，未切换`;
+			this.statusMessage = failure ?? `${target.provider} 未配置凭据，未切换`;
 			this.invalidate();
 			this.requestRender();
 		}
@@ -405,14 +391,17 @@ export async function openModelPicker(
 	ctx: ExtensionContext,
 	anchor: { row: number; col: number },
 ): Promise<void> {
+	// 同一入口重按是关闭，不能被忙/生成中挡住；新开才检查真实入口。
+	if (!isPickerOpen("model")) {
+		const blocked = modelChangeBlock(ctx);
+		if (blocked) {
+			notifyModelChangeBlocked(ctx, blocked);
+			return;
+		}
+	}
 	await togglePicker(ctx, "model", (options) => {
 		const { theme, size, lifecycle } = options;
-		let models: ModelLike[] = [];
-		try {
-			models = mergePickerModels(ctx.scopedModels, ctx.modelRegistry?.getAvailable?.() ?? []);
-		} catch {
-			// 模型注册表不可用时显示空列表。
-		}
+		const models = modelsFromContext(ctx);
 		const maxLabel = models.reduce((acc, m) => Math.max(acc, visibleWidth(`${m.id}(${m.provider})`) + 2), 20);
 		const preferredWidth = maxLabel + 4;
 		const picker = createPickerLayout({
@@ -429,8 +418,14 @@ export async function openModelPicker(
 			width: picker.layout.width as number,
 			viewportRows: picker.viewportRows(),
 			layout: picker,
-			choose: (m) =>
-				lifecycle.runModelChange(() => pi.setModel(m as Parameters<ExtensionAPI["setModel"]>[0])),
+			choose: async (m) => {
+				const blocked = modelChangeBlock(ctx);
+				if (blocked) {
+					notifyModelChangeBlocked(ctx, blocked);
+					return modelChangeBlockMessage(blocked);
+				}
+				return lifecycle.runModelChange(() => pi.setModel(m as Parameters<ExtensionAPI["setModel"]>[0]));
+			},
 			onClose: lifecycle.onClose,
 			onDispose: lifecycle.onDispose,
 			requestRender: lifecycle.requestRender,

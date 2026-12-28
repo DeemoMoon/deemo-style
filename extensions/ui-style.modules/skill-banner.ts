@@ -18,7 +18,6 @@ import { readFileSync } from "node:fs";
 import {
 	Markdown,
 	MouseRegion,
-	truncateToWidth,
 	wrapTextWithAnsi,
 	type Component,
 	type MarkdownTheme,
@@ -58,9 +57,6 @@ import {
 	skillBlockSnapshot,
 	type PiSkillBannerRuntime,
 } from "./pi-host.ts";
-
-/** 技能横幅折叠正文里描述的折行上限（超出在末行加 `…`）。 */
-export const SKILL_DESCRIPTION_LINES = 3;
 
 /** 标题标签：`技能名 · N tok`（折叠与展开共用同一份）。 */
 export function skillTitleLabel(name: string, tokens?: number): string {
@@ -154,32 +150,6 @@ export function readSkillDescription(
 /** 清空描述缓存（会话结束 / 重扫技能时用）。 */
 export function resetSkillDescriptionCache(): void {
 	DESCRIPTION_CACHE.clear();
-}
-
-/**
- * 描述折行：最多 `maxLines` 行，超出时**末行加 `…`**（不是静默截断）。
- *
- * 宽度进来的是正文可用宽度（已扣掉缩进与连接符），这里不再自己算。
- */
-export function wrapSkillDescription(
-	text: string,
-	width: number,
-	maxLines: number = SKILL_DESCRIPTION_LINES,
-): string[] {
-	const plain = collapseSpaces(text);
-	if (plain === "" || maxLines <= 0) return [];
-
-	const limit = Math.max(1, width);
-	const segments = wrapTextWithAnsi(plain, limit);
-	if (segments.length <= maxLines) return segments;
-
-	const kept = segments.slice(0, maxLines);
-	const lastIndex = kept.length - 1;
-	const last = kept[lastIndex] ?? "";
-	// 末行先收进 1 列给省略号，再补 `…`：来源行可能正好占满整个宽度。
-	const budget = Math.max(0, limit - 1);
-	kept[lastIndex] = `${budget === 0 ? "" : truncateToWidth(last, budget, "")}…`;
-	return kept;
 }
 
 /** 去掉 pi 固定加在技能内容开头的样板话，避免预览里占掉 visual rows。 */

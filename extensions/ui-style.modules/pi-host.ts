@@ -179,28 +179,26 @@ interface PiSettingsSnapshot {
 	markdown?: { showLinkUrls?: boolean };
 }
 
-/** 读取 ctx 上的系统提示选项；旧宿主没有该函数或抛错时返回 undefined。 */
+/** 读取 ctx 上的系统提示选项；抛错时返回 undefined。 */
 export function systemPromptOptions(ctx: unknown): unknown {
 	try {
-		const fn = (ctx as { getSystemPromptOptions?: () => unknown } | null)?.getSystemPromptOptions;
-		return typeof fn === "function" ? fn.call(ctx) : undefined;
+		return (ctx as { getSystemPromptOptions(): unknown }).getSystemPromptOptions();
 	} catch {
 		return undefined;
 	}
 }
 
-/** 读取 pi 实例的设置快照；旧宿主没有该函数或抛错时返回 undefined。 */
+/** 读取 pi 实例的设置快照；抛错时返回 undefined。 */
 export function hostSettings(pi: unknown): PiSettingsSnapshot | undefined {
 	try {
-		const fn = (pi as { getSettings?: () => unknown } | null)?.getSettings;
-		const value = typeof fn === "function" ? fn.call(pi) : undefined;
+		const value = (pi as { getSettings(): unknown }).getSettings();
 		return typeof value === "object" && value !== null ? value as PiSettingsSnapshot : undefined;
 	} catch {
 		return undefined;
 	}
 }
 
-/** 镜像 Pi 1.11 未导出的 Markdown 本地链接解析，不依赖其包内路径。 */
+/** 镜像 Pi 未导出的 Markdown 本地链接解析，不依赖其包内路径。 */
 export function resolveSessionMarkdownLink(href: string, cwd: string): string | undefined {
 	if (/^(https?|mailto|file):/iu.test(href)) return href;
 	// 行列和行范围留给可见目标；终端打开的是实际文件。
@@ -221,7 +219,7 @@ const packageResolution = {
 };
 
 function supportsReadOnlyPackageResolution(probe: PackageResolutionProbe | undefined): boolean {
-	// 旧版 resolve() 不接收 onMissing，不能保证跳过自动安装。
+	// 确认 resolve 接受 onMissing 回调，才能保证跳过自动安装。
 	return typeof probe?.resolve === "function" && probe.resolve.length > 0 &&
 		typeof probe.fromStorage === "function";
 }
@@ -570,7 +568,7 @@ function pastedLineCount(content: string): number {
 
 /**
  * 找出一行里真正登记在 pi 宿主粘贴记录中的占位符；普通手写标记不算。
- * 只读 pi 1.11/1.12 的 `pastes: Map<number, string>`，字段缺失时保守按普通文本处理。
+ * 只读 pi 宿主的 `pastes: Map<number, string>`，字段缺失时保守按普通文本处理。
  */
 export function editorPasteSpans(instance: object, text: string): readonly EditorPasteSpan[] {
 	const pastes = editorRuntime(instance).pastes;

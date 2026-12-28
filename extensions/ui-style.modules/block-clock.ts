@@ -131,6 +131,8 @@ interface BlockTitleSpec {
 	startedAt?: number;
 	/** 错误态尾标：单独使用错误红，不改变标题类别色。 */
 	errorMark?: boolean;
+	/** 与选帧/耗时共享的帧时间戳；省略时由 shimmerText 取当前时间。 */
+	now?: number;
 }
 export function blockTitle(spec: BlockTitleSpec): string {
 	const prefix = spec.icon ? `${spec.icon} ` : "";
@@ -138,14 +140,14 @@ export function blockTitle(spec: BlockTitleSpec): string {
 	const plain = `${prefix}${spec.label}${extras.map((x) => ` · ${x}`).join("")}`;
 	if (spec.errorMark !== true) {
 		return spec.running
-			? `${BOLD_ON}${shimmerText(plain, spec.accent, spec.startedAt)}${BOLD_OFF}${RESET_FG}`
+			? `${BOLD_ON}${shimmerText(plain, spec.accent, spec.startedAt, spec.now)}${BOLD_OFF}${RESET_FG}`
 			: `${sgr(spec.accent)}${BOLD_ON}${plain}${BOLD_OFF}${RESET_FG}`;
 	}
 	const head = `${prefix}${spec.label}`;
 	const tail = extras.map((x) => ` · ${x}`).join("");
 	const marker = `${sgr(PALETTE_BAD)} ✘${RESET_FG}`;
 	if (spec.running) {
-		return `${BOLD_ON}${shimmerText(head, spec.accent, spec.startedAt)}${BOLD_OFF}${RESET_FG}${marker}${tail ? `${sgr(spec.accent)}${BOLD_ON}${tail}${BOLD_OFF}${RESET_FG}` : ""}`;
+		return `${BOLD_ON}${shimmerText(head, spec.accent, spec.startedAt, spec.now)}${BOLD_OFF}${RESET_FG}${marker}${tail ? `${sgr(spec.accent)}${BOLD_ON}${tail}${BOLD_OFF}${RESET_FG}` : ""}`;
 	}
 	return `${sgr(spec.accent)}${BOLD_ON}${head}${BOLD_OFF}${RESET_FG}${marker}${tail ? `${sgr(spec.accent)}${BOLD_ON}${tail}${BOLD_OFF}${RESET_FG}` : ""}`;
 }

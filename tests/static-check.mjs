@@ -159,24 +159,62 @@ const readDoc = (rel) => {
 	}
 };
 
-// 1) modules/README 的「共享层 N 个」= 那一段里列出的、实际存在的模块数
+// 1) modules/README：共享层声明、共享层依赖方向、模块表与目录清单一致
 const modulesReadme = readDoc("extensions/ui-style.modules/README.md");
-const sharedDecl = modulesReadme.match(/共享层是\s*(\d+)\s*个/u);
-if (sharedDecl) {
-	const from = sharedDecl.index;
-	const to = modulesReadme.indexOf("\n\n", from);
-	const paragraph = modulesReadme.slice(from, to === -1 ? undefined : to);
-	const named = [
-		...new Set(
-			[...paragraph.matchAll(/`([a-z0-9-]+\.ts)`/gu)]
-				.map((m) => m[1])
-				.filter((name) => files.includes(name)),
-		),
-	];
-	if (named.length !== Number(sharedDecl[1])) {
-		docsProblems.push(
-			`extensions/ui-style.modules/README.md: 写「共享层 ${sharedDecl[1]} 个」，该段列出的实际模块是 ${named.length} 个`,
-		);
+if (!modulesReadme) {
+	docsProblems.push("extensions/ui-style.modules/README.md: 读不到或为空");
+} else {
+	// 1a) 「共享层 N 个」= 那一段里列出的、实际存在的模块数；段落丢了不能静默跳过
+	const sharedDecl = modulesReadme.match(/共享层是\s*(\d+)\s*个/u);
+	if (!sharedDecl) {
+		docsProblems.push("extensions/ui-style.modules/README.md: 找不到「共享层是 N 个」声明");
+	} else {
+		const from = sharedDecl.index;
+		const to = modulesReadme.indexOf("\n\n", from);
+		const paragraph = modulesReadme.slice(from, to === -1 ? undefined : to);
+		const named = [
+			...new Set(
+				[...paragraph.matchAll(/`([a-z0-9-]+\.ts)`/gu)]
+					.map((m) => m[1])
+					.filter((name) => files.includes(name)),
+			),
+		];
+		if (named.length !== Number(sharedDecl[1])) {
+			docsProblems.push(
+				`extensions/ui-style.modules/README.md: 写「共享层 ${sharedDecl[1]} 个」，该段列出的实际模块是 ${named.length} 个`,
+			);
+		}
+		// 1b) 声明的共享模块不能依赖未声明为共享层的模块（反向依赖会破坏分层）。
+		const declaredShared = new Set(named);
+		for (const file of declaredShared) {
+			for (const dep of localDeps(file)) {
+				if (!declaredShared.has(dep)) {
+					docsProblems.push(
+						`extensions/ui-style.modules/README.md: 共享层模块 ${file} 反向依赖了未声明为共享层的 ${dep}`,
+					);
+				}
+			}
+		}
+	}
+
+	// 1c) 模块表首列与实际目录清单一致（首列允许写多个文件，只取确有定义的模块名）。
+	const tableModules = new Set();
+	for (const line of modulesReadme.split("\n")) {
+		if (!line.startsWith("|")) continue;
+		const firstCell = line.split("|")[1] ?? "";
+		for (const m of firstCell.matchAll(/`([^`\n]+\.ts)`|([A-Za-z0-9_.-]+\.ts)/gu)) {
+			tableModules.add((m[1] ?? m[2]).trim());
+		}
+	}
+	for (const file of files) {
+		if (!tableModules.has(file)) {
+			docsProblems.push(`extensions/ui-style.modules/README.md: 模块表缺少 ${file}`);
+		}
+	}
+	for (const file of tableModules) {
+		if (!files.includes(file)) {
+			docsProblems.push(`extensions/ui-style.modules/README.md: 模块表列出的 ${file} 不在目录中`);
+		}
 	}
 }
 
@@ -238,5 +276,5 @@ if (problems.length > 0 || unusedImports.length > 0 || cycles.length > 0 || docs
 }
 console.log(
 	`静态检查通过：${files.length} 个模块，没有「用了别的模块的导出却没 import」、未使用的 import 或循环依赖；` +
-		`文档一致性通过（共享层计数、颜色字面量唯一出处、旧色名禁用）`,
+		`文档一致性通过（共享层计数与依赖方向、模块表清单、颜色字面量唯一出处、旧色名禁用）`,
 );

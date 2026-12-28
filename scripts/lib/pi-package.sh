@@ -84,21 +84,26 @@ find_pi_package() {
 	return 1
 }
 
-# 输出含 @earendil-works/pi-tui 与 jiti 的那个 node_modules。
+# 依赖目录里必需的三者是否齐全（pi-tui / pi-ai / jiti）。
+pi_deps_ok() {
+	[ -d "$1/@earendil-works/pi-tui" ] && [ -d "$1/@earendil-works/pi-ai" ] && [ -d "$1/jiti" ]
+}
+
+# 输出含 @earendil-works/pi-tui、@earendil-works/pi-ai 与 jiti 的那个 node_modules。
 # 依赖不一定挂在 pi 包自己的 node_modules 下：pnpm 之类的提升布局会把它们放到更外层。
 find_pi_deps_dir() {
 	local pkg="${1:-}" deps entry
 	[ -n "$pkg" ] || return 1
 
 	deps="${PI_DEPS_DIR:-$pkg/node_modules}"
-	if [ -d "$deps/@earendil-works/pi-tui" ] && [ -d "$deps/jiti" ]; then
+	if pi_deps_ok "$deps"; then
 		printf '%s\n' "$deps"
 		return 0
 	fi
 	# pnpm 提升布局：依赖在 shim 的 NODE_PATH 里（PI_DEPS_DIR 显式给了就不覆盖）
 	if [ -z "${PI_DEPS_DIR:-}" ]; then
 		while IFS= read -r entry; do
-			if [ -n "$entry" ] && [ -d "$entry/@earendil-works/pi-tui" ] && [ -d "$entry/jiti" ]; then
+			if [ -n "$entry" ] && pi_deps_ok "$entry"; then
 				printf '%s\n' "$entry"
 				return 0
 			fi

@@ -7,8 +7,18 @@
  */
 
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { normalizeNewlines } from "./text-preview.ts";
 
 const UNIFIED_WINDOW_ROWS = 4;
+
+type LineStyle = (line: string) => string;
+const IDENTITY_STYLE: LineStyle = (line: string) => line;
+
+interface SourceRowOptions {
+	limit: number;
+	skipEmptyLines: boolean;
+	style: LineStyle;
+}
 
 interface ContentWindowOptions {
 	/** 运行中取尾窗；完成态才显示隐藏提示。 */
@@ -40,20 +50,76 @@ interface ContentWindowResult {
 	hint?: string;
 }
 
-function sourceRows(text: string, width: number, options: ContentWindowOptions): string[] {
-	const limit = Math.max(1, width);
-	const style = options.style ?? ((line: string) => line);
-	const rows: string[] = [];
-	const normalized = text.replace(/\r\n?/gu, "\n");
-	for (const source of normalized.split("\n")) {
-		if (options.skipEmptyLines === true && source.trim() === "") continue;
-		const wrapped = wrapTextWithAnsi(style(source), limit);
-		// pi-tui normally returns one empty row for an empty source line; keep it for
-		// normal blocks so blank lines remain part of the content contract.
-		rows.push(...wrapped);
-	}
+type TailWindowOptions = Pick<ContentWindowOptions, "maxRows" | "skipEmptyLines" | "style">;
+
+function sourceRowOptions(
+	width: number,
+	options: Pick<ContentWindowOptions, "skipEmptyLines" | "style">,
+): SourceRowOptions {
+	return {
+		limit: Math.max(1, width),
+		skipEmptyLines: options.skipEmptyLines === true,
+		style: options.style ?? IDENTITY_STYLE,
+	};
+}
+
+/** 单条源行折成可视行；空行跳过与样式顺序是两个窗口路径共用的唯一口径。 */
+function wrapSourceLine(source: string, options: SourceRowOptions): string[] {
+	if (options.skipEmptyLines && source.trim() === "") return [];
+	// pi-tui normally returns one empty row for an empty source line; keep it for
+	// normal blocks so blank lines remain part of the content contract.
+	return wrapTextWithAnsi(options.style(source), options.limit);
+}
+
+function trimTrailingEmptyRows(rows: string[]): void {
 	while (rows.length > 0 && visibleWidth(rows[rows.length - 1] ?? "") === 0) rows.pop();
+}
+
+function sourceRows(text: string, width: number, options: ContentWindowOptions): string[] {
+	const rowOptions = sourceRowOptions(width, options);
+	const rows: string[] = [];
+	for (const source of normalizeNewlines(text).split("\n")) {
+		rows.push(...wrapSourceLine(source, rowOptions));
+	}
+	trimTrailingEmptyRows(rows);
 	return rows;
+}
+
+/**
+ * 只需要运行中尾窗行、不需要 totalRows/隐藏提示时的最小路径：
+ * 从文本尾部按源行倒序收集，凑够可视行就停，不为前面无用的源行做样式与折行。
+ */
+export function contentWindowTailRows(
+	text: string,
+	width: number,
+	options: TailWindowOptions = {},
+): string[] {
+	const maxRows = Math.max(1, options.maxRows ?? UNIFIED_WINDOW_ROWS);
+	const rowOptions = sourceRowOptions(width, options);
+	const normalized = normalizeNewlines(text);
+	const reversed: string[] = [];
+	let pastTrailingEmptyRows = false;
+	let end = normalized.length;
+	while (end >= 0) {
+		const newline = end === 0 ? -1 : normalized.lastIndexOf("\n", end - 1);
+		const source = normalized.slice(newline + 1, end);
+		const wrapped = wrapSourceLine(source, rowOptions);
+		for (let index = wrapped.length - 1; index >= 0; index--) {
+			const row = wrapped[index] ?? "";
+			// 与 sourceRows 的尾部清洗一致：只丢掉最末尾零宽可视行。
+			if (!pastTrailingEmptyRows && visibleWidth(row) === 0) continue;
+			pastTrailingEmptyRows = true;
+			reversed.push(row);
+			if (reversed.length === maxRows) {
+				reversed.reverse();
+				return reversed;
+			}
+		}
+		if (newline === -1) break;
+		end = newline;
+	}
+	reversed.reverse();
+	return reversed;
 }
 
 /** 统一窗口的纯行视图。 */

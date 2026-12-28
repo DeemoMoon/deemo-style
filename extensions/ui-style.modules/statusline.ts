@@ -6,8 +6,6 @@
  */
 
 import {
-	decodePrintableKey,
-	matchesKey,
 	truncateToWidth,
 	visibleWidth,
 	type Component,
@@ -34,7 +32,6 @@ import {
 	RESET_FG,
 	sgr,
 } from "./theme.ts";
-import { stripAnsi } from "./ansi.ts";
 import {
 	contextUsageCached,
 	fitToWidth,
@@ -68,6 +65,8 @@ import {
 // 注意：缓存命中率是"越高越好"，用 hitRateText（levelOf 是"越高越糟"，别混）
 import { contextPercentRgb, hitRateText, renderContextBar } from "./context-bar.ts";
 import { GIT_STATUS_TTL_MS, GitStatusPoller } from "./git-status-poller.ts";
+import { stepSessionDraft } from "./session-name.ts";
+import { isResultOverlayActive } from "./result-overlay.ts";
 
 /** 色条最少显示 25 格；极窄终端仍允许按现有文案降级。 */
 const MIN_BAR_CELLS = 25;
@@ -120,63 +119,6 @@ function ctxSegment(
 	return truncateToWidth(pctText, zone, "...");
 }
 
-
-// ---- 会话名原地编辑纯函数 ------------------------------------------------------
-
-/** 过滤输入/粘贴文本：剥 ANSI、换行压成空格、去 C0 控制字符（会话名为单行，防 SGR 注入）。 */
-export function filterSessionNameInput(raw: string): string {
-	return stripAnsi(raw)
-		.replace(/\r\n?|\n/gu, " ")
-		.replace(/\t/gu, " ")
-		.replace(/[\x00-\x1f\x7f]/gu, "");
-}
-
-export type SessionDraftAction = "stay" | "commit" | "cancel";
-
-/** 草稿状态机：cursor 为 UTF-16 码元索引；内部按码点处理，不拆 emoji 代理对。 */
-export function stepSessionDraft(
-	draft: string,
-	cursor: number,
-	data: string,
-): { draft: string; cursor: number; action: SessionDraftAction } {
-	if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) return { draft, cursor, action: "cancel" };
-	if (matchesKey(data, "enter")) return { draft, cursor, action: "commit" };
-
-	const cp = Array.from(draft);
-	const pos = Math.max(0, Math.min(cp.length, Array.from(draft.slice(0, Math.max(0, cursor))).length));
-	const toU16 = (nextCp: string[], nextPos: number): { draft: string; cursor: number; action: SessionDraftAction } => ({
-		draft: nextCp.join(""),
-		cursor: nextCp.slice(0, nextPos).join("").length,
-		action: "stay",
-	});
-	const insert = (text: string) => {
-		const clean = filterSessionNameInput(text);
-		if (!clean) return { draft, cursor, action: "stay" as const };
-		const add = Array.from(clean);
-		const next = [...cp.slice(0, pos), ...add, ...cp.slice(pos)];
-		return toU16(next, pos + add.length);
-	};
-
-	if (matchesKey(data, "backspace")) {
-		if (pos === 0) return { draft, cursor, action: "stay" };
-		return toU16([...cp.slice(0, pos - 1), ...cp.slice(pos)], pos - 1);
-	}
-	if (matchesKey(data, "delete")) {
-		if (pos >= cp.length) return { draft, cursor, action: "stay" };
-		return toU16([...cp.slice(0, pos), ...cp.slice(pos + 1)], pos);
-	}
-	if (matchesKey(data, "left")) return toU16(cp, Math.max(0, pos - 1));
-	if (matchesKey(data, "right")) return toU16(cp, Math.min(cp.length, pos + 1));
-	if (matchesKey(data, "home") || matchesKey(data, "ctrl+a")) return toU16(cp, 0);
-	if (matchesKey(data, "end") || matchesKey(data, "ctrl+e")) return toU16(cp, cp.length);
-	if (data.startsWith("\x1b[200~") && data.endsWith("\x1b[201~")) {
-		return insert(data.slice(6, -6));
-	}
-	const printable = decodePrintableKey(data);
-	if (printable !== undefined) return insert(printable);
-	if (!data.startsWith("\x1b") && data.length > 0 && !/[\x00-\x1f\x7f]/u.test(data)) return insert(data);
-	return { draft, cursor, action: "stay" };
-}
 
 /** 光标感知窗口：左右各取一段保证光标落在可视窗口内；返回光标两侧的文本片段。 */
 export function windowSessionDraft(
@@ -662,6 +604,8 @@ class StatusLineFooter implements Component {
 	}
 
 	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		// 结果弹窗在最上层时吃掉点击，避免隔着弹窗触发状态栏改名 / 模型 / 思考。
+		if (isResultOverlayActive()) return { handled: true };
 		if (event.button !== "left") return undefined;
 		// 会话名（第 2 行）原地编辑：编辑中点编辑串内移光标，点别处取消编辑并放行。
 		if (this.editingName) {

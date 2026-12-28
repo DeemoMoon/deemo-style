@@ -347,6 +347,166 @@ test("文件弹窗：双击首行 .. 只返回一层、单击返回保留、直�
 	}
 });
 
+test("文件弹窗异步目录：返回前打字/滚动不激活占位 ..，返回后优先首个真实匹配，保留无匹配返回", async () => {
+	const fs = await import("node:fs");
+	const os = await import("node:os");
+	const path = await import("node:path");
+	const { FilePickerView } = await import("../extensions/ui-style.modules/file-picker.ts");
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "picker-async-dir-"));
+	const work = path.join(root, "work");
+	fs.mkdirSync(work);
+	fs.writeFileSync(path.join(work, "alpha.txt"), "a\n");
+	fs.writeFileSync(path.join(work, "beta-1.txt"), "b1\n");
+	fs.writeFileSync(path.join(work, "beta-2.txt"), "b2\n");
+	const waitIdle = async (view: { render(width: number): string[] }) => {
+		await waitFor(
+			() => !view.render(100).map(strip).some((line) => line.includes("读取目录中")),
+			"目录加载",
+		);
+		return view.render(100).map(strip).join("\n");
+	};
+	const highlight = (view: { render(width: number): string[] }): string =>
+		strip(view.render(100).find((line) => line.includes("\x1b[7m")) ?? "");
+	try {
+		// 1) 读取中滚动 + 打字过滤：数据未返回前不激活占位 ..，返回后优先首个真实匹配 beta-1.txt。
+		const inserted: string[] = [];
+		let closes = 0;
+		const typed = new FilePickerView({
+			cwd: work, theme: makeTheme() as never, width: 100, viewportRows: 6,
+			onInsert: (t) => inserted.push(t), onClose: () => { closes += 1; }, requestRender() {},
+		});
+		assert.ok(typed.render(100).map(strip).some((line) => line.includes("读取目录中")), "构造后仍在异步读取");
+		typed.handleMouse({ type: "wheel", button: 65, wheelDelta: 1, x: 2, y: 3, width: 100, height: 20 } as never);
+		typed.handleInput("\x1b[B");
+		assert.ok(!typed.render(100).some((line) => line.includes("\x1b[7m")), "异步期间占位 .. 不高亮激活");
+		for (const ch of "beta") typed.handleInput(ch);
+		await waitIdle(typed);
+		assert.ok(highlight(typed).includes("beta-1.txt"), `数据回来优先首个真实匹配：${highlight(typed)}`);
+		typed.handleInput("\r");
+		assert.deepEqual(inserted, ["beta-1.txt "], "Enter 插入匹配文件而不是占位 .. 退上级");
+		assert.equal(closes, 1);
+		typed.dispose();
+
+		// 2) 只滚动不打字：返回后仍高亮第一个真实条目 alpha.txt，而不是占位 ..。
+		const inserted2: string[] = [];
+		let closes2 = 0;
+		const scrolled = new FilePickerView({
+			cwd: work, theme: makeTheme() as never, width: 100, viewportRows: 6,
+			onInsert: (t) => inserted2.push(t), onClose: () => { closes2 += 1; }, requestRender() {},
+		});
+		assert.ok(scrolled.render(100).map(strip).some((line) => line.includes("读取目录中")));
+		scrolled.handleMouse({ type: "wheel", button: 65, wheelDelta: 1, x: 2, y: 3, width: 100, height: 20 } as never);
+		scrolled.handleInput("\x1b[B");
+		await waitIdle(scrolled);
+		assert.ok(highlight(scrolled).includes("alpha.txt"), `只滚动不把选中落到占位 ..：${highlight(scrolled)}`);
+		scrolled.handleInput("\r");
+		assert.deepEqual(inserted2, ["alpha.txt "], "不误把 Enter 用于返回上一级");
+		assert.equal(closes2, 1);
+		scrolled.dispose();
+
+		// 3) 无匹配语义保留：过滤无结果时首行 .. 可选中并由用户主动 Enter 返回上一层。
+		const returned: string[] = [];
+		let closes3 = 0;
+		const noMatch = new FilePickerView({
+			cwd: work, theme: makeTheme() as never, width: 100, viewportRows: 6,
+			onInsert: (t) => returned.push(t), onClose: () => { closes3 += 1; }, requestRender() {},
+		});
+		for (const ch of "zzz") noMatch.handleInput(ch);
+		await waitIdle(noMatch);
+		assert.ok(highlight(noMatch).includes("..(返回上一层)"), `无匹配选中首行 ..：${highlight(noMatch)}`);
+		noMatch.handleInput("\r");
+		const atParent = await waitIdle(noMatch);
+		assert.ok(atParent.includes("work"), `用户主动按 Enter 返回上层目录：${atParent}`);
+		assert.deepEqual(returned, []);
+		assert.equal(closes3, 0);
+		noMatch.dispose();
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("文件弹窗异步盘符：返回前打字/滚动不激活占位 ..，返回后优先首个匹配盘符，保留无匹配返回", async () => {
+	const fs = await import("node:fs");
+	const os = await import("node:os");
+	const path = await import("node:path");
+	const { FilePickerView, buildPickerLayout } = await import(
+		"../extensions/ui-style.modules/file-picker.ts"
+	);
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "picker-async-drive-"));
+	const driveC = path.join(tmp, "C-mark");
+	const driveD = path.join(tmp, "D-mark");
+	fs.mkdirSync(driveC);
+	fs.mkdirSync(driveD);
+	fs.writeFileSync(path.join(driveC, "c-only.txt"), "c\n");
+	fs.writeFileSync(path.join(driveD, "d-only.txt"), "d\n");
+	const geom = buildPickerLayout({
+		width: 100, viewportRows: 6, currentDir: driveC, query: "", items: [],
+		activeIndex: 0, scrollOffset: 0, busy: false, border: (t) => t,
+	}).geometry;
+	const clickDrives = (view: { handleMouse(event: never): unknown }): void => {
+		click(view, Math.floor((geom.positionRange.start + geom.positionRange.end) / 2), geom.positionRow, 1);
+	};
+	const waitIdle = async (view: { render(width: number): string[] }) => {
+		await waitFor(
+			() => !view.render(100).map(strip).some((line) => line.includes("读取目录中")),
+			"目录加载",
+		);
+		return view.render(100).map(strip).join("\n");
+	};
+	const highlight = (view: { render(width: number): string[] }): string =>
+		strip(view.render(100).find((line) => line.includes("\x1b[7m")) ?? "");
+	try {
+		// 1) 盘符探测未返回时滚动 + 打字过滤：不激活占位 ..，返回后第一个匹配盘符优先。
+		let release!: (roots: string[]) => void;
+		const gate = new Promise<string[]>((resolve) => { release = resolve; });
+		const inserted: string[] = [];
+		let closes = 0;
+		const view = new FilePickerView({
+			cwd: driveC, theme: makeTheme() as never, width: 100, viewportRows: 6,
+			onInsert: (t) => inserted.push(t), onClose: () => { closes += 1; }, requestRender() {},
+			discoverDrives: () => gate,
+		});
+		await waitIdle(view);
+		clickDrives(view);
+		assert.ok(view.render(100).map(strip).some((line) => line.includes("盘符列表")), "已进入盘符视图");
+		assert.ok(view.render(100).map(strip).some((line) => line.includes("读取目录中")), "盘符探测仍在异步");
+		view.handleMouse({ type: "wheel", button: 65, wheelDelta: 1, x: 2, y: 3, width: 100, height: 20 } as never);
+		view.handleInput("\x1b[B");
+		assert.ok(!view.render(100).some((line) => line.includes("\x1b[7m")), "盘符异步期间占位 .. 不高亮激活");
+		for (const ch of "d-mark") view.handleInput(ch);
+		release([driveC, driveD]);
+		await waitIdle(view);
+		assert.ok(highlight(view).includes("D-mark"), `盘符返回后优先首个真实匹配：${highlight(view)}`);
+		view.handleInput("\r");
+		await waitFor(
+			() => view.render(100).map(strip).some((line) => line.includes("d-only.txt")),
+			"切入 D-mark",
+		);
+		assert.ok(view.render(100).map(strip).some((line) => line.includes("d-only.txt")), "Enter 切入匹配盘符而非返回之前目录");
+		assert.deepEqual(inserted, []);
+		assert.equal(closes, 0);
+		view.dispose();
+
+		// 2) 盘符视图无匹配时保留 .. 语义：Enter 仍由用户主动返回之前目录。
+		const noMatch = new FilePickerView({
+			cwd: driveC, theme: makeTheme() as never, width: 100, viewportRows: 6,
+			onInsert() {}, onClose() {}, requestRender() {},
+			discoverDrives: async () => [driveC, driveD],
+		});
+		await waitIdle(noMatch);
+		clickDrives(noMatch);
+		await waitIdle(noMatch);
+		for (const ch of "zzz") noMatch.handleInput(ch);
+		assert.ok(highlight(noMatch).includes("..(返回上一层)"), `盘符无匹配选中首行 ..：${highlight(noMatch)}`);
+		noMatch.handleInput("\r");
+		const back = await waitIdle(noMatch);
+		assert.ok(back.includes("c-only.txt"), `盘符无匹配时 Enter 仍返回之前目录：${back}`);
+		noMatch.dispose();
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
 test("文件弹窗：动态缩放、滚动命中、异步加载与 invalidate/dispose 缓存失效", async () => {
 	const fs = await import("node:fs");
 	const os = await import("node:os");

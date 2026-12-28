@@ -2,7 +2,7 @@
  * B 选择弹窗动态布局与公共排版函数测试。
  *
  * 覆盖：同一个 layout 对象反复 resize、模型/思考/文件的宽度与高度夹限、
- * 极窄极矮至少保留一行、旧 computeModelPopupPosition 迁移后的兼容性、
+ * 极窄极矮至少保留一行、贴入口行上弹与右边界夹限、
  * padInner / tailByWidth / pickerFrame 的可见宽度安全。无定时器。
  */
 
@@ -10,7 +10,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import {
-	computeModelPopupPosition,
 	createPickerLayout,
 	padInner,
 	pickerFrame,
@@ -39,25 +38,6 @@ test("模型弹窗：同一个 layout 对象随尺寸变化动态重算宽高/�
 	assert.deepEqual(layout.margin, { top: 0, bottom: 10, left: 0, right: 0 });
 	assert.equal(picker.viewportRows(), 12);
 	assert.equal(picker.availableHeight(), 16);
-
-	// 与旧计算函数在打开尺寸下保持一致。
-	const legacy = computeModelPopupPosition(anchor, 100, 40, 30, 40);
-	assert.deepEqual(
-		{
-			width: layout.width,
-			maxHeight: layout.maxHeight,
-			col: layout.col,
-			viewportRows: picker.viewportRows(),
-			availableHeight: picker.availableHeight(),
-		},
-		{
-			width: legacy.width,
-			maxHeight: legacy.totalLines,
-			col: legacy.col,
-			viewportRows: legacy.viewportRows,
-			availableHeight: legacy.totalLines,
-		},
-	);
 
 	// 终端变窄变矮：宽度跟随列数，可用高度变少，列被夹到屏幕内。
 	size = { cols: 30, rows: 20 };
@@ -146,12 +126,6 @@ test("模型/思考宽度夹在 28–56；思考弹窗无搜索头部，开销�
 	assert.equal(thinking.layout.maxHeight, 2);
 	assert.equal(thinking.viewportRows(), 1);
 	assert.equal(thinking.availableHeight(), 2);
-
-	// 旧 API：headerRows=0 时总高为 itemCount + 3。
-	const legacyThinking = computeModelPopupPosition({ row: 30, col: 4 }, 100, 40, 4, 30, 0);
-	assert.equal(legacyThinking.viewportRows, 4);
-	assert.equal(legacyThinking.totalLines, 7);
-	assert.equal(legacyThinking.row + legacyThinking.totalLines, 30);
 });
 
 test("文件弹窗：动态宽度/高度随 terminal 变化，居中留白，极窄极矮保留一行", () => {
@@ -204,30 +178,63 @@ test("文件弹窗：动态宽度/高度随 terminal 变化，居中留白，极
 	assert.equal(picker.availableHeight(), 20);
 });
 
-test("computeModelPopupPosition 迁移后保留旧行为：贴状态栏上一行、右边界夹限、默认 header=1", () => {
-	const p1 = computeModelPopupPosition({ row: 30, col: 4 }, 100, 40, 30, 40);
-	assert.equal(p1.width, 40);
-	assert.equal(p1.viewportRows, 12);
-	assert.equal(p1.totalLines, 16);
-	assert.equal(p1.row, 14);
-	assert.equal(p1.row + p1.totalLines, 30);
-	assert.equal(p1.col, 4);
+test("createPickerLayout：模型贴入口行上弹、右边界夹限、窄屏与无搜索头开销", () => {
+	let size = { cols: 100, rows: 40 };
+	const anchor = { row: 30, col: 4 };
+	const p1 = createPickerLayout({
+		kind: "model",
+		size: () => size,
+		anchor,
+		itemCount: 30,
+		preferredWidth: 40,
+	});
+	assert.equal(p1.layout.width, 40);
+	assert.equal(p1.viewportRows(), 12);
+	assert.equal(p1.availableHeight(), 16);
+	assert.equal(p1.layout.row, "100%");
+	assert.deepEqual(p1.layout.margin, { top: 0, bottom: 10, left: 0, right: 0 });
+	assert.equal(size.rows - p1.layout.margin.bottom, anchor.row, "底边贴入口行");
+	assert.equal(p1.layout.col, 4);
 
-	const rightEdge = computeModelPopupPosition({ row: 30, col: 95 }, 100, 40, 3, 40);
-	assert.equal(rightEdge.width, 40);
-	assert.equal(rightEdge.col, 60);
-	assert.ok(rightEdge.col + rightEdge.width <= 100);
-	assert.equal(rightEdge.viewportRows, 3);
-	assert.equal(rightEdge.totalLines, 7);
+	const rightEdge = createPickerLayout({
+		kind: "model",
+		size: () => size,
+		anchor: { row: 30, col: 95 },
+		itemCount: 3,
+		preferredWidth: 40,
+	});
+	assert.equal(rightEdge.layout.width, 40);
+	assert.equal(rightEdge.layout.col, 60);
+	assert.ok(rightEdge.layout.col + rightEdge.layout.width <= 100);
+	assert.equal(rightEdge.viewportRows(), 3);
+	assert.equal(rightEdge.availableHeight(), 7);
 
-	const narrow = computeModelPopupPosition({ row: 30, col: 4 }, 12, 40, 30, 56);
-	assert.equal(narrow.width, 12);
-	assert.equal(narrow.col, 0);
-	assert.equal(narrow.row + narrow.totalLines, 30);
+	size = { cols: 12, rows: 40 };
+	const narrow = createPickerLayout({
+		kind: "model",
+		size: () => size,
+		anchor,
+		itemCount: 30,
+		preferredWidth: 56,
+	});
+	assert.equal(narrow.layout.width, 12);
+	assert.equal(narrow.layout.col, 0);
+	assert.equal(narrow.layout.maxHeight, 16);
+	assert.equal(anchor.row - narrow.layout.maxHeight, 14, "上弹顶端行按锚点与总高计算");
 
-	const noHeader = computeModelPopupPosition({ row: 30, col: 4 }, 100, 40, 4, 30, 0);
-	assert.equal(noHeader.viewportRows, 4);
-	assert.equal(noHeader.totalLines, 7);
+	size = { cols: 100, rows: 40 };
+	const noHeader = createPickerLayout({
+		kind: "thinking",
+		size: () => size,
+		anchor,
+		itemCount: 4,
+		preferredWidth: 30,
+	});
+	assert.equal(noHeader.viewportRows(), 4);
+	assert.equal(noHeader.availableHeight(), 7, "无搜索框时总高 = 4 项 + 3 开销");
+	assert.equal(noHeader.layout.row, "100%");
+	assert.equal(noHeader.layout.col, 4);
+	assert.equal(noHeader.layout.margin.bottom, 10);
 });
 
 test("padInner：补齐到精确可见宽度，截断不超宽，ANSI 与 CJK 安全", () => {

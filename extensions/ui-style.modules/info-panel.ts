@@ -33,7 +33,7 @@
  */
 
 import { execFile } from "node:child_process";
-import { SelectList, truncateToWidth, visibleWidth, isKeyRelease, matchesKey, type Component, type SelectItem, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { SelectList, decodePrintableKey, truncateToWidth, visibleWidth, isKeyRelease, matchesKey, type Component, type SelectItem, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { getSelectListTheme, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import {
 	fg24,
@@ -53,7 +53,9 @@ import {
 } from "./info-panel-dropdown.ts";
 import { classifyPanelMouse, dropdownInnerWidth } from "./info-panel-mouse.ts";
 import { supportedThinkingLevels } from "./levels.ts";
-import { FRAME_EXTRA, clampScroll, framePanel } from "./panel-chrome.ts";
+import { stripAnsi } from "./ansi.ts";
+import { filterSessionNameInput, stepSessionDraft } from "./session-name.ts";
+import { FRAME_EXTRA, clampScroll, framePanel, readTerminalSize } from "./panel-chrome.ts";
 
 import {
 	type BuildOptions,
@@ -66,18 +68,49 @@ import {
 	HINT_IDLE,
 	MAX_INNER,
 	MIN_INNER,
-	type ModelLike,
 	type SessionInfoView,
 	buildSessionInfoRows,
 	createSessionInfoCollector,
 	cursorAtColumn,
-	modelKey,
 	panelInnerWidth,
 	panelViewport,
 	reconcileModel,
 } from "./info-panel-view.ts";
+import {
+	modelChangeBlock,
+	modelChangeBlockMessage,
+	modelKey,
+	runModelChange,
+	type ModelLike,
+} from "./model-selection.ts";
 // 拆出后纯渲染/数据 API 留在 info-panel-view.ts（测试与外部直接 import 那里，
 // 本模块不再做转出：共享层刚因同样的理由删掉 barrel，见 ADR-0002）。
+
+const PASTE_START = "\x1b[200~";
+const PASTE_END = "\x1b[201~";
+
+/** 完整括号粘贴的正文；不是完整粘贴时返回 undefined。 */
+function bracketedPaste(data: string): string | undefined {
+	if (!data.startsWith(PASTE_START) || !data.endsWith(PASTE_END)) return undefined;
+	return data.slice(PASTE_START.length, -PASTE_END.length);
+}
+
+/** 下拉列表里当前选中项落在 body 的第几行（SelectList 用 → 标记选中行）。 */
+function selectedBodyRow(body: readonly string[]): number {
+	return body
+		.map((line) => stripAnsi(line))
+		.findIndex((line) => line.trimStart().startsWith("→"));
+}
+
+/** 信息面板光标按码点计数；共享状态机用 UTF-16 码元下标，边界处互转。 */
+function codePointToU16(text: string, index: number): number {
+	return Array.from(text).slice(0, Math.max(0, index)).join("").length;
+}
+
+function u16ToCodePoint(text: string, offset: number): number {
+	const clamped = Math.max(0, Math.min(text.length, offset));
+	return Array.from(text.slice(0, clamped)).length;
+}
 
 class SessionInfoPanel implements Component {
 	private readonly collector = createSessionInfoCollector();
@@ -96,9 +129,17 @@ class SessionInfoPanel implements Component {
 	private rows: ContentRow[] = [];
 	private width = 0;
 	/** 当前打开的下拉（模型 / 思考）；undefined = 没开 */
-	private dropdown: { field: EditableField; list: SelectList; query: string; all: SelectItem[] } | undefined;
+	private dropdown: { field: EditableField; list: SelectList; query: string; all: SelectItem[]; capacity: number } | undefined;
 	/** 下拉在整个面板行里占的区间 [start, end)，用于鼠标 hit-test */
 	private dropdownRange: { start: number; end: number } | undefined;
+	/** 当前选中项在下拉 body 里的行号（相对 body），供外层视口优先把它露出来。 */
+	private dropdownSelectedBody = -1;
+	/** 当前选中项在整张内容 rows 里的行号。 */
+	private dropdownSelectedRow: number | undefined;
+	/** 内容需要重排 / 重绘（requestRender 只标脏，不把宽度清零）。 */
+	private dirty = true;
+	/** 下一次 render 需要把焦点或下拉选中项带回视口。 */
+	private revealPending = true;
 	/** 箭头列（下拉打开时用来算 x 偏移） */
 	private hits: { field?: EditableField; arrowsCol?: number; valueCol?: number }[] = [];
 	/**
@@ -107,6 +148,8 @@ class SessionInfoPanel implements Component {
 	 * 记一份本地权威值，等 ctx 追上后自动失效，避免"按 → 一直停在同一个模型"。
 	 */
 	private modelOverride: ModelLike | undefined;
+	/** 宿主重置（只 dispose、不 close）时置位，供模型变更锁判定旧请求失效。 */
+	private readonly resetSignal = { reset: false };
 
 	private readonly theme: Theme;
 	private readonly tui: TUI;
@@ -123,7 +166,6 @@ class SessionInfoPanel implements Component {
 		pi: ExtensionAPI,
 		ctx: ExtensionContext,
 		done: () => void,
-		terminalRows: number,
 		gitBranch: string | undefined,
 	) {
 		this.theme = theme;
@@ -131,28 +173,50 @@ class SessionInfoPanel implements Component {
 		this.pi = pi;
 		this.ctx = ctx;
 		this.done = done;
-		this.terminalRows = terminalRows;
+		this.terminalRows = readTerminalSize(tui).rows;
 		this.gitBranch = gitBranch;
 		this.view = this.collector.collect(ctx, pi.getThinkingLevel(), gitBranch);
 	}
 
 	invalidate(): void {
-		this.width = 0;
+		this.dirty = true;
+		this.revealPending = true;
+	}
+
+	/** 宿主重置只 dispose 不结算 custom：停止异步回写，并让旧模型请求不再持有锁。 */
+	dispose(): void {
+		if (this.closed) return;
+		this.closed = true;
+		this.resetSignal.reset = true;
 	}
 
 	render(width: number): string[] {
 		// resize 后 alt-screen 的行数会变；用最新值，否则底边框会被截掉。
-		const liveRows = (this.tui as unknown as { terminal?: { rows?: number } }).terminal?.rows;
-		if (typeof liveRows === "number" && liveRows > 0) this.terminalRows = liveRows;
+		const liveRows = readTerminalSize(this.tui).rows;
+		if (liveRows !== this.terminalRows) {
+			this.terminalRows = liveRows;
+			this.revealPending = true;
+		}
 		// 宽度固定用 overlay 给的值（打开时已按内容算好）：内容变化只重排，不改盒子宽度，
 		// 否则换模型后盒子会变窄并在弹窗里左移。
 		const effective = Math.max(FRAME_EXTRA + 1, width);
-		if (this.width !== effective) {
-			this.width = effective;
+		const widthChanged = this.width > 0 && this.width !== effective;
+		this.width = effective;
+		// 终端行数变化时 SelectList 的可见容量也要跟着缩/放，但保留 query 与选中项。
+		const capacityChanged = this.syncDropdownCapacity();
+		if (this.dirty || widthChanged || capacityChanged) {
+			this.dirty = false;
 			this.rebuild();
 		}
+		if (widthChanged) this.revealPending = true;
 		const viewport = panelViewport(this.terminalRows, this.rows.length);
-		this.revealFocus(viewport);
+		if (this.revealPending) {
+			this.revealFocus(viewport);
+			this.revealPending = false;
+		} else {
+			// 普通面板滚轮滚动后只做边界夹取，不把位置拉回焦点行。
+			this.top = clampScroll(this.top, this.rows.length, viewport);
+		}
 		// 底边框文案：编辑态 > 最近一次操作结果 > 默认提示。
 		// 切换模型是异步的，这期间**不打断**当前文案（以前会闪一下 "…"）。
 		const hint = this.editing ? HINT_EDITING : (this.message ?? HINT_IDLE);
@@ -166,7 +230,7 @@ class SessionInfoPanel implements Component {
 
 	/** 弹窗希望占多宽：内容最长行决定，夹在上下限之间。 */
 	private desiredWidth(): number {
-		const cols = (this.tui as unknown as { terminal?: { columns?: number } }).terminal?.columns ?? 100;
+		const cols = readTerminalSize(this.tui).cols;
 		// 先用一个足够宽的宽度排一遍，量出最长行。
 		// 注意：箭头按"总是存在"算——否则切到只有 off 的模型时，思考行失去箭头、
 		// 面板变窄，看起来像位置在跳。
@@ -206,6 +270,7 @@ class SessionInfoPanel implements Component {
 		// = inner - 6；dropdownLines 的 total 也按这个值算，保证顶/中/底等宽。
 		const boxInner = dropdownInnerWidth(inner);
 		const body = state.list.render(boxInner);
+		this.dropdownSelectedBody = selectedBodyRow(body);
 		const total = boxInner + DROPDOWN_PAD * 2 + 2;
 		const left = " ".repeat(DROPDOWN_PAD);
 		const topFill = Math.max(0, total - 4);
@@ -226,7 +291,9 @@ class SessionInfoPanel implements Component {
 	}
 
 	private rebuild(): void {
+		if (this.width <= 0) return;
 		const inner = Math.max(1, this.width - FRAME_EXTRA);
+		this.dropdownSelectedBody = -1;
 		this.rows = buildSessionInfoRows(this.view, this.theme, inner, this.buildOptions(inner));
 		this.hits = this.rows.map((row) => ({
 			field: row.field,
@@ -242,22 +309,81 @@ class SessionInfoPanel implements Component {
 			end = i + 1;
 		}
 		this.dropdownRange = start >= 0 ? { start, end } : undefined;
+		this.dropdownSelectedRow = start >= 0 && this.dropdownSelectedBody >= 0
+			? start + 1 + this.dropdownSelectedBody
+			: undefined;
+	}
+
+	/** 窄/矮终端时重建 SelectList 以适配容量；query 与当前选中项保留。 */
+	private syncDropdownCapacity(): boolean {
+		const state = this.dropdown;
+		if (!state) return false;
+		const maxVisible = dropdownCapacity(this.terminalRows);
+		if (state.capacity === maxVisible) return false;
+		const previous = state.list.getSelectedItem()?.value;
+		const items = filterDropdownItems(state.all, state.query);
+		const list = new SelectList(items, maxVisible, getSelectListTheme(), DROPDOWN_LAYOUT);
+		const kept = preservedIndex(items, previous);
+		if (kept >= 0) list.setSelectedIndex(kept);
+		this.attachListHandlers(list, state.field);
+		state.list = list;
+		state.capacity = maxVisible;
+		return true;
+	}
+
+	/** 状态变化后立即重排，保证鼠标命中（下拉区间 / 行坐标）与视觉同步。 */
+	private syncRows(): void {
+		if (this.width > 0) this.rebuild();
+	}
+
+	/** 收起下拉并同步清掉命中区间，禁止递归重新分类。 */
+	private closeDropdown(): void {
+		if (this.dropdown === undefined && this.dropdownRange === undefined) return;
+		this.dropdown = undefined;
+		this.dropdownRange = undefined;
+		this.dropdownSelectedBody = -1;
+		this.dropdownSelectedRow = undefined;
+		this.syncRows();
 	}
 
 	/**
-	 * 焦点行（及其内联下拉）始终留在可见窗口里。
+	 * 焦点行或下拉选中项留在可见窗口里。
 	 *
-	 * 只看焦点行是不够的：下拉是**跟在焦点行后面**的几行，终端行数少时
-	 * （viewport 5、下拉 3 项）整个下拉会落到视口外，用户看不到自己打开的东西。
+	 * 下拉打开时**优先选中项**：终端很矮时不可能同时塞下字段行、下拉框和全部可见项；
+	 * 只追一个目标也避免整段范围在视口内放不下时 top 来回震荡。
 	 */
 	private revealFocus(viewport: number): void {
-		const index = this.rows.findIndex((row) => row.field === this.focus);
-		if (index < 0) return;
-		// 该行后面是否挂着下拉？有就把下拉末尾也算进"必须可见"的范围。
 		const range = this.dropdownRange;
-		const last = range && range.start > index ? Math.max(index, range.end - 1) : index;
+		if (
+			this.dropdown &&
+			this.dropdownSelectedRow !== undefined &&
+			range !== undefined &&
+			this.dropdownSelectedRow >= range.start &&
+			this.dropdownSelectedRow < range.end
+		) {
+			const selected = this.dropdownSelectedRow;
+			if (selected < this.top || selected >= this.top + viewport) {
+				// 先试把下拉底部（含过滤词提示）贴到视口底；选中项仍在视口内就用它。
+				const bottomTop = clampScroll(range.end - viewport, this.rows.length, viewport);
+				if (selected >= bottomTop && selected < bottomTop + viewport) {
+					this.top = bottomTop;
+				} else if (selected < this.top) {
+					this.top = selected;
+				} else {
+					this.top = selected - viewport + 1;
+				}
+			}
+			this.top = clampScroll(this.top, this.rows.length, viewport);
+			return;
+		}
+
+		const index = this.rows.findIndex((row) => row.field === this.focus);
+		if (index < 0) {
+			this.top = clampScroll(this.top, this.rows.length, viewport);
+			return;
+		}
 		if (index < this.top) this.top = index;
-		else if (last >= this.top + viewport) this.top = last - viewport + 1;
+		else if (index >= this.top + viewport) this.top = index - viewport + 1;
 		this.top = clampScroll(this.top, this.rows.length, viewport);
 	}
 
@@ -337,20 +463,20 @@ class SessionInfoPanel implements Component {
 
 	// ---- 下拉（模型 / 思考） -------------------------------------------------
 
-	/** 旧版 pi / 测试桩可能没有 isIdle：拿不到就按空闲处理（与 editor.ts 一致）。 */
-	private isIdle(): boolean {
-		try {
-			return typeof this.ctx.isIdle === "function" ? this.ctx.isIdle() : true;
-		} catch {
-			return true;
-		}
+	/** 当前模型/思考变更被阻止时的底边框警告；空闲且无在途变更时返回 undefined。 */
+	private blockedMessage(): string | undefined {
+		const block = modelChangeBlock(this.ctx);
+		return block
+			? `${fg24(PALETTE_WARN, `⚠ ${modelChangeBlockMessage(block)}`)}${RESET_FG}`
+			: undefined;
 	}
 
 	/** 模型 / 思考的可选项（label 给列表显示，value 给回写时定位）。 */
 	private openDropdown(field: EditableField): void {
 		if (field === "name") return;
-		if (!this.isIdle()) {
-			this.message = fg24(PALETTE_WARN, "⚠ 正在生成，等这一轮结束再切换");
+		const blocked = this.blockedMessage();
+		if (blocked) {
+			this.message = blocked;
 			this.requestRender();
 			return;
 		}
@@ -360,7 +486,8 @@ class SessionInfoPanel implements Component {
 			this.requestRender();
 			return;
 		}
-		const list = new SelectList(all, dropdownCapacity(this.terminalRows), getSelectListTheme(), DROPDOWN_LAYOUT);
+		const capacity = dropdownCapacity(this.terminalRows);
+		const list = new SelectList(all, capacity, getSelectListTheme(), DROPDOWN_LAYOUT);
 		const currentKey =
 			field === "model"
 				? modelKey(this.view.model)
@@ -369,8 +496,10 @@ class SessionInfoPanel implements Component {
 		if (currentIndex >= 0) list.setSelectedIndex(currentIndex);
 		this.attachListHandlers(list, field);
 		this.focus = field;
-		this.dropdown = { field, list, query: "", all };
+		this.dropdown = { field, list, query: "", all, capacity };
+		this.revealPending = true;
 		this.message = undefined;
+		this.syncRows();
 		this.requestRender();
 	}
 
@@ -381,8 +510,7 @@ class SessionInfoPanel implements Component {
 
 		// Tab 关掉下拉并把焦点交回外层（方便继续 Tab 走）
 		if (matchesKey(data, "tab") || matchesKey(data, "shift+tab")) {
-			this.dropdown = undefined;
-			this.requestRender();
+			this.closeDropdown();
 			return false;
 		}
 
@@ -396,7 +524,10 @@ class SessionInfoPanel implements Component {
 			data === "\x03";
 		if (isNav) {
 			state.list.handleInput(data);
-			if (this.dropdown) this.requestRender();
+			if (this.dropdown) {
+				this.revealPending = true;
+				this.requestRender();
+			}
 			return true;
 		}
 
@@ -410,15 +541,15 @@ class SessionInfoPanel implements Component {
 			return true;
 		}
 
-		// 粘贴：抽出括起来的正文当过滤词
-		const pasted = /\x1b\[20[01]~([\s\S]*)\x1b\[20[12]~/.exec(data);
-		if (pasted) {
-			const text = pasted[1]!.replace(/[\x00-\x1f\x7f]/g, "");
-			if (text) {
-				state.query += text;
-				this.applyDropdownFilter(state);
-				this.requestRender();
-			}
+		const pasted = bracketedPaste(data);
+		if (pasted !== undefined) {
+			this.appendDropdownQuery(state, pasted);
+			return true;
+		}
+
+		const decoded = decodePrintableKey(data);
+		if (decoded !== undefined) {
+			this.appendDropdownQuery(state, decoded);
 			return true;
 		}
 
@@ -426,12 +557,16 @@ class SessionInfoPanel implements Component {
 		// 否则会把 "[C" 这种尾巴当成过滤词。
 		if (data.startsWith("\x1b")) return true;
 
-		const printable = data.replace(/[\x00-\x1f\x7f]/g, "");
-		if (!printable) return true;
-		state.query += printable;
+		this.appendDropdownQuery(state, data);
+		return true;
+	}
+
+	private appendDropdownQuery(state: NonNullable<typeof this.dropdown>, raw: string): void {
+		const text = filterSessionNameInput(raw);
+		if (!text) return;
+		state.query += text;
 		this.applyDropdownFilter(state);
 		this.requestRender();
-		return true;
 	}
 
 	private applyDropdownFilter(state: NonNullable<typeof this.dropdown>): void {
@@ -446,6 +581,9 @@ class SessionInfoPanel implements Component {
 		if (kept >= 0) list.setSelectedIndex(kept);
 		this.attachListHandlers(list, state.field);
 		state.list = list;
+		state.capacity = maxVisible;
+		this.revealPending = true;
+		this.syncRows();
 	}
 
 	/**
@@ -455,14 +593,16 @@ class SessionInfoPanel implements Component {
 	 */
 	private attachListHandlers(list: SelectList, field: EditableField): void {
 		list.onSelect = (item) => {
-			this.dropdown = undefined;
+			this.closeDropdown();
+			this.revealPending = true;
 			this.message = undefined;
 			this.busy = true;
 			this.requestRender(); // 先把列表收起来
 			void this.applyChoice(field, item.value);
 		};
 		list.onCancel = () => {
-			this.dropdown = undefined;
+			this.closeDropdown();
+			this.revealPending = true;
 			this.requestRender();
 		};
 	}
@@ -491,6 +631,24 @@ class SessionInfoPanel implements Component {
 		}
 	}
 
+	/** 模型切换的唯一提交路径：检查阻止原因 → 共享 runner → modelOverride → 统一文案。 */
+	private async switchModel(target: ModelLike): Promise<string> {
+		const blocked = this.blockedMessage();
+		if (blocked) return blocked;
+		const pi = this.pi;
+		const resetSignal = this.resetSignal;
+		const ok = await runModelChange(
+			this.ctx,
+			() => pi.setModel(target as unknown as Parameters<ExtensionAPI["setModel"]>[0]),
+			{ wasReset: () => resetSignal.reset },
+		);
+		// ctx.model 追上前用本地权威值（副作用必须留在 run 里）
+		if (ok) this.modelOverride = target;
+		return ok
+			? `${fg24(PALETTE_OK, `✔ 已切换到 ${target.id}`)}${RESET_FG}`
+			: `${fg24(PALETTE_BAD, `× ${target.provider} 未配置凭据，模型未切换`)}${RESET_FG}`;
+	}
+
 	/** 应用下拉选择（模型 → setModel，思考 → setThinkingLevel）。 */
 	private async applyChoice(field: EditableField, value: string): Promise<void> {
 		if (field === "model") {
@@ -502,21 +660,14 @@ class SessionInfoPanel implements Component {
 				return;
 			}
 			// 先不渲染：setModel 是异步的，中途重绘会让底边框闪一下
-			await this.withBusy(async () => {
-				const ok = await this.pi.setModel(
-					target as unknown as Parameters<ExtensionAPI["setModel"]>[0],
-				);
-				// ctx.model 追上前用本地权威值（副作用必须留在 run 里）
-				if (ok) this.modelOverride = target;
-				return ok
-					? `${fg24(PALETTE_OK, `✔ 已切换到 ${target.id}`)}${RESET_FG}`
-					: `${fg24(PALETTE_BAD, `× ${target.provider} 未配置凭据，模型未切换`)}${RESET_FG}`;
-			});
+			await this.withBusy(() => this.switchModel(target));
 			return;
 		}
 
 		// 思考分支是同步的，但 onSelect 已置 busy，经 withBusy 走一遍正好复位
 		await this.withBusy(() => {
+			const blocked = this.blockedMessage();
+			if (blocked) return blocked;
 			this.pi.setThinkingLevel(value as Parameters<ExtensionAPI["setThinkingLevel"]>[0]);
 			return `${fg24(PALETTE_OK, `✔ 思考强度 → ${value}`)}${RESET_FG}`;
 		});
@@ -535,45 +686,58 @@ class SessionInfoPanel implements Component {
 			dropdown: this.dropdownRange,
 		});
 
+		if (action.kind === "none") return undefined;
+		if (action.kind === "handled-false") return { handled: false };
+		if (action.kind === "scroll") {
+			// wheelDelta 正值 = 向下滚（与 pi 的约定一致：负值向上）
+			const before = this.top;
+			this.top = clampScroll(this.top + action.delta, this.rows.length, viewport);
+			this.requestRender();
+			return { handled: true, render: this.top !== before };
+		}
+		if (action.kind === "dropdown-close") {
+			// 点到下拉外面：press 只同步收起，不递归重分类；后续 click 再按新命中行动一次。
+			this.closeDropdown();
+			this.requestRender();
+			return { handled: true, focus: true };
+		}
+		// busy 期间（setModel 在途等）鼠标不能绕过按键锁，滚动除外。
+		if (this.busy) {
+			return action.kind === "handled" ? { handled: true } : { handled: true, focus: true };
+		}
+
 		switch (action.kind) {
-			case "none":
-				return undefined;
-			case "handled-false":
-				return { handled: false };
-			case "scroll": {
-				// wheelDelta 正值 = 向下滚（与 pi 的约定一致：负值向上）
-				const before = this.top;
-				this.top = clampScroll(this.top + action.delta, this.rows.length, viewport);
-				this.requestRender();
-				return { handled: true, render: this.top !== before };
-			}
-			case "dropdown-close":
-				// 点到下拉外面：先收起，再按普通点击继续（下面重新分类一次）。
-				this.dropdown = undefined;
-				this.requestRender();
-				return this.handleMouse(event);
 			case "dropdown-forward": {
 				const state = this.dropdown;
 				if (!state) return { handled: true };
+				// 实际选择只由 click 触发；wheel 只移动高亮，press 由面板吃掉。
+				if (event.type !== "click" && event.type !== "wheel") {
+					return { handled: true, focus: false };
+				}
 				const result = state.list.handleMouse({ ...event, ...action.point });
 				if (result) {
+					this.revealPending = true;
 					this.requestRender();
 					// 焦点始终留在面板上（不要让 pi 把焦点给列表组件）
 					return { ...result, focus: false };
 				}
-				return { handled: true };
+				return { handled: true, focus: false };
 			}
-			case "arrow": {
+			case "arrow":
+				// 纯分类对 press 也给出 arrow（测试锁定）；真正的切换只在 click 发生。
+				if (event.type !== "click") return { handled: true, focus: true };
 				this.focus = action.field;
+				this.revealPending = true;
 				void this.cycle(action.direction, action.field);
 				return { handled: true, focus: true };
-			}
 			case "open-dropdown":
+				if (event.type !== "click") return { handled: true, focus: true };
 				this.focus = action.field;
 				this.message = undefined;
 				this.openDropdown(action.field);
 				return { handled: true, focus: true };
 			case "rename":
+				if (event.type !== "click") return { handled: true, focus: true };
 				// 改名只发生在会话名那一行；焦点也切过去（与原实现一致）。
 				if (this.focus !== "name") {
 					this.focus = "name";
@@ -582,8 +746,10 @@ class SessionInfoPanel implements Component {
 				this.startEditing(action.selectAll, action.offset);
 				return { handled: true, focus: true };
 			case "focus":
+				if (event.type !== "click") return { handled: true, focus: true };
 				if (this.focus !== action.field) {
 					this.focus = action.field;
+					this.revealPending = true;
 					this.message = undefined;
 				}
 				this.requestRender();
@@ -594,92 +760,40 @@ class SessionInfoPanel implements Component {
 	}
 
 	private handleEditInput(data: string): void {
-		if (matchesKey(data, "escape")) {
+		const cursorU16 = codePointToU16(this.draft, this.cursor);
+		let next = stepSessionDraft(this.draft, cursorU16, data);
+		if (next.action === "commit") {
+			this.selectAll = false;
+			void this.commitName();
+			return;
+		}
+		if (next.action === "cancel") {
 			this.editing = false;
 			this.selectAll = false;
 			this.message = undefined;
 			this.requestRender();
 			return;
 		}
-		if (matchesKey(data, "return")) {
-			void this.commitName();
-			return;
-		}
-		if (matchesKey(data, "left")) {
-			this.selectAll = false;
-			this.cursor = Math.max(0, this.cursor - 1);
-			this.requestRender();
-			return;
-		}
-		if (matchesKey(data, "right")) {
-			// 移动光标即放弃全选态（否则双击全选后按 → 再打字会整段替换）
-			this.selectAll = false;
-			this.cursor = Math.min(Array.from(this.draft).length, this.cursor + 1);
-			this.requestRender();
-			return;
-		}
-		if (matchesKey(data, "home") || matchesKey(data, "ctrl+a")) {
-			this.selectAll = false;
-			this.cursor = 0;
-			this.requestRender();
-			return;
-		}
-		if (matchesKey(data, "end") || matchesKey(data, "ctrl+e")) {
-			// 同 right：移动光标要退出全选态
-			this.selectAll = false;
-			this.cursor = Array.from(this.draft).length;
-			this.requestRender();
-			return;
-		}
-		if (matchesKey(data, "backspace")) {
-			if (this.selectAll) {
-				this.selectAll = false;
-				this.draft = "";
-				this.cursor = 0;
-				this.requestRender();
-				return;
-			}
-			const chars = Array.from(this.draft);
-			if (this.cursor > 0) {
-				chars.splice(this.cursor - 1, 1);
-				this.cursor -= 1;
-				this.draft = chars.join("");
-				this.requestRender();
-			}
-			return;
-		}
-		if (matchesKey(data, "delete")) {
-			if (this.selectAll) {
-				// 全选态按 delete 与 backspace 一致：整体删除
-				this.selectAll = false;
-				this.draft = "";
-				this.cursor = 0;
-				this.requestRender();
-				return;
-			}
-			const chars = Array.from(this.draft);
-			if (this.cursor < chars.length) {
-				chars.splice(this.cursor, 1);
-				this.draft = chars.join("");
-				this.requestRender();
-			}
-			return;
-		}
-		// 普通字符 / 粘贴：去掉括起来的粘贴标记与控制字符
-		const text = data
-			.replace(/\x1b\[20[01]~/g, "")
-			.replace(/[\x00-\x1f\x7f]/g, "");
-		if (!text) return;
 		if (this.selectAll) {
-			// 双击全选后第一次输入 = 整体替换
-			this.selectAll = false;
-			this.draft = "";
-			this.cursor = 0;
+			// 双击全选是信息面板独有的编辑差异：首次文本输入整体替换、退格/删除整体清空，
+			// 导航键退出全选；其余按键语义仍完全交给共享状态机。
+			const inserted = stepSessionDraft("", 0, data);
+			if (inserted.draft !== "") {
+				next = inserted;
+				this.selectAll = false;
+			} else if (
+				stepSessionDraft("a", 1, data).draft === "" ||
+				stepSessionDraft("a", 0, data).draft === ""
+			) {
+				next = { draft: "", cursor: 0, action: "stay" };
+				this.selectAll = false;
+			} else {
+				const probe = stepSessionDraft("abc", 1, data);
+				if (probe.draft !== "abc" || probe.cursor !== 1) this.selectAll = false;
+			}
 		}
-		const chars = Array.from(this.draft);
-		chars.splice(this.cursor, 0, ...Array.from(text));
-		this.cursor += Array.from(text).length;
-		this.draft = chars.join("");
+		this.draft = next.draft;
+		this.cursor = u16ToCodePoint(next.draft, next.cursor);
 		this.requestRender();
 	}
 
@@ -690,6 +804,7 @@ class SessionInfoPanel implements Component {
 		const chars = Array.from(this.draft);
 		// 单击定位：把点击列换算成光标下标；否则光标停在末尾
 		this.cursor = clickOffset >= 0 ? cursorAtColumn(chars, clickOffset) : chars.length;
+		this.revealPending = true;
 		this.message = undefined;
 		this.requestRender();
 	}
@@ -716,6 +831,7 @@ class SessionInfoPanel implements Component {
 	private moveFocus(direction: number): void {
 		const index = FIELDS.indexOf(this.focus);
 		this.focus = FIELDS[(index + direction + FIELDS.length) % FIELDS.length]!;
+		this.revealPending = true;
 		this.message = undefined;
 	}
 
@@ -723,8 +839,9 @@ class SessionInfoPanel implements Component {
 	private async cycle(direction: number, field: EditableField = this.focus): Promise<void> {
 		if (field === "name") return;
 
-		if (!this.isIdle()) {
-			this.message = fg24(PALETTE_WARN, "⚠ 正在生成，等这一轮结束再切换");
+		const blocked = this.blockedMessage();
+		if (blocked) {
+			this.message = blocked;
 			this.requestRender();
 			return;
 		}
@@ -745,15 +862,7 @@ class SessionInfoPanel implements Component {
 					: (current + direction + models.length) % models.length;
 			const target = models[next]!;
 			// 先不渲染也不清提示：等 setModel 回来一次性更新（中途重绘会闪）
-			await this.withBusy(async () => {
-				const ok = await this.pi.setModel(
-					target as unknown as Parameters<ExtensionAPI["setModel"]>[0],
-				);
-				if (ok) this.modelOverride = target;
-				return ok
-					? `${fg24(PALETTE_OK, `✔ 已切换到 ${target.id}`)}${RESET_FG}`
-					: `${fg24(PALETTE_BAD, `× ${target.provider} 未配置凭据，模型未切换`)}${RESET_FG}`;
-			});
+			await this.withBusy(() => this.switchModel(target));
 			return;
 		}
 
@@ -766,6 +875,8 @@ class SessionInfoPanel implements Component {
 		const current = levels.indexOf(this.view.thought as (typeof levels)[number]);
 		const next = levels[(Math.max(0, current) + direction + levels.length) % levels.length]!;
 		await this.withBusy(() => {
+			const blockedAtCommit = this.blockedMessage();
+			if (blockedAtCommit) return blockedAtCommit;
 			this.pi.setThinkingLevel(next as Parameters<ExtensionAPI["setThinkingLevel"]>[0]);
 			return `${fg24(PALETTE_OK, `✔ 思考强度 → ${next}`)}${RESET_FG}`;
 		});
@@ -792,7 +903,7 @@ class SessionInfoPanel implements Component {
 	/** 内容（焦点 / 草稿 / 提示）变了：标记脏，下一帧按新内容重排并重绘。 */
 	private requestRender(): void {
 		if (this.closed) return;
-		this.width = 0;
+		this.dirty = true;
 		this.tui.requestRender();
 	}
 }
@@ -816,16 +927,24 @@ function currentGitBranch(cwd: string): Promise<string | undefined> {
 }
 
 /** 打开信息面板（命令与快捷键共用）。 */
-async function showSessionInfoPanel(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
+async function showSessionInfoPanel(
+	pi: ExtensionAPI,
+	ctx: ExtensionContext,
+	isCurrent: () => boolean,
+): Promise<void> {
 	if (ctx.mode !== "tui") return;
 
 	// Git 分支名：打开面板时取一次（非仓库/失败 → undefined，行显示 --）。
 	const cwd = ctx.sessionManager.getCwd() || ctx.cwd;
 	const gitBranch = await currentGitBranch(cwd);
+	// 等 git 的间隙可能已经 shutdown/reload；旧 ctx 不能再打开浮层。
+	if (!isCurrent()) return;
 
 	// overlay 的宽度 = 内容宽度（这样才是"盒子居中"，而不是"文字贴左"）。
-	// 宽度只能从 tui 问到，所以先让工厂算出 size.width；pi 会在工厂返回后解析
-	// 一次 overlayOptions（不是每帧），此时宽度已经就绪。
+	// 宽度只能从 tui 问到，所以先让工厂用 readTerminalSize 算出 size.width（已按终端夹列）。
+	// 宿主只解析一次 factory 返回的 options，但内部属性 getter 每帧可重读；
+	// 这里宽度保持内容定值（内容变化只重排、不左右跳），终端列由宿主夹取，
+	// 实际终端 shrink 后放大能恢复，不额外加宽度机制。
 	const size = { width: MIN_INNER + FRAME_EXTRA };
 
 	await ctx.ui.custom(
@@ -836,7 +955,6 @@ async function showSessionInfoPanel(pi: ExtensionAPI, ctx: ExtensionContext): Pr
 				pi,
 				ctx,
 				() => done(undefined),
-				(tui as unknown as { terminal?: { rows?: number } }).terminal?.rows ?? 24,
 				gitBranch,
 			);
 			size.width = Math.min(
@@ -858,11 +976,18 @@ async function showSessionInfoPanel(pi: ExtensionAPI, ctx: ExtensionContext): Pr
 }
 
 export function setupSessionInfoPanel(pi: ExtensionAPI): void {
+	let generation = 0;
+	if (typeof pi.on === "function") {
+		pi.on("session_shutdown", () => {
+			generation += 1;
+		});
+	}
 	// 只注册快捷键（不做命令注册：避免和别人的 /info 撞名）
 	pi.registerShortcut("alt+i", {
 		description: "会话信息面板",
 		handler: async (ctx) => {
-			await showSessionInfoPanel(pi, ctx);
+			const current = generation;
+			await showSessionInfoPanel(pi, ctx, () => current === generation);
 		},
 	});
 }

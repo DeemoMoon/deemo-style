@@ -63,7 +63,7 @@ export function subagentWindowLines(options: {
 	previewRows?: number;
 	direction?: "tail" | "head";
 	bodyStyle?: (line: string) => string;
-	/** 是否让首行使用 `⎿`；任务已在上一组件时传 false。 */
+	/** 是否让首行使用 `⎿`；有 task 时任务首行已占用，传 false；没有 task 时传 true。 */
 	useFirst?: boolean;
 }): string[] {
 	const body = options.body?.trim() ?? "";

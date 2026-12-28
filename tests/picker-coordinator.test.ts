@@ -78,6 +78,7 @@ function makeCoordinatorHarness(sessionId: string, terminal = { columns: 100, ro
 	let hostComponent: HostComponent | undefined;
 	const ctx = {
 		mode: "tui",
+		isIdle: () => true,
 		sessionManager: { getSessionId: () => sessionId },
 		ui: {
 			notify(message: string) {

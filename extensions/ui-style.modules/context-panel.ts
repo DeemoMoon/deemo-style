@@ -6,12 +6,11 @@ import { buildContextPanelModel, renderContextPanelLines, type ContextCategoryIn
 import { CONTEXT_CATEGORY_LABELS, CONTEXT_CATEGORY_ORDER } from "./context-contract.ts";
 import { ContextCapture } from "./context-capture.ts";
 import type { ContextSnapshot, SnapshotOptions } from "./context-snapshot.ts";
-import { panelTheme } from "./panel-chrome.ts";
+import { panelTheme, terminalInnerWidth } from "./panel-chrome.ts";
 import { hostSettings, systemPromptOptions } from "./pi-host.ts";
 import { isRecord } from "./pi-shapes.ts";
 
 const PANEL_INNER_WIDTH = 90;
-const PANEL_MIN_INNER = 60;
 
 function stringMap(value: unknown): Record<string, string> | undefined {
 	if (!isRecord(value)) return undefined;
@@ -89,10 +88,15 @@ async function showContextPanel(
 		calibrated: snapshot?.calibrated,
 	});
 	const cols = process.stdout.columns ?? 0;
-	const inner = cols > 0 ? Math.max(PANEL_MIN_INNER, Math.min(PANEL_INNER_WIDTH, cols - 8)) : PANEL_INNER_WIDTH;
+	// 首次排版按终端实际可用宽度（扣边框与两侧边距），宽屏上限 90；
+	// 窄屏由视图自行堆叠/缩窄，不靠超出可用宽度的硬最小值。
+	const initialInner = cols > 0 ? Math.min(PANEL_INNER_WIDTH, terminalInnerWidth(cols)) : PANEL_INNER_WIDTH;
 	const theme = panelTheme(ctx);
+	// 缩放时 openOverlay 会把实际内宽传进来；只重排已算好的 model，不重新请求上下文。
 	const rebuild = (width: number) => renderContextPanelLines(model, width, theme);
-	await openOverlay(ctx, { title: "上下文占用", lines: rebuild(inner), hint: OVERLAY_HINT, innerWidth: inner, rebuild });
+	// 传给 openOverlay 的内宽用自然上限 90：布局时再按实时终端列数夹取，
+	// 避免窄屏打开后放大仍锁在初始窄宽。
+	await openOverlay(ctx, { title: "上下文占用", lines: rebuild(initialInner), hint: OVERLAY_HINT, innerWidth: PANEL_INNER_WIDTH, rebuild });
 }
 
 /** 捕获发送前可见载荷，并用当前分支回复的实报输入校准。 */

@@ -442,7 +442,18 @@ export class FilePickerView implements Component {
 			});
 	}
 
+	/** 异步数据未返回时列表只有占位 `..`；数据返回前不把它当成可选项/选中项。 */
+	private isLoadingPlaceholder(): boolean {
+		return this.busy && this.entries.length === 0;
+	}
+
 	private clampActive(): void {
+		if (this.isLoadingPlaceholder()) {
+			// 保留 index 1 作为「首个真实条目」意图；数据回来后 clamp 自然落到首个真实匹配项。
+			this.list.activeIndex = 1;
+			this.list.scrollOffset = 0;
+			return;
+		}
 		const vis = this.displayItems();
 		this.list.clamp(vis.length, this.effectiveViewportRows());
 	}
@@ -480,6 +491,7 @@ export class FilePickerView implements Component {
 		if (!item) return;
 		// 首行 ..(返回上一层)：单击、双击或 Enter 都返回上一层（盘符视图则返回之前目录）。
 		if (item.kind === "up") {
+			if (this.isLoadingPlaceholder()) return;
 			this.list.activeIndex = index;
 			this.invalidate();
 			if (this.inDrivesView) {
@@ -507,6 +519,7 @@ export class FilePickerView implements Component {
 	}
 
 	private moveActive(delta: number): void {
+		if (this.isLoadingPlaceholder()) return;
 		const vis = this.displayItems();
 		if (vis.length === 0) return;
 		this.list.move(delta, vis.length, this.effectiveViewportRows());
@@ -557,9 +570,7 @@ export class FilePickerView implements Component {
 		if (this.disposed) return undefined;
 		return handlePickerListMouse(event, {
 			onWheel: (direction) => {
-				this.list.move(direction, this.displayItems().length, this.effectiveViewportRows());
-				this.invalidate();
-				this.requestRender();
+				this.moveActive(direction);
 			},
 			onClick: (clickEvent) => {
 				const clickCount = clickEvent.clickCount ?? 1;

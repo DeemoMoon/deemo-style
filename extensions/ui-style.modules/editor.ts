@@ -34,6 +34,7 @@ import {
 	userColorFor,
 } from "./theme.ts";
 import { cosWave } from "./text.ts";
+import { isResultOverlayActive } from "./result-overlay.ts";
 import { BREATH_PERIOD_MS, subscribeAnimationTick, WORKING_INTERVAL_MS } from "./motion.ts";
 import {
 	compactionLabel,
@@ -707,6 +708,9 @@ export class RoundedEditor extends EditorBase {
 	}
 
 	override handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		// Pi 1.12 fullscreen 仍可能把鼠标直接派发给下层输入框：结果弹窗活跃时
+		// press/click 只认领不动作，避免移动光标、开始划选或触发复制。
+		if (isResultOverlayActive()) return { handled: true };
 		// render 给每行加了左右边框（内容整体右移 1 列），并且是用 width-2 调 super.render：
 		// 传给 Editor 的坐标必须同步回“无边框”的空间。输入框正文划选返回 capture 接管拖拽，
 		// 绕过宿主整屏网格选区，保证只复制逻辑文本、不带上边框。
@@ -871,14 +875,7 @@ export function setupRoundedEditor(pi: ExtensionAPI): void {
 		stopBreathing();
 		applyWorkingStyle(ctx);
 		// 生成/压缩中途切会话（/new、/fork、resize 重绑）不能把呼吸停在第 0 帧。
-		// 测试桩 / 老版本 pi 的 ctx 可能没有 isIdle：拿不到就按空闲处理。
-		let active = false;
-		try {
-			active = typeof ctx.isIdle === "function" && !ctx.isIdle();
-		} catch {
-			active = false;
-		}
-		if (active) startBreathing(ctx);
+		if (!ctx.isIdle()) startBreathing(ctx);
 		if (typeof ctx.ui.setEditorComponent !== "function") return;
 		ctx.ui.setEditorComponent((tui, theme, keybindings) =>
 			new RoundedEditor(tui, theme, keybindings, {

@@ -371,16 +371,11 @@ async function collectSkills(cwd: string, settings: SettingsPair): Promise<Skill
 	const files = await collectSkillFiles(cwd, settings);
 	const skills = await mapLimit(files, 8, async (file) => {
 		const { name, modelInvocation } = await parseSkill(file);
-		const skillDirName = basename(dirname(file));
-		const userEnabled = isEnabledByPatterns(settings.user.skills, file, agentDir(), name, [
-			skillDirName,
-		]);
+		const userEnabled = isEnabledByPatterns(settings.user.skills, file, agentDir());
 		const projectEnabled = isEnabledByPatterns(
 			settings.project.skills,
 			file,
 			join(cwd, ".pi"),
-			name,
-			[skillDirName],
 		);
 		return { name, file, enabled: modelInvocation && userEnabled && projectEnabled };
 	});
@@ -489,12 +484,12 @@ async function collectExtensions(
 	});
 	for (const found of perRoot) files.push(...found);
 
-	return extensionEntries(files.map((file) => {
-		const name = basename(file);
-		const userEnabled = isEnabledByPatterns(settings.user.extensions, file, agent, name, [name]);
-		const projectEnabled = isEnabledByPatterns(projectPaths, file, projectDir, name, [name]);
-		return { file, enabled: userEnabled && projectEnabled };
-	}));
+	return extensionEntries(files.map((file) => ({
+		file,
+		enabled:
+			isEnabledByPatterns(settings.user.extensions, file, agent) &&
+			isEnabledByPatterns(projectPaths, file, projectDir),
+	})));
 }
 
 

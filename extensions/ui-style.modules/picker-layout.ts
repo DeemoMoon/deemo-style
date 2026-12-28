@@ -6,8 +6,6 @@
  * - 模型 / 思考弹窗以底边贴住入口行（`margin.bottom` 在打开时锚定，`row: "100%"`），
  *   宽度随终端列数收缩，高度按可用空间与固定开销重算。
  * - 文件弹窗居中留白，宽高随终端尺寸变化；极窄 / 极矮时始终至少保留一行。
- * - `computeModelPopupPosition` / `ModelPickerPosition` 为旧 API 的迁出实现，
- *   保持既有计算语义与原测试口径不变。
  */
 
 import { truncateToWidth, visibleWidth, type OverlayOptions } from "@earendil-works/pi-tui";
@@ -38,16 +36,6 @@ export interface PickerLayout {
 	viewportRows: () => number;
 	/** 当前终端尺寸下实际允许显示的总行数（含边框/头部/状态行，供视图紧凑降级）。 */
 	availableHeight: () => number;
-}
-
-export interface ModelPickerPosition {
-	width: number;
-	viewportRows: number;
-	totalLines: number;
-	/** 0 基屏幕行（overlayOptions.row 直传值）。 */
-	row: number;
-	/** 0 基屏幕列（overlayOptions.col 直传值）。 */
-	col: number;
 }
 
 const MIN_MODEL_PICKER_WIDTH = 28;
@@ -82,12 +70,9 @@ function readSize(size: () => PickerSize): { cols: number; rows: number } {
 }
 
 interface ModelMetrics {
-	cols: number;
 	width: number;
-	available: number;
 	viewportRows: number;
 	totalLines: number;
-	row: number;
 	col: number;
 }
 
@@ -95,7 +80,6 @@ interface ModelMetrics {
 function computeModelMetrics(
 	colsRaw: number,
 	availableRaw: number,
-	anchorRowRaw: number,
 	anchorColRaw: number,
 	itemCountRaw: number,
 	preferredWidthRaw: number,
@@ -115,51 +99,13 @@ function computeModelMetrics(
 	const viewportRaw = Math.max(1, Math.min(MAX_MODEL_VIEWPORT_ROWS, itemCount, available - overhead));
 	const totalLines = Math.max(1, Math.min(available, viewportRaw + overhead));
 	const viewportRows = Math.max(1, totalLines - overhead);
-	const anchorRow = finiteInt(anchorRowRaw, 0);
 	const anchorCol = finiteInt(anchorColRaw, 0);
-	const row = Math.max(0, anchorRow - totalLines);
 	const col = Math.max(0, Math.min(anchorCol, cols - width));
-	return { cols, width, available, viewportRows, totalLines, row, col };
-}
-
-/**
- * 纯函数：计算「紧贴模型名上方」的弹窗位置与尺寸，不盖住状态栏、不超屏幕右边界。
- * 旧 `model-picker.ts` 的公开 API，实现迁入本模块。
- */
-export function computeModelPopupPosition(
-	anchor: { row: number; col: number },
-	cols: number,
-	rows: number,
-	itemCount: number,
-	preferredWidth: number,
-	/** 列表上方的头部行数（模型弹窗有 1 行搜索框传 1；思考弹窗无搜索框传 0）。 */
-	headerRows = 1,
-): ModelPickerPosition {
-	// 保留旧语义：可用高度取锚点行数（rows 参数仅为兼容旧签名保留）。
-	void rows;
-	const availableAbove = Math.max(1, finiteInt(anchor?.row, 0));
-	const metrics = computeModelMetrics(
-		cols,
-		availableAbove,
-		anchor?.row,
-		anchor?.col,
-		itemCount,
-		preferredWidth,
-		headerRows,
-	);
-	return {
-		width: metrics.width,
-		viewportRows: metrics.viewportRows,
-		totalLines: metrics.totalLines,
-		row: metrics.row,
-		col: metrics.col,
-	};
+	return { width, viewportRows, totalLines, col };
 }
 
 interface FileMetrics {
-	cols: number;
 	width: number;
-	available: number;
 	viewportRows: number;
 	totalLines: number;
 }
@@ -183,7 +129,7 @@ function computeFileMetrics(colsRaw: number, rowsRaw: number): FileMetrics {
 	);
 	const totalLines = Math.max(1, Math.min(available, viewportRaw + FILE_FRAME_OVERHEAD));
 	const viewportRows = Math.max(1, totalLines - FILE_FRAME_OVERHEAD);
-	return { cols, width, available, viewportRows, totalLines };
+	return { width, viewportRows, totalLines };
 }
 
 /**
@@ -227,7 +173,6 @@ export function createPickerLayout(spec: PickerLayoutSpec): PickerLayout {
 		return computeModelMetrics(
 			size.cols,
 			available,
-			anchorRow,
 			anchorCol,
 			spec.itemCount,
 			spec.preferredWidth,

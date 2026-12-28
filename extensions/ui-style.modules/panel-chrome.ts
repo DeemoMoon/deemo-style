@@ -49,7 +49,7 @@ export function framePanel(
 	)}`;
 
 	const position =
-		rows.length > viewport
+		viewport > 0 && rows.length > viewport
 			? `  ${top + 1}-${Math.min(rows.length, top + viewport)}/${rows.length}`
 			: "";
 	// 提示过长时先截提示，否则会把底边撑宽。hint 可能自带成功/失败色；
@@ -82,4 +82,38 @@ export function clampScroll(top: number, lineCount: number, viewport: number): n
 /** 终端能给的浮层内宽（扣掉边框与边距）；低于 1 时取 1。 */
 export function terminalInnerWidth(terminalCols: number): number {
 	return Math.max(1, terminalCols - FRAME_EXTRA - TERMINAL_MARGIN);
+}
+
+/** 实时终端尺寸（列数可为 0 表示宿主没提供列数，供宽度夹取跳过）。 */
+export interface TerminalSize {
+	cols: number;
+	rows: number;
+}
+
+/**
+ * 读取当前终端尺寸：每次调用都现读，供 overlayOptions getter、render 与命中共用。
+ * 缺失 / 非法值退回 fallback（默认 80×24）；fallback.cols 可为 0。
+ */
+export function readTerminalSize(
+	target: unknown,
+	fallback: Partial<TerminalSize> = {},
+): TerminalSize {
+	const defaultCols = fallback.cols ?? 80;
+	const defaultRows = fallback.rows ?? 24;
+	let terminal: { columns?: unknown; rows?: unknown } | undefined;
+	try {
+		terminal = (target as { terminal?: { columns?: unknown; rows?: unknown } } | undefined)?.terminal;
+	} catch {
+		terminal = undefined;
+	}
+	const dimension = (value: unknown, fallbackValue: number): number => {
+		if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+			return Math.max(1, Math.trunc(value));
+		}
+		return Math.max(0, Math.trunc(fallbackValue));
+	};
+	return {
+		cols: dimension(terminal?.columns, defaultCols),
+		rows: dimension(terminal?.rows, defaultRows),
+	};
 }

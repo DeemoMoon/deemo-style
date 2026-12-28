@@ -1,10 +1,16 @@
 /** 工具结果弹窗：共享只读正文、模态输入、滚动与会话生命周期。 */
 import {
 	Markdown, isKeyRelease, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi,
-	type Component, type TUI, type TuiMouseEvent, type TuiMouseEventResult,
+	type Component, type OverlayBounds, type TUI, type TuiMouseEvent, type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { copyToClipboard, type ExtensionAPI, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
-import { ROW_PREFIX_WIDTH, clampScroll, edgePads } from "./panel-chrome.ts";
+import {
+	ROW_PREFIX_WIDTH,
+	clampScroll,
+	edgePads,
+	readTerminalSize,
+	type TerminalSize,
+} from "./panel-chrome.ts";
 import { OverlaySelector } from "./text-selection.ts";
 import { PALETTE_MUTED, RESET_FG, sgr } from "./theme.ts";
 import { fgToken, markdownThemeFor } from "./markdown-theme.ts";
@@ -31,11 +37,10 @@ let releaseActiveOverlay: (() => boolean) | undefined;
 
 /** 在 session_start 里调用，保存 ui 引用（session_shutdown 清掉）。 */
 export function captureOverlayUi(pi: ExtensionAPI): void {
-	// on() 在老版本 pi / 单测桩里可能不存在：没有 ui 引用时点击只是不弹窗。
-	pi.on?.("session_start", (_event, ctx) => {
+	pi.on("session_start", (_event, ctx) => {
 		overlayUi = ctx.mode === "tui" && typeof ctx.ui?.custom === "function" ? ctx.ui : undefined;
 	});
-	pi.on?.("session_shutdown", () => {
+	pi.on("session_shutdown", () => {
 		// Pi 重置扩展 UI 时不一定会调用 done()。
 		releaseActiveOverlay?.();
 		overlayUi = undefined;
@@ -61,6 +66,11 @@ export function setOverlayUiForTest(
 /** regular 模式不分发鼠标事件；拿不到 TUI 时也不显示鼠标专用入口。 */
 export function canOpenResultOverlay(): boolean {
 	return overlayUi !== undefined && overlayTui?.mode === "fullscreen";
+}
+
+/** 结果弹窗是否正在阻止下层点击（只读，不触发订阅或改动状态）。 */
+export function isResultOverlayActive(): boolean {
+	return releaseActiveOverlay !== undefined;
 }
 
 /**
@@ -97,9 +107,8 @@ export class ResultOverlay implements Component {
 	private top = 0;
 	private wrappedFor?: number;
 	private wrapped: string[] = [];
-	private readonly contentWidth: number;
-	private readonly cols: number;
-	private readonly rows: number;
+	private readonly size: () => TerminalSize;
+	private contentWidthCache: { maxContent: number; width: number } | undefined;
 	private readonly copyText: (text: string) => Promise<unknown>;
 	private readonly requestRender: () => void;
 	private readonly selector: OverlaySelector;
@@ -108,10 +117,13 @@ export class ResultOverlay implements Component {
 	private lastLeftPrefix = ROW_PREFIX_WIDTH;
 	private lastBodyStartY = 1;
 	private lastVisibleRows = 1;
+	private lastBordered = true;
+	private disposed = false;
 
 	private readonly payload: OverlayPayload;
 	private readonly theme: Theme;
 	private readonly done: () => void;
+	private readonly onDispose?: () => void;
 	private readonly markdown: Markdown;
 
 	constructor(options: {
@@ -120,12 +132,15 @@ export class ResultOverlay implements Component {
 		done: () => void;
 		cols: number;
 		rows: number;
+		size?: () => TerminalSize;
 		copyText?: (text: string) => Promise<unknown>;
 		requestRender?: () => void;
+		onDispose?: () => void;
 	}) {
 		this.payload = options.payload;
 		this.theme = options.theme;
 		this.done = options.done;
+		this.onDispose = options.onDispose;
 		this.copyText = options.copyText ?? copyToClipboard;
 		this.requestRender = options.requestRender ?? (() => {});
 		this.markdown = new Markdown(
@@ -135,8 +150,8 @@ export class ResultOverlay implements Component {
 			markdownThemeFor(options.theme),
 			{ color: (text) => fgToken(options.theme, "text", text) },
 		);
-		this.cols = options.cols;
-		this.rows = options.rows;
+		const staticSize: TerminalSize = { cols: options.cols, rows: options.rows };
+		this.size = options.size ?? (() => staticSize);
 		this.selector = new OverlaySelector({
 			lines: () => this.currentBody,
 			innerWidth: () => this.lastInner,
@@ -148,30 +163,84 @@ export class ResultOverlay implements Component {
 			copyText: this.copyText,
 			requestRender: this.requestRender,
 		});
-		const maxContent = Math.max(MIN_CONTENT_WIDTH, Math.min(this.cols - 6, MAX_CONTENT_WIDTH));
-		this.contentWidth = naturalContentWidth(this.markdown, this.payload.body, maxContent);
+	}
+
+	private preferredContentWidth(): number {
+		const { cols } = this.size();
+		const maxContent = Math.max(MIN_CONTENT_WIDTH, Math.min(cols - 6, MAX_CONTENT_WIDTH));
+		if (this.contentWidthCache?.maxContent === maxContent) return this.contentWidthCache.width;
+		const width = naturalContentWidth(this.markdown, this.payload.body, maxContent);
+		this.contentWidthCache = { maxContent, width };
+		return width;
 	}
 
 	/** 弹窗宽度（含边框与内边距）。 */
 	preferredWidth(): number {
-		return this.contentWidth + 4;
+		return this.preferredContentWidth() + 4;
 	}
 
-	/** 弹窗高度（含上下边框）：按实际解析宽度折行后的行数计算，与 render 输出一致。 */
+	private boxWidthFor(cols: number): number {
+		return Math.max(1, Math.min(this.preferredWidth(), Math.max(1, cols - 2)));
+	}
+
+	/** 宿主布局使用的实时盒宽（含边框，已按终端列数夹取）。 */
+	boxWidth(): number {
+		const { cols } = this.size();
+		return this.boxWidthFor(cols);
+	}
+
+	private measure(width: number): {
+		cols: number;
+		rows: number;
+		total: number;
+		bordered: boolean;
+		body: string[];
+		visible: number;
+		height: number;
+	} {
+		const { cols, rows } = this.size();
+		const maxW = Math.max(1, cols - 2);
+		const requested = Number.isFinite(width) ? Math.max(1, Math.trunc(width)) : maxW;
+		const total = Math.max(1, Math.min(requested, this.preferredWidth(), maxW));
+		if (total < 5) {
+			const body = this.bodyLines(total + 4);
+			const capacity = Math.max(1, rows - 2);
+			const visible = Math.min(body.length, capacity);
+			return { cols, rows, total, bordered: false, body, visible, height: visible };
+		}
+		const body = this.bodyLines(total);
+		const capacity = Math.max(0, rows - 4);
+		const visible = Math.min(body.length, capacity);
+		const height = rows <= 3 ? 1 : Math.min(Math.max(1, rows - 2), visible + 2);
+		return { cols, rows, total, bordered: true, body, visible, height };
+	}
+
+	/** 与宿主 anchor:"center" + margin:1 一致的当前外框矩形（供输入命中回退）。 */
+	getBounds(): OverlayBounds {
+		const { cols, rows } = this.size();
+		const width = Math.max(1, Math.min(this.boxWidthFor(cols), cols));
+		const height = Math.max(1, Math.min(this.measure(width).height, rows));
+		const row = Math.max(0, Math.min(Math.floor((rows - height) / 2), Math.max(0, rows - height)));
+		const col = Math.max(0, Math.min(Math.floor((cols - width) / 2), Math.max(0, cols - width)));
+		return { row, col, width, height };
+	}
+
+	/** 实时盒高（含上下边框，与 render 输出行数一致）；供 overlayOptions.maxHeight 与测试读取。 */
 	preferredHeight(): number {
-		const totalW = Math.max(1, Math.min(this.preferredWidth(), this.cols - 2));
-		return Math.max(1, Math.min(this.rows - 2, this.bodyLines(totalW).length + 2));
+		const { cols } = this.size();
+		return Math.max(1, this.measure(this.boxWidthFor(cols)).height);
 	}
 
 	invalidate(): void {
 		this.wrappedFor = undefined;
 		this.wrapped = [];
+		this.contentWidthCache = undefined;
 		this.selector.reset();
 		this.markdown.invalidate();
 	}
 
 	private bodyLines(width: number): string[] {
-		const contentWidth = Math.max(1, Math.min(this.contentWidth, width - 4));
+		const contentWidth = Math.max(1, Math.min(this.preferredContentWidth(), width - 4));
 		if (this.wrappedFor === contentWidth) return this.wrapped;
 		let out: string[];
 		try {
@@ -192,10 +261,14 @@ export class ResultOverlay implements Component {
 	}
 
 	private viewport(): number {
-		return Math.max(1, this.rows - 4);
+		const { rows } = this.size();
+		if (!this.lastBordered) return Math.max(1, Math.min(Math.max(1, this.currentBody.length), Math.max(1, rows - 2)));
+		if (rows <= 4) return Math.max(1, Math.min(Math.max(1, this.currentBody.length), 1));
+		return Math.max(1, rows - 4);
 	}
 
 	scrollBy(steps: number): void {
+		if (this.disposed) return;
 		this.top = Math.max(0, this.top + steps * 3);
 		this.selector.reset(false);
 	}
@@ -205,7 +278,16 @@ export class ResultOverlay implements Component {
 		this.selector.reset();
 	}
 
+	/** 宿主重置/卸载时清理选区并释放外部句柄（幂等）。 */
+	dispose(): void {
+		if (this.disposed) return;
+		this.disposed = true;
+		this.selector.reset();
+		this.onDispose?.();
+	}
+
 	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		if (this.disposed) return undefined;
 		if (event.type === "wheel") {
 			const delta = event.wheelDelta ?? 0;
 			if (delta !== 0) this.scrollBy(delta > 0 ? 1 : -1);
@@ -216,7 +298,7 @@ export class ResultOverlay implements Component {
 	}
 
 	handleInput(data: string): void {
-		if (isKeyRelease(data)) return;
+		if (this.disposed || isKeyRelease(data)) return;
 		this.selector.reset();
 		if (isCloseKey(data)) {
 			this.done();
@@ -232,14 +314,20 @@ export class ResultOverlay implements Component {
 	}
 
 	render(width: number): string[] {
+		if (this.disposed) return [];
 		const theme = this.theme;
-		if (width < 5) {
-			const maxW = Math.max(1, Math.floor(width));
-			const body = this.bodyLines(maxW + 4);
-			const maxRows = Math.max(1, this.rows - 2);
-			this.top = clampScroll(this.top, body.length, maxRows);
+		const m = this.measure(width);
+		const total = m.total;
+		this.lastBordered = m.bordered;
+
+		if (!m.bordered) {
+			const maxW = total;
+			const body = m.body;
+			const maxRows = Math.max(1, m.rows - 2);
+			const visible = Math.min(body.length, maxRows);
+			this.top = clampScroll(this.top, body.length, Math.max(1, visible));
 			const out = body
-				.slice(this.top, this.top + maxRows)
+				.slice(this.top, this.top + visible)
 				.map((line, i) => truncateToWidth(this.selector.highlightRow(line, this.top + i, maxW), maxW, ""));
 			this.currentBody = body;
 			this.lastInner = maxW;
@@ -249,13 +337,11 @@ export class ResultOverlay implements Component {
 			return out;
 		}
 
-		const total = Math.max(1, Math.min(width, this.preferredWidth()));
 		const inner = total - 4;
 		const border = sgr(PALETTE_MUTED);
-		const body = this.bodyLines(total);
-		const viewport = Math.min(Math.max(1, body.length), this.viewport());
-		const maxTop = Math.max(0, body.length - viewport);
-		this.top = Math.max(0, Math.min(this.top, maxTop));
+		const body = m.body;
+		const viewport = m.rows > 3 ? m.visible : 0;
+		this.top = clampScroll(this.top, body.length, Math.max(1, viewport));
 
 		const titleText = truncateToWidth(this.payload.title, Math.max(0, total - 6), "…");
 		const topFill = Math.max(0, total - 5 - visibleWidth(titleText));
@@ -267,7 +353,7 @@ export class ResultOverlay implements Component {
 		});
 
 		const position =
-			body.length > viewport
+			viewport > 0 && body.length > viewport
 				? `  ${this.top + 1}-${Math.min(body.length, this.top + viewport)}/${body.length}`
 				: "";
 		const notice = this.selector.notice;
@@ -279,12 +365,13 @@ export class ResultOverlay implements Component {
 		const { left: leftFill, right: rightFill } = edgePads(total, visibleWidth(hint));
 		lines.push(`${border}╰${"─".repeat(leftFill)} ${hint} ${"─".repeat(rightFill)}╯${RESET_FG}`);
 
+		const capped = m.height === 1 ? lines.slice(0, 1) : lines;
 		this.currentBody = body;
 		this.lastInner = inner;
 		this.lastLeftPrefix = ROW_PREFIX_WIDTH;
 		this.lastBodyStartY = 1;
-		this.lastVisibleRows = Math.max(0, lines.length - 2);
-		return lines;
+		this.lastVisibleRows = Math.max(0, capped.length - (m.height === 1 ? 1 : 2));
+		return capped;
 	}
 }
 
@@ -367,45 +454,39 @@ export async function showResultOverlay(payload: OverlayPayload): Promise<void> 
 	};
 	releaseActiveOverlay = release;
 
-	let overlay: ResultOverlay | undefined;
-	let placedBox:
-		| { width: number; maxHeight: number; row: number; col: number; height: number }
-		| undefined;
+	let component: ResultOverlay | undefined;
+	let readBounds: (() => OverlayBounds | undefined) | undefined;
 	let mouseDragSession = false;
 	try {
 		await ui.custom(
 		(tui: TUI, theme: Theme, _keybindings: unknown, done: (result?: unknown) => void) => {
-			const terminal = (tui as unknown as { terminal?: { columns?: number; rows?: number } })
-				.terminal;
-			const cols = terminal?.columns ?? 80;
-			const rows = terminal?.rows ?? 24;
+			const initial = readTerminalSize(tui);
 
-			// 让弹窗成为**最上层且独占键盘**。
-			//
-			// `ui.onTerminalInput` 在焦点分发与鼠标解码之前运行：
+			// 弹窗独占键盘：`ui.onTerminalInput` 仅对送达 listener 的键盘/鼠标序列分流，
+			// 不是所有鼠标的唯一防线（Pi 1.12 fullscreen 会先把鼠标分发给组件）：
 			//   - 滚轮、滚动键、Esc / q → 交给弹窗并消费；
-			//   - 弹窗外左键 press → 模态吞掉，不穿透底层；弹窗内鼠标及由此开始的拖出 release
+			//   - 弹窗外左键 press → 消费；弹窗内鼠标及由此开始的拖出 release
 			//     一律放行给 Pi 解码器，再由组件 `capture` 接管弹窗内划选复制。
-			let component: ResultOverlay | undefined;
+			// 底层保护来自输入框、状态栏与信息条入口的 isResultOverlayActive() guard。
 			const close = (): void => {
 				mouseDragSession = false;
 				component?.resetSelection();
 				if (release()) done();
 			};
-			const handle = (data: string): unknown => {
+			const handle = (data: string) => {
 				if (released) return undefined;
 				// 滚轮：滚弹窗（不是 transcript），并消费。
 				const wheel = wheelDirection(data);
 				if (wheel !== undefined) {
 					component?.scrollBy(wheel);
 					// 扩展级 input listener 的 consume 不会触发重绘，必须自己请求。
-					(tui as unknown as { requestRender?: () => void }).requestRender?.();
+					tui.requestRender();
 					return { consume: true };
 				}
-				// 鼠标：框内放行给解码器（组件 capture 后拖出框外也继续放行），其余模态吞掉。
+				// 鼠标：优先用宿主 onHandle 的实时外框；没有时退回组件按当前终端算出的同源外框。
 				if (isMouseSequence(data)) {
 					const seq = parseMouseSeq(data);
-					const box = placedBox;
+					const box = readBounds?.() ?? component?.getBounds();
 					if (!seq || !box) return { consume: true };
 					const inBox =
 						seq.x >= box.col && seq.x < box.col + box.width &&
@@ -420,8 +501,8 @@ export async function showResultOverlay(payload: OverlayPayload): Promise<void> 
 				}
 				// 鼠标序列的残片：放行给 pi 的解码器，别把半个转义序列当按键吃掉。
 				if (isMouseFragment(data)) return undefined;
-				// Ctrl+C 永远放行：就算弹窗开着，用户也要能中断正在跑的 agent。
-				if (data === "\x03") {
+				// Ctrl+C 永远放行（matchesKey 含 CSI-u）：弹窗开着也要能中断正在跑的 agent。
+				if (matchesKey(data, "ctrl+c")) {
 					mouseDragSession = false;
 					component?.resetSelection();
 					return undefined;
@@ -432,45 +513,35 @@ export async function showResultOverlay(payload: OverlayPayload): Promise<void> 
 					return { consume: true };
 				}
 				component?.handleInput(data);
-				(tui as unknown as { requestRender?: () => void }).requestRender?.();
+				tui.requestRender();
 				return { consume: true };
 			};
-			const uiWithInput = ui as unknown as {
-				onTerminalInput?: (handler: (data: string) => unknown) => () => void;
-			};
-			unsubscribe = uiWithInput.onTerminalInput?.(handle);
-
 			component = new ResultOverlay({
-				payload, theme, done: close, cols, rows,
+				payload, theme, done: close, cols: initial.cols, rows: initial.rows,
+				size: () => readTerminalSize(tui),
 				requestRender: () => tui.requestRender(),
+				onDispose: () => {
+					mouseDragSession = false;
+					release();
+				},
 			});
-			overlay = component;
-			// 与宿主 anchor:"center" + margin:1 的布局计算保持一致的外框矩形，供输入拦截判内外。
-			const availW = Math.max(1, cols - 2);
-			const availH = Math.max(1, rows - 2);
-			const width = Math.max(1, Math.min(component.preferredWidth(), availW));
-			// maxHeight 恰好等于该宽度下的实际渲染行数，宿主不再二次裁切导致坐标错位。
-			const height = component.render(width).length;
-			const maxHeight = Math.max(1, Math.min(height, availH));
-			const row = Math.max(1, Math.min(1 + Math.floor((availH - height) / 2), rows - 1 - height));
-			const col = Math.max(1, Math.min(1 + Math.floor((availW - width) / 2), cols - 1 - width));
-			placedBox = { width, maxHeight, row, col, height };
+			unsubscribe = ui.onTerminalInput(handle);
 			return component;
 		},
 		{
 			overlay: true,
-			// 尺寸按内容自动算：宽度取最长一行（夹在 28~100 列），高度按内容行数。
+			// 尺寸随宿主实时重读 getter：宽度取内容宽度并夹在终端内，高度等于当前实际渲染行数。
 			overlayOptions: () => ({
-				width: placedBox?.width ?? MIN_CONTENT_WIDTH + 4,
-				maxHeight: placedBox?.maxHeight ?? 24,
+				get width(): number { return component?.boxWidth() ?? MIN_CONTENT_WIDTH + 4; },
+				get maxHeight(): number { return component?.preferredHeight() ?? 24; },
 				anchor: "center",
 				margin: 1,
 			}),
+			onHandle: (handle) => { readBounds = () => handle.getBounds?.(); },
 		},
 	);
-	} catch (error) {
-		// factory 之后宿主仍可能拒绝挂载，此时守卫和输入监听都归还。
+	} finally {
+		// 挂载失败、宿主关闭或重置都幂等归还守卫与输入监听。
 		release();
-		throw error;
 	}
 }

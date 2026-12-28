@@ -32,16 +32,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { openOverlay } from "./overlay.ts";
 import { FEATURES, PALETTE_BAD, PALETTE_OK, RESET_FG, sgr } from "./theme.ts";
 import {
-	assistantPrototype,
-	bashExecutionPrototype,
-	branchSummaryPrototype,
-	compactionSummaryPrototype,
-	loaderPrototype,
-	skillBannerPrototype,
-	userMessagePrototype,
 	buildHostCapabilityPlan,
 	inspectHostCapabilities,
-	editorPrototype,
 } from "./pi-host.ts";
 
 /** 一条探测结果。 */
@@ -52,7 +44,7 @@ interface CompatRow {
 	ok: boolean;
 	/** 失败时的原因（"不是函数" / "字段不存在"），成功时为空。 */
 	detail?: string;
-	/** 能力层状态；旧的静态探测行不填写，保持原有 ✔/✘ 语义。 */
+	/** 能力层状态；普通静态探测行不填写，保持原有 ✔/✘ 语义。 */
 	status?: "ready" | "degraded" | "blocked" | "disabled" | "unknown";
 }
 
@@ -117,17 +109,16 @@ export function collectCompatReport(pi: ExtensionAPI, ctx: ExtensionContext): Co
 		rows.push(row("pi 包导出", label, value === undefined ? { ok: false, detail: "未导出" } : { ok: true }));
 	}
 
-	// ---- pi 实例 API（我们用到的）----
+	// ---- pi 实例 API（实际调用的）----
 	for (const name of [
 		"on",
 		"registerShortcut",
 		"registerToolRenderer",
 		"registerMarkdownTransformer",
-		"appendUsage",
-		"getMcpServers",
+		"registerCommand",
 		"getAllTools",
 		"getSettings",
-		"registerMcpServer",
+		"getCommands",
 		"getThinkingLevel",
 		"setModel",
 		"setThinkingLevel",
@@ -138,13 +129,35 @@ export function collectCompatReport(pi: ExtensionAPI, ctx: ExtensionContext): Co
 
 	// ---- ctx 与 sessionManager（面板/状态栏读的东西）----
 	const manager = (ctx as unknown as AnyRecord).sessionManager;
-	for (const name of ["mode", "cwd", "model", "ui", "getContextUsage", "isIdle"] as const) {
-		const result = name === "getContextUsage" || name === "isIdle"
-			? probeFunction(ctx, name)
-			: probeField(ctx, name);
-		rows.push(row("ctx", `ctx.${name}`, result));
+	for (const name of [
+		"mode",
+		"cwd",
+		"model",
+		"ui",
+		"scopedModels",
+		"modelRegistry",
+		"sessionManager",
+	] as const) {
+		rows.push(row("ctx", `ctx.${name}`, probeField(ctx, name)));
 	}
-	for (const name of ["getCwd", "getBranch", "getSessionName", "buildSessionProjection", "getSessionFile", "getSessionDir"]) {
+	for (const name of [
+		"getContextUsage",
+		"isIdle",
+		"getSystemPrompt",
+		"getSystemPromptOptions",
+		"isProjectTrusted",
+	] as const) {
+		rows.push(row("ctx", `ctx.${name}`, probeFunction(ctx, name)));
+	}
+	for (const name of [
+		"getCwd",
+		"getBranch",
+		"getLeafId",
+		"getSessionId",
+		"getSessionName",
+		"getHeader",
+		"buildSessionProjection",
+	]) {
 		rows.push(row("sessionManager", `sessionManager.${name}`, probeFunction(manager, name)));
 	}
 	for (const name of [
@@ -156,6 +169,10 @@ export function collectCompatReport(pi: ExtensionAPI, ctx: ExtensionContext): Co
 		"setStatus",
 		"setWorkingIndicator",
 		"setWorkingMessage",
+		"addAutocompleteProvider",
+		"pasteToEditor",
+		"notify",
+		"onTerminalInput",
 	]) {
 		rows.push(row("ctx.ui", `ui.${name}`, probeFunction((ctx as unknown as AnyRecord).ui, name)));
 	}
@@ -176,26 +193,9 @@ export function collectCompatReport(pi: ExtensionAPI, ctx: ExtensionContext): Co
 	}
 	rows.push(row("pi 包导出", "getSelectListTheme().selectedText", probeFunction(selectListTheme, "selectedText")));
 
-	// ---- 原型补丁目标（8 个原型 / 15 个槽位）----
-	const protos: ReadonlyArray<[string, unknown, readonly string[]]> = [
-		["AssistantMessageComponent", assistantPrototype(), ["render", "handleMouse", "updateContent", "setHideThinkingBlock"]],
-		["UserMessageComponent", userMessagePrototype(), ["render", "invalidate"]],
-		["SkillInvocationMessageComponent", skillBannerPrototype(), ["updateDisplay", "setPaddingX"]],
-		["BashExecutionComponent", bashExecutionPrototype(), ["updateDisplay"]],
-		["CompactionSummaryMessageComponent", compactionSummaryPrototype(), ["updateDisplay"]],
-		["BranchSummaryMessageComponent", branchSummaryPrototype(), ["updateDisplay"]],
-		["Loader", loaderPrototype(), ["updateDisplay", "restartAnimation"]],
-		["CustomEditor", editorPrototype(), ["render", "handleInput"]],
-	];
-	for (const [label, proto, methods] of protos) {
-		for (const method of methods) {
-			// 方法可能继承自父类：沿原型链找（`in` 覆盖继承，`typeof` 仍要判函数）。
-			rows.push(row("原型补丁", `${label}.${method}`, probeFunction(proto, method)));
-		}
-	}
-
-	// 私有能力与安装入口共用 pi-host 的同一份计划。实例字段仍然是 unknown，
-	// 不在静态面板里伪造“通过”或“失败”。
+	// 私有原型能力不在这里重复声明：统一由 pi-host 的 inspectHostCapabilities
+	// 探测，安装入口也共用同一份计划，避免两处定义互相矛盾。实例字段仍然是
+	// unknown，不在静态面板里伪造“通过”或“失败”。
 	for (const check of inspectHostCapabilities()) {
 		const mark = check.state === "present" ? "可用" : check.state === "unknown" ? "未验证" : "缺失";
 		rows.push({

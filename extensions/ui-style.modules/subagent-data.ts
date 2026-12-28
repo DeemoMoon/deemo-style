@@ -14,12 +14,15 @@ import {
 	PALETTE_TOOL_REGISTERED,
 	PALETTE_WARN,
 	RESET_FG,
+	UI_INDENT,
+	UI_INDENT_WIDTH,
 	sgr,
 } from "./theme.ts";
 import type { Rgb } from "./theme.ts";
 import { liveClockText, blockTitle } from "./block-clock.ts";
 import type { BlockClock } from "./block-clock.ts";
-import { loopFrame, spiralCometFrame } from "./motion.ts";
+import { loopFrame, shimmerFrame, spiralCometFrame } from "./motion.ts";
+import { stripAnsi } from "./ansi.ts";
 import { formatTokens } from "./text.ts";
 import { hitRateText } from "./context-bar.ts";
 import { isRecord } from "./pi-shapes.ts";
@@ -223,8 +226,12 @@ function statusMarkGlyph(mark: StatusMark, now = Date.now(), startedAt?: number)
 	return mark.kind === "ok" ? "✔" : "✘";
 }
 
+function statusMarkTextFor(mark: StatusMark, glyph: string): string {
+	return ` · ${sgr(MARK_COLORS[mark.kind])}${glyph}${RESET_FG}`;
+}
+
 export function statusMarkText(mark: StatusMark, now = Date.now(), startedAt?: number): string {
-	return ` · ${sgr(MARK_COLORS[mark.kind])}${statusMarkGlyph(mark, now, startedAt)}${RESET_FG}`;
+	return statusMarkTextFor(mark, statusMarkGlyph(mark, now, startedAt));
 }
 
 function timerSuffix(clock: BlockClock, now: number): string {
@@ -232,29 +239,122 @@ function timerSuffix(clock: BlockClock, now: number): string {
 	return elapsed === undefined ? "" : ` · ${ICON_TIMER} ${elapsed}`;
 }
 
-function subagentTitlePlain(role: string, clock: BlockClock, now: number): string {
-	return `${ICON_SUBAGENT} 子代理${role ? ` · ${role}` : ""}${timerSuffix(clock, now)}`;
+/** 标题渲染素材：每帧取一次，缓存键与窄宽排版共用同一份，避免重复取数。 */
+export interface SubagentTitleData {
+	head: string;
+	rolePart: string;
+	timerPart: string;
+	mark: StatusMark;
+	glyph: string;
+	shimmering: boolean;
+	startedAt?: number;
+	now: number;
+	cacheKey: string;
 }
 
-export function subagentTitle(
+export function subagentTitleData(
 	role: string,
 	mark: StatusMark,
 	clock: BlockClock,
 	running: boolean,
 	now = Date.now(),
-): string {
-	const plain = subagentTitlePlain(role, clock, now);
-	if (running && mark.kind === "running") {
-		const glyph = statusMarkGlyph(mark, now, clock.startedAt);
-		return blockTitle({
-			label: plain,
+): SubagentTitleData {
+	const head = `${ICON_SUBAGENT} 子代理`;
+	const rolePart = role ? ` · ${role}` : "";
+	const timerPart = timerSuffix(clock, now);
+	const glyph = statusMarkGlyph(mark, now, clock.startedAt);
+	const shimmering = running && mark.kind === "running";
+	const frame = shimmering ? shimmerFrame(clock.startedAt, now) : 0;
+	return {
+		head,
+		rolePart,
+		timerPart,
+		mark,
+		glyph,
+		shimmering,
+		...(clock.startedAt === undefined ? {} : { startedAt: clock.startedAt }),
+		now,
+		cacheKey: [head, rolePart, timerPart, mark.kind, glyph, shimmering ? 1 : 0, frame].join("\u0000"),
+	};
+}
+
+function titleBase(data: SubagentTitleData): string {
+	return `${data.head}${data.rolePart}${data.timerPart}`;
+}
+
+function renderTitleContent(data: SubagentTitleData, base: string, actionText?: string): string {
+	const markPlain = ` · ${data.glyph}`;
+	const title = data.shimmering
+		? blockTitle({
+			label: `${base}${markPlain}`,
 			accent: ACCENT_SUBAGENT,
 			running: true,
-			startedAt: clock.startedAt,
-			extras: [glyph],
-		});
-	}
-	return `${blockTitle({ label: plain, accent: ACCENT_SUBAGENT, running: false })}${statusMarkText(mark, now, clock.startedAt)}`;
+			startedAt: data.startedAt,
+			now: data.now,
+		})
+		: `${blockTitle({ label: base, accent: ACCENT_SUBAGENT, running: false })}${statusMarkTextFor(data.mark, data.glyph)}`;
+	return actionText === undefined
+		? title
+		: `${title}${sgr(ACCENT_SUBAGENT)} · ${actionText}${RESET_FG}`;
+}
+
+export interface SubagentTitleLayout {
+	line: string;
+	actionRange?: { start: number; end: number };
+}
+
+const RESULT_ACTION_FULL = "[查看结果 ↗]";
+const RESULT_ACTION_COMPACT = "↗";
+
+function actionRangeOf(line: string, actionText: string): { start: number; end: number } {
+	const end = visibleWidth(stripAnsi(line));
+	return { start: end - visibleWidth(actionText), end };
+}
+
+/**
+ * 带宽度降级的标题排版：块缩进、状态标与「查看结果」入口同源产出。
+ * 窄宽先把标题主体缩到能容下状态标与紧凑入口 `↗` 的最小预算；再窄才省略入口。
+ */
+export function layoutSubagentTitle(
+	data: SubagentTitleData,
+	options: { width: number; showResult?: boolean },
+): SubagentTitleLayout {
+	const width = Math.max(1, options.width);
+	if (width <= UI_INDENT_WIDTH) return { line: truncateToWidth(UI_INDENT, width, "") };
+	const innerWidth = width - UI_INDENT_WIDTH;
+	const fullBase = titleBase(data);
+	const noTimer = `${data.head}${data.rolePart}`;
+	const markWidth = visibleWidth(` · ${data.glyph}`);
+	const suffixWidth = (actionText?: string): number =>
+		markWidth + (actionText === undefined ? 0 : visibleWidth(` · ${actionText}`));
+
+	const place = (base: string, actionText?: string): SubagentTitleLayout | undefined => {
+		if (visibleWidth(base) + suffixWidth(actionText) > innerWidth) return undefined;
+		const line = UI_INDENT + renderTitleContent(data, base, actionText);
+		return actionText === undefined
+			? { line }
+			: { line, actionRange: actionRangeOf(line, actionText) };
+	};
+	/** 同预算降级：完整 base → 去计时 → 截短，入口文本只决定预算。 */
+	const degrade = (actionText?: string): SubagentTitleLayout | undefined => {
+		let picked = place(fullBase, actionText);
+		if (!picked && noTimer !== fullBase) picked = place(noTimer, actionText);
+		if (!picked) {
+			const budget = innerWidth - suffixWidth(actionText);
+			if (budget >= 1) {
+				const shortened = truncateToWidth(noTimer, budget, "…");
+				if (visibleWidth(shortened) <= budget) picked = place(shortened, actionText);
+			}
+		}
+		return picked;
+	};
+
+	let picked = options.showResult === true
+		? (place(fullBase, RESULT_ACTION_FULL) ?? degrade(RESULT_ACTION_COMPACT))
+		: undefined;
+	if (!picked) picked = degrade();
+	if (picked) return picked;
+	return { line: truncateToWidth(UI_INDENT + renderTitleContent(data, fullBase), width, "…") };
 }
 
 // ---- 运行中状态行 -----------------------------------------------------------

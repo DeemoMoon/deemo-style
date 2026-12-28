@@ -28,6 +28,7 @@ import {
 } from "./path-text.ts";
 import { supportedThinkingLevels } from "./levels.ts";
 import { createSessionStatsComputer, createUsageByKindComputer, sessionCreatedAt, type SessionStats, type StatEntryLike, type UsageKindStat } from "./session-stats.ts";
+import { modelKey, modelsFromContext, type ModelLike } from "./model-selection.ts";
 
 /** 弹窗宽度策略：内容宽度 = 最长一行，夹在 [MIN_INNER, max] 之间。 */
 export const MIN_INNER = 54; // 至少放得下底部提示（见 HINT_IDLE）
@@ -68,20 +69,6 @@ const FOCUS_MARK = "\u25B8";
 /** 内容行统一左缩进一列（与焦点标记 ▸ 同宽，焦点切换时文字不跳）。 */
 const IND = " ";
 // ---- 纯函数（可单测） ------------------------------------------------------
-
-/** 弹窗里用到的模型最小形状（避免依赖 pi-ai 的 Model 类型）。 */
-export interface ModelLike {
-	id: string;
-	provider: string;
-	contextWindow?: number;
-	reasoning?: boolean;
-	thinkingLevelMap?: Record<string, unknown> | null;
-}
-
-/** 模型的稳定标识（provider/id），用于比较"是不是同一个模型"。 */
-export function modelKey(model: ModelLike | undefined): string {
-	return model ? `${model.provider}/${model.id}` : "";
-}
 
 /** 模型显示名：`id (provider)`，过宽时由调用方截断。 */
 export function modelLabel(model: ModelLike | undefined): string {
@@ -191,17 +178,7 @@ export function createSessionInfoCollector(): SessionInfoCollector {
 			const model = ctx.model as unknown as ModelLike | undefined;
 			const branch = ctx.sessionManager.getBranch() as unknown as readonly StatEntryLike[];
 
-			const scoped = (ctx.scopedModels ?? []).map((entry) => entry.model as unknown as ModelLike);
-			const available = (ctx.modelRegistry?.getAvailable?.() ?? []) as unknown as ModelLike[];
-			const seen = new Set<string>();
-			const models: ModelLike[] = [];
-			for (const candidate of [...scoped, ...available]) {
-				if (!candidate) continue;
-				const key = modelKey(candidate);
-				if (seen.has(key)) continue;
-				seen.add(key);
-				models.push(candidate);
-			}
+			const models = modelsFromContext(ctx);
 			const currentKey = modelKey(model);
 			const modelIndex = models.findIndex(
 				(entry) => modelKey(entry) === currentKey,

@@ -28,7 +28,8 @@ import {
 	type PickerHitGeometry,
 	type PickerViewLayoutOptions,
 } from "./picker-list.ts";
-import { togglePicker } from "./picker-coordinator.ts";
+import { isPickerOpen, togglePicker } from "./picker-coordinator.ts";
+import { modelChangeBlock, modelChangeBlockMessage, notifyModelChangeBlocked } from "./model-selection.ts";
 import { WidthKeyCache } from "./tail.ts";
 import { highlightColumnRange } from "./text-selection.ts";
 import { PALETTE_MUTED, PALETTE_OK, RESET_FG, sgr } from "./theme.ts";
@@ -224,8 +225,8 @@ export class ThinkingPickerView implements Component {
 		try {
 			this.choose(lv);
 			this.close();
-		} catch {
-			this.statusMessage = `切换 ${lv} 失败`;
+		} catch (error) {
+			this.statusMessage = error instanceof Error && error.message ? error.message : `切换 ${lv} 失败`;
 			this.invalidate();
 			this.requestRender();
 		}
@@ -301,6 +302,14 @@ export async function openThinkingPicker(
 	ctx: ExtensionContext,
 	anchor: { row: number; col: number },
 ): Promise<void> {
+	// 同一入口重按是关闭，不能被忙/生成中挡住；新开才检查真实入口。
+	if (!isPickerOpen("thinking")) {
+		const blocked = modelChangeBlock(ctx);
+		if (blocked) {
+			notifyModelChangeBlocked(ctx, blocked);
+			return;
+		}
+	}
 	await togglePicker(ctx, "thinking", (options) => {
 		const { theme, size, lifecycle } = options;
 		const levels = supportedThinkingLevels(ctx.model as Parameters<typeof supportedThinkingLevels>[0]);
@@ -320,6 +329,11 @@ export async function openThinkingPicker(
 			viewportRows: picker.viewportRows(),
 			layout: picker,
 			choose: (lv) => {
+				const blocked = modelChangeBlock(ctx);
+				if (blocked) {
+					notifyModelChangeBlocked(ctx, blocked);
+					throw new Error(modelChangeBlockMessage(blocked));
+				}
 				pi.setThinkingLevel(lv as Parameters<ExtensionAPI["setThinkingLevel"]>[0]);
 				lifecycle.requestRender();
 			},

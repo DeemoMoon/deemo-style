@@ -1,7 +1,7 @@
 /** 工具块的正文外观；生命周期决策在 panel-kit.ts。 */
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
 import { connectorLines } from "./connector-text.ts";
-import { contentWindowRows } from "./content-window.ts";
+import { contentWindowRows, contentWindowTailRows } from "./content-window.ts";
 import { CachedView } from "./tail.ts";
 import {
 	contentWidthOf, PALETTE_TOOL_CORE, PREVIEW_CONNECTOR_FIRST, PREVIEW_CONNECTOR_REST,
@@ -94,11 +94,18 @@ export class ToolBodyView extends CachedView {
 			: source.split("\n").map((line, index) => lineStyle(line, index, index === 0 && label !== undefined)).join("\n");
 		const contentStyle = lineStyle === undefined ? style : (line: string) => (isError || muted ? style(line) : line);
 		// 收起时只给实际可见的几行着色；展开态先着色再折行，保留 diff 续行的颜色。
-		const window = contentWindowRows(styledSource, contentWidth, {
-			running, expanded, skipEmptyLines: !expanded && skipEmptyLines, hint, style: expanded ? contentStyle : undefined,
-		});
-		const body = expanded ? window.rows : window.rows.map(contentStyle);
-		const rows = window.hint === undefined ? body : [this.theme.fg("muted", window.hint), ...body];
+		const tailRows = running && !expanded
+			? contentWindowTailRows(styledSource, contentWidth, { skipEmptyLines })
+			: undefined;
+		const window = tailRows === undefined
+			? contentWindowRows(styledSource, contentWidth, {
+				running, expanded, skipEmptyLines: !expanded && skipEmptyLines, hint, style: expanded ? contentStyle : undefined,
+			})
+			: undefined;
+		const windowRows = tailRows ?? window?.rows ?? [];
+		const body = expanded ? windowRows : windowRows.map(contentStyle);
+		const windowHint = window?.hint;
+		const rows = windowHint === undefined ? body : [this.theme.fg("muted", windowHint), ...body];
 		const lines = rows.map((row, index) => `${UI_INDENT}${index === 0 ? PREVIEW_CONNECTOR_FIRST : PREVIEW_CONNECTOR_REST}${row}`);
 		if (cursor && lines.length > 0) {
 			const last = lines.length - 1;

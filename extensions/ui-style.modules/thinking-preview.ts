@@ -11,12 +11,11 @@ import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
 import {
 	THINKING_REFRESH_MS,
-	shimmerFrame,
 } from "./motion.ts";
 import {
 	CachedView,
 } from "./tail.ts";
-import { contentWindowRows } from "./content-window.ts";
+import { contentWindowRows, contentWindowTailRows } from "./content-window.ts";
 import {
 	BlockHeaderView,
 } from "./block-header.ts";
@@ -41,7 +40,6 @@ import {
 	sgr,
 	UI_INDENT,
 } from "./theme.ts";
-import { textVersion } from "./content-version.ts";
 import { resetRenderedLines } from "./render-stats.ts";
 import { hiddenLinesHint } from "./pi-shapes.ts";
 import {
@@ -153,73 +151,52 @@ function updateThinkingTiming(key: string, active: boolean, now: number): Thinki
  * 只画正文，标题由 `ThinkingHeaderView` 单独产出；外层 MouseRegion 的点击收起逻辑
  * 不受影响（它包住「标题 + 正文」整块）。
  */
-/** 思考块的内容高度（行）：运行中看过程、完成后看尾部，都不超过这个数。 */
-/** 统一块内容窗口总高 4：完成态提示 + 3 尾行；运行态尾 4。 */
-const THINKING_TAIL_LINES = 4;
 /** 尾窗只看最后两段思考、每段最多取这么多字符（避免每帧处理整条链）。 */
 const THINKING_TAIL_TEXTS = 2;
 const THINKING_TAIL_CHARS = 8 * 1024;
-
-/** 取 text 的末尾 limit 个字符，并对齐到行首（丢掉半截的第一行）。
- * 底层用统一的 takeTail（C2）：字符模式 + 换行对齐。 */
-function tailSlice(text: string, limit: number): string {
-	return takeTail(text, { limit, unit: "chars", align: "line" });
-}
 
 class ThinkingBodyView extends CachedView {
 	private texts: readonly string[];
 	/** 计时记录（与工具面板共用 BlockClock）：标题里的耗时与扫光相位都由它算。 */
 	private record: ThinkingTiming;
-	/** 窗口内容快照（按 THINKING_REFRESH_MS 节拍更新）。 */
-	private bodySlot = -1;
-	private bodyText = "";
 	/**
-	 * 上一拍拼好的整段文本。
-	 *
-	 * 思考链要"取最后两段 + 各截尾部 + 用空行拼起来"，原来**每帧**都做一遍
-	 * （`slice/map/join`，随后内容窗口又拆回行）。按刷新槽缓存后每 150ms
-	 * 才拼一次，与快照节拍一致。
+	 * 窗口内容快照：流式时每 `THINKING_REFRESH_MS` 才换一次，运行中缓存键
+	 * 只看快照内容/宽度/完成态，不被标题扫光带着每帧重画。
 	 */
-	private joinedSlot = -1;
-	private joinedText = "";
-	private joinedKey = "";
-	/** updateContent 每次换文本时递增；避免运行中只改前一段却撞上同长度缓存。 */
-	private contentRevision = 0;
-	/** 末段文本 → 版本号：`cacheKey()` 每帧都会问，按字符串引用复用避免重复哈希。 */
-	private versionText: string | undefined;
-	private versionValue = 0;
+	private bodySlot = -1;
+	private pending = false;
+	private snapshotFinished: boolean | undefined;
+	private snapshotText = "";
+	private snapshotVersion = 0;
 
-	/** 内容版本号（等长改写也换号）；只在文本引用变化时重算。 */
-	private versionFor(text: string): number {
-		if (this.versionText !== text) {
-			this.versionText = text;
-			this.versionValue = textVersion(text);
+	private captureSnapshot(finished: boolean): void {
+		// 只取最后两段、每段再截尾部；内容实变时才换版本号（无需哈希）。
+		const joined = this.texts
+			.slice(-THINKING_TAIL_TEXTS)
+			.map((text) => takeTail(text, { limit: THINKING_TAIL_CHARS, unit: "chars", align: "line" }))
+			.join("\n\n");
+		if (joined !== this.snapshotText) {
+			this.snapshotText = joined;
+			this.snapshotVersion += 1;
 		}
-		return this.versionValue;
+		this.snapshotFinished = finished;
+		this.pending = false;
 	}
 
-	/** 这一拍要显示的整段文本（按节拍缓存拼接结果）。 */
-	private joinedFor(parts: readonly string[], finished: boolean): string {
-		const key = `${this.contentRevision}:${parts.length}:${finished ? 1 : 0}`;
-		const slot = Math.floor(Date.now() / THINKING_REFRESH_MS);
-		// 结束时**立即**用最新内容拼：同 slot 内的等长改写不会再等下一拍。
-		// snapshot() 有同样的逃生口；这里以前没有，finished 时可能永远停在旧拼接
-		// （cacheKey 进 "done" 后不再变化，没人再调 renderLines）。
-		if (!finished && slot === this.joinedSlot && key === this.joinedKey) return this.joinedText;
-		this.joinedSlot = slot;
-		this.joinedKey = key;
-		this.joinedText = parts.join("\n\n");
-		return this.joinedText;
-	}
-
-	/** 取"这一拍"的文本快照（完成后立即对齐最新内容）。 */
-	private snapshot(text: string, finished: boolean): string {
-		const slot = Math.floor(Date.now() / THINKING_REFRESH_MS);
-		if (finished || slot !== this.bodySlot || this.bodyText === "") {
-			this.bodySlot = slot;
-			this.bodyText = text;
+	/**
+	 * 在缓存键计算前推进快照（只做记账，渲染行仍用同一份快照）：
+	 * - 运行中同一 150ms slot 内的更新先累积，不刷新画面；
+	 * - 到了下一个 slot，即使没有再收到 update()，下一次 render 也会把累积内容换上；
+	 * - 结束时立即对齐最新内容，不等下一拍。
+	 */
+	private prepareSnapshot(now: number, finished: boolean): void {
+		const slot = Math.floor(now / THINKING_REFRESH_MS);
+		const slotChanged = slot !== this.bodySlot;
+		this.bodySlot = slot;
+		const stateChanged = finished !== this.snapshotFinished;
+		if (stateChanged || (this.pending && (finished || slotChanged))) {
+			this.captureSnapshot(finished);
 		}
-		return this.bodyText;
 	}
 
 	constructor(texts: readonly string[], record: ThinkingTiming) {
@@ -231,13 +208,15 @@ class ThinkingBodyView extends CachedView {
 	/**
 	 * 就地更新内容：流式期间每个 token 都会重建内容，复用同一个实例可以
 	 * 避免每次新建对象。
+	 *
+	 * 这里不直接 invalidate：运行中的刷新由 prepareSnapshot() 按 slot 对齐；
+	 * 结束态的立即刷新也由缓存键里的 finished 驱动。
 	 */
 	update(texts: readonly string[], record: ThinkingTiming): void {
 		if (this.record === record && sameStrings(this.texts, texts)) return;
 		this.texts = [...texts];
 		this.record = record;
-		this.contentRevision += 1;
-		this.invalidate();
+		this.pending = true;
 	}
 
 	/** 思考是否已经结束（结束态只剩标题 + 定格尾窗，点它展开全文）。 */
@@ -246,23 +225,15 @@ class ThinkingBodyView extends CachedView {
 	}
 
 	/**
-	 * 缓存键：finished 状态 + 末段内容的版本号（+ 运行中的扫光相位）。
+	 * 缓存键：正文快照版本 + 完成态。
 	 *
-	 * 只用 `text.length` 的话，等长改写会撞键；内容版本号（`textVersion`）对任意
-	 * 位置的等长改写都会换号。运行中的扫光相位本来每帧就变，所以流式时仍每帧重画。
+	 * 正文不参与标题扫光：同一快照在宽度/完成态不变时必须命中同一个行数组，
+	 * 不能因为 shimmerFrame 每帧换键而反复产出相同数组。
 	 */
 	protected override cacheKey(now: number): string {
-		const last = this.texts[this.texts.length - 1] ?? "";
 		const finished = this.finished;
-		const version = this.versionFor(last);
-		// cacheKey() 必须是纯的：绝不能调用 snapshot()。
-		//
-		// snapshot() 会把“这一拍该显示的文本”写进 bodyText 并推进 bodySlot；
-		// cacheKey 用 last、renderLines 用 joined，一旦在 cacheKey 里写入 last，
-		// renderLines 在同一 slot 内就无法再用 joined 覆盖，运行中会只显示最后一段。
-		// 内容变化由 update() 的 invalidate() 负责；运行中的扫光由 shimmerFrame 驱动。
-		if (finished) return `${version}:done`;
-		return `${version}:${shimmerFrame(this.record.startedAt, now)}`;
+		this.prepareSnapshot(now, finished);
+		return `${this.snapshotVersion}:${finished ? "done" : "running"}`;
 	}
 
 	/**
@@ -274,24 +245,25 @@ class ThinkingBodyView extends CachedView {
 		if (width < 6) return [];
 
 		const lines: string[] = [];
-		const finished = this.finished;
+		const finished = this.snapshotFinished === true;
 
 		// 与工具块同一口径：扣掉块缩进、连接符；运行中额外预留光标 1 列。
 		const contentWidth = contentWidthOf(width, { extra: finished ? 0 : 1 });
-		// 只取最后两段、每段再截尾部，避免每帧 join/wrap 整条思考链。
-		const parts = this.texts
-			.slice(-THINKING_TAIL_TEXTS)
-			.map((text) => tailSlice(text, THINKING_TAIL_CHARS));
 		// 按**可视行**取窗口：思考链常常是一整段没有换行，按源行取窗口会被折成
-		// 几十行 → 高度一直变（那就是抖动）。内容按节拍取快照（见 snapshot()）。
-		const joined = this.snapshot(this.joinedFor(parts, finished), finished);
-		const window = contentWindowRows(joined, contentWidth, {
-			running: !finished,
-			maxRows: THINKING_TAIL_LINES,
-			skipEmptyLines: true,
-			hint: finished ? (hidden) => hiddenLinesHint(hidden) : undefined,
-		});
-		if (window.rows.length === 0 && window.hint === undefined) return lines;
+		// 几十行 → 高度一直变（那就是抖动）。内容按节拍取快照（见 prepareSnapshot()）。
+		const joined = this.snapshotText;
+		const window = finished
+			? contentWindowRows(joined, contentWidth, {
+				running: false,
+				skipEmptyLines: true,
+				hint: (hidden) => hiddenLinesHint(hidden),
+			})
+			: undefined;
+		const bodyRows = window === undefined
+			? contentWindowTailRows(joined, contentWidth, { skipEmptyLines: true })
+			: window.rows;
+		const hint = window?.hint;
+		if (bodyRows.length === 0 && hint === undefined) return lines;
 
 		let firstLine = true;
 		const emit = (segments: string[]): void => {
@@ -305,10 +277,10 @@ class ThinkingBodyView extends CachedView {
 
 		// 提示行与正文都只用唯一灰，不叠加斜体；提示行不占 3 个尾部 visual rows。
 		// **运行中不打提示**：内容还在增长，一个跳动的行数每帧都会闪（与工具/web 尾窗同一门槛）。
-		if (window.hint !== undefined) {
-			emit(wrapTextWithAnsi(`${sgr(PALETTE_MUTED)}${window.hint}${RESET_FG}`, contentWidth));
+		if (hint !== undefined) {
+			emit(wrapTextWithAnsi(`${sgr(PALETTE_MUTED)}${hint}${RESET_FG}`, contentWidth));
 		}
-		for (const row of window.rows) emit([`${sgr(PALETTE_MUTED)}${row}${RESET_FG}`]);
+		for (const row of bodyRows) emit([`${sgr(PALETTE_MUTED)}${row}${RESET_FG}`]);
 		// 静态光标（不闪）表示还在输出；完成后定格，不再有光标。
 		//
 		// 光标占 1 列：满宽的最后一行要先截掉 1 列再拼，否则整行变成 width+1，
@@ -339,8 +311,8 @@ class ThinkingHeaderView extends BlockHeaderView {
 		const finished = isThinkingFinished(record);
 		super(
 			{ icon: ICON_THINKING, label: finished ? "思考" : "思考中…", accent: PALETTE_THINK },
-			() => ({
-				clock: record.unknown ? undefined : clockText(record),
+			(now) => ({
+				clock: record.unknown ? undefined : clockText(record, now),
 				lines: record.lines === undefined || record.lines <= 0 ? undefined : `${record.lines} 行`,
 			}),
 			{ running: !finished, startedAt: record.startedAt },

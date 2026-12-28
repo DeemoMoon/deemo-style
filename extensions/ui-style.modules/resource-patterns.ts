@@ -2,11 +2,9 @@
  * 资源匹配的纯逻辑：settings 的 glob / 精确路径规则与路径去重键。
  * 不读取文件系统；`resource-scan.ts` 负责异步发现。
  */
-import { basename, dirname, relative, resolve } from "node:path";
+import { basename, dirname, matchesGlob, relative, resolve } from "node:path";
+import { CASE_INSENSITIVE_FS } from "./path-text.ts";
 import { lruGet, lruSet } from "./text.ts";
-
-/** 路径大小写是否不敏感（Windows / macOS 默认卷）；Linux 上区分大小写。 */
-export const CASE_INSENSITIVE_FS = process.platform === "win32" || process.platform === "darwin";
 
 function normalizeSlashes(value: string): string {
 	return value.replace(/\\/g, "/");
@@ -18,8 +16,6 @@ export function pathKey(path: string): string {
 	return CASE_INSENSITIVE_FS ? resolved.toLowerCase() : resolved;
 }
 
-/** 通配符正则缓存：同一 pattern 会被多个资源反复测试，避免重复编译。 */
-const wildcardCache = new Map<string, RegExp>();
 /** 精确路径模式归一化缓存：有界 LRU，跨调用复用。 */
 const normalizedPatternCache = new Map<string, string>();
 
@@ -31,65 +27,48 @@ function normalizedPattern(raw: string): string {
 	return value;
 }
 
-/** 把 `*` / `**` / `?` 通配符转成正则，大小写不敏感（Windows 友好）。 */
-function wildcardRegExp(pattern: string): RegExp {
-	const cached = lruGet(wildcardCache, pattern);
-	if (cached) return cached;
-
-	const escaped = normalizeSlashes(pattern).replace(/[.+^${}()|[\]\\]/g, "\\$&");
-	const body = escaped
-		.replace(/\*\*+/g, "\u0000")
-		.replace(/\*/g, "[^/]*")
-		.replace(/\?/g, "[^/]")
-		.replace(/\u0000/g, ".*");
-	const regex = new RegExp(`^${body}$`, "i");
-	lruSet(wildcardCache, pattern, regex, 128);
-	return regex;
-}
-
-/** 参与通配符匹配的候选串（每个资源算一次，而不是每条 pattern 算一次）。 */
-function patternCandidates(
-	file: string,
-	baseDir: string,
-	name: string,
-	extraNames: string[],
-): string[] {
-	return [
+/**
+ * Pi 的 glob 候选：相对路径 / basename / 绝对路径（统一成 POSIX 分隔符）。
+ * SKILL.md 额外用同一组候选匹配父目录，于是针对技能目录的 glob 也能命中。
+ */
+function globCandidates(file: string, baseDir: string): string[] {
+	const candidates = [
 		normalizeSlashes(relative(baseDir, file)),
-		name,
-		...extraNames,
-		normalizeSlashes(file),
 		basename(file),
-	].filter((candidate) => candidate.length > 0);
+		normalizeSlashes(file),
+	];
+	if (basename(file) === "SKILL.md") {
+		const parent = dirname(file);
+		candidates.push(
+			normalizeSlashes(relative(baseDir, parent)),
+			basename(parent),
+			normalizeSlashes(parent),
+		);
+	}
+	return candidates.filter((candidate) => candidate.length > 0);
 }
 
-/** 候选串里是否有命中。候选里已包含 basename(file)，不必再对每个候选取 basename。 */
-function matchesAny(regex: RegExp, candidates: readonly string[]): boolean {
-	for (const candidate of candidates) {
-		if (regex.test(candidate)) return true;
-	}
-	return false;
+/** 与 Pi 的 minimatch 候选一致：大小写敏感、默认不匹配隐藏段。 */
+function matchesAnyGlob(glob: string, candidates: readonly string[]): boolean {
+	const pattern = normalizeSlashes(glob);
+	return candidates.some((candidate) => matchesGlob(candidate, pattern));
 }
 
 /**
  * 按 pi 的覆盖规则判断资源是否启用：
  * `!pattern` 排除 → `+pattern` 强制包含 → `-pattern` 强制排除。
  *
- * 三段规则有先后顺序，不能合成一趟；但候选串只准备一次（旧实现每条
- * pattern、每一趟都要重算 5 个候选串）。
+ * 三段规则有先后顺序，不能合成一趟；但候选串只准备一次。
  */
 export function isEnabledByPatterns(
 	patterns: string[],
 	file: string,
 	baseDir: string,
-	name: string,
-	extraNames: string[],
 ): boolean {
 	if (patterns.length === 0) return true;
-	const candidates = patternCandidates(file, baseDir, name, extraNames);
+	const candidates = globCandidates(file, baseDir);
 	// `!pattern` 走 glob；`+path` / `-path` 是**精确路径**（pi 用 matchesAnyExactPattern）。
-	const matchedGlob = (pattern: string): boolean =>
-		matchesAny(wildcardRegExp(pattern.slice(1)), candidates);
+	const matchedGlob = (pattern: string): boolean => matchesAnyGlob(pattern.slice(1), candidates);
 	// 与 pi 的 matchesAnyExactPattern 同语义：把 pattern 归一化后**直接比对**
 	// 相对路径 / basename / SKILL.md 的父目录相对路径，**不做 resolve**。
 	// 以前用 `resolve(baseDir, candidate)` 比较，会把 basename 当成"baseDir 下的

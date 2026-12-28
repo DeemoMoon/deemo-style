@@ -243,11 +243,8 @@ interface AssistantContentLayout {
 /**
  * 取 contentContainer 的“子块 + 高度”布局。
  *
- * 用 pi-tui 刚渲染完的布局缓存（`childLines.parts`，1.6+）直接拿每块行数；
+ * 用 pi-tui 刚渲染完的布局缓存（`childLines.parts`）直接拿每块行数；
  * 缓存对不上（宽度变了 / 还没渲染过）时才兜底逐块 `render` 量高（成本最高）。
- *
- * 更早的 pi-tui 有一个 `mouseLayout` 字段能直接给每块高度，但 1.6.1 与 1.10.0
- * 的实现里都已不存在（本项目也不再支持 1.6 之前的版本），所以这条回退已删。
  */
 function contentChildLayout(
 	container: NonNullable<RuntimePrototype["contentContainer"]>,

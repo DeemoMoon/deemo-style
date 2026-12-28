@@ -14,6 +14,7 @@ import {
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { claimPickerPress } from "./picker-coordinator.ts";
+import { isResultOverlayActive } from "./result-overlay.ts";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
@@ -62,7 +63,7 @@ const SPEED_UNIT = "tok/s";
 const TOKEN_UNIT = "tok";
 const OUTPUT_NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
-/** 一个“任务”的计时：agent_start -> agent_settled。 */
+/** 一个“任务”的计时：agent_start -> agent_end（或 agent_settled，先到者结束）。 */
 interface TaskTimer {
 	startedAt: number | undefined;
 	endedAt: number | undefined;
@@ -116,6 +117,8 @@ class InfoBarWidget implements Component {
 	invalidate(): void {}
 
 	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		// Pi 1.12 fullscreen 仍可能把鼠标直接派发给下层信息条：结果弹窗活跃时只认领不动作。
+		if (isResultOverlayActive()) return { handled: true };
 		if (!this.onOpenFiles || event.button !== "left") return undefined;
 		const range = this.paperclipRange;
 		if (!range || event.x < range.start || event.x >= range.end) return undefined;

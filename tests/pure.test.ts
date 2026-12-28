@@ -103,7 +103,7 @@ import {
 import { textVersion } from "../extensions/ui-style.modules/content-version.ts";
 import { contentWindowRows } from "../extensions/ui-style.modules/content-window.ts";
 import { hiddenLinesHint } from "../extensions/ui-style.modules/pi-shapes.ts";
-import { formatCwd, shortenHome, shortenPathLine, stripHomePrefix } from "../extensions/ui-style.modules/path-text.ts";
+import { CASE_INSENSITIVE_FS, formatCwd, shortenHome, shortenPathLine, stripHomePrefix } from "../extensions/ui-style.modules/path-text.ts";
 import {
 	isCoreTool,
 	targetText,
@@ -118,8 +118,6 @@ import {
 import {
 	parseSkillDescription,
 	skillTitleLabel,
-	wrapSkillDescription,
-	SKILL_DESCRIPTION_LINES,
 } from "../extensions/ui-style.modules/skill-banner.ts";
 import { branchTitle, compactionTitle, compressionPercent, summaryTokens } from "../extensions/ui-style.modules/summary-blocks.ts";
 import {
@@ -167,14 +165,14 @@ import { tokensOf, parseRequestSnapshot, calibrateSnapshot } from "../extensions
 import { GitStatusPoller } from "../extensions/ui-style.modules/git-status-poller.ts";
 import { buildHistoryItems, capHistoryItems, formatSpanShort, historyInnerWidth, renderHistoryItems, turnTokenText } from "../extensions/ui-style.modules/history-view.ts";
 import { buildResourcesPanelModel, renderResourcesPanelLines } from "../extensions/ui-style.modules/resources-panel-view.ts";
-import { ACCENT_SUBAGENT, TASK_TEXT_RGB, candidateLine, isSubagentDetails, progressRows, resultText, roleFromArgs, statusMarkText, subagentFooterText, subagentTitle, taskFromArgs } from "../extensions/ui-style.modules/subagent-data.ts";
+import { ACCENT_SUBAGENT, TASK_TEXT_RGB, candidateLine, isSubagentDetails, layoutSubagentTitle, progressRows, resultText, roleFromArgs, statusMarkText, subagentFooterText, subagentTitleData, taskFromArgs } from "../extensions/ui-style.modules/subagent-data.ts";
 import {
 	advertisedSkillNames,
 	enabledUnloadedSkills,
 	formatSkillCounts,
 	loadedSkillName,
 } from "../extensions/ui-style.modules/skill-status.ts";
-import { CASE_INSENSITIVE_FS, isEnabledByPatterns, pathKey } from "../extensions/ui-style.modules/resource-patterns.ts";
+import { isEnabledByPatterns, pathKey } from "../extensions/ui-style.modules/resource-patterns.ts";
 import { TpsEstimator } from "../extensions/ui-style.modules/tps-estimator.ts";
 import { OverlayPanelView, overlayNavAction, overlayRegion, overlayWidthFor } from "../extensions/ui-style.modules/overlay.ts";
 
@@ -857,12 +855,31 @@ test("兼容性自检：分组排版 / 汇总 / 当前 pi 上静态探测全绿"
 	assert.ok(lines.some((line) => line.includes(sgr(PALETTE_BAD) + "✘")));
 	assert.deepEqual(compatSummary(rows), { total: 3, ok: 2, failed: [rows[1]] });
 
-	// 静态探测（pi 包导出 / 原型补丁 / 实例字段）在本机安装的 pi 上必须全绿——
+	// 静态探测（pi 包导出 / 能力接缝）在本机安装的 pi 上必须全绿——
 	// 这是我们升级 pi 时的回归护栏：哪一项变红就说明那块补丁的前提没了。
 	const report = collectCompatReport({} as never, { mode: "tui", ui: { theme: {} } } as never);
-	const staticGroups = new Set(["pi 包导出", "原型补丁"]);
+	// 旧的「原型补丁」组已经收敛到 pi-host 能力接缝，不能靠不存在的空组假绿。
+	assert.equal(report.some((entry) => entry.group === "原型补丁"), false, "不再有旧的原型补丁组");
+	const staticGroups = new Set(["pi 包导出", "能力接缝"]);
+	for (const group of staticGroups) {
+		assert.ok(report.some((entry) => entry.group === group), `${group} 组不应为空，否则全绿检查会假绿`);
+	}
 	const staticFailed = report.filter((entry) => staticGroups.has(entry.group) && !entry.ok);
-	assert.deepEqual(staticFailed.map((entry) => entry.label), [], "静态探测应全绿");
+	assert.deepEqual(staticFailed.map((entry) => `${entry.group}:${entry.label}`), [], "静态探测应全绿");
+	// 实测最新 probe：能力接缝行必须与当前 pi-host 的探测一致（不是旧清单、也不是空组）。
+	const capabilityRows = report.filter((entry) => entry.group === "能力接缝");
+	const expectedCapabilities = host.inspectHostCapabilities();
+	assert.ok(expectedCapabilities.length > 0, "当前 pi 应能探出能力接缝");
+	assert.deepEqual(
+		capabilityRows.map((entry) => entry.label),
+		expectedCapabilities.map((check) => `${check.feature} · ${check.id}`),
+		"能力接缝探针应与 pi-host 的最新探测一致",
+	);
+	for (const check of expectedCapabilities) {
+		const row = capabilityRows.find((entry) => entry.label === `${check.feature} · ${check.id}`);
+		assert.ok(row, `缺少能力接缝探针：${check.feature} · ${check.id}`);
+		assert.equal(row.ok, check.state !== "missing" || check.tier !== "required", `能力探针 ok 口径不一致：${check.id}`);
+	}
 	// 实例相关组用空 stub 探出来必然是红的（stub 上没有这些 API），但那不影响静态组。
 	assert.ok(report.some((entry) => entry.group === "pi 实例"), "实例 API 也要列出来");
 	assert.ok(report.length > 30, `探测项不该太少：${report.length}`);
@@ -1063,7 +1080,7 @@ test("classifyPanelMouse：坐标换算与判定（滚轮 / 下拉 / 箭头 / �
 	assert.equal(classifyPanelMouse(ev({ button: "right" }), layout).kind, "none");
 	assert.equal(classifyPanelMouse(ev({ y: 0 }), layout).kind, "none", "标题行不是内容行");
 	assert.equal(classifyPanelMouse(ev({ y: 11 }), layout).kind, "none", "底边框之外");
-	assert.equal(classifyPanelMouse(ev({ y: 1 }) && { ...layout, hits: [] }, layout).kind, "none");
+	assert.equal(classifyPanelMouse(ev({ y: 1 }), { ...layout, hits: [] }).kind, "none", "缺少 hits 的布局行不命中");
 
 	// ③ 命中不可编辑行 → handled:false（不是 none：坐标是认过的）
 	assert.equal(classifyPanelMouse(ev({ y: 1 }), { ...layout, hits: [{}] }).kind, "handled-false");
@@ -1919,20 +1936,23 @@ test("isEnabledByPatterns：精确模式按路径匹配，不按 basename（-com
 	const nested = `${base}/nested/commit/SKILL.md`;
 
 	// `-path` 是精确路径：`-commit` 只匹配 base 下的 commit 技能目录
-	assert.equal(isEnabledByPatterns(["-commit"], flat, base, "commit", ["commit"]), false);
-	assert.equal(isEnabledByPatterns(["-commit"], nested, base, "commit", ["commit"]), true);
+	assert.equal(isEnabledByPatterns(["-commit"], flat, base), false);
+	assert.equal(isEnabledByPatterns(["-commit"], nested, base), true);
 
-	// `+path` 同理：嵌套目录要用相对路径
-	assert.equal(isEnabledByPatterns(["+nested/commit"], nested, base, "commit", ["commit"]), true);
-	assert.equal(isEnabledByPatterns(["+nested/commit"], flat, base, "commit", ["commit"]), true);
-	assert.equal(isEnabledByPatterns(["+commit"], flat, base, "commit", ["commit"]), true);
+	// `+path` 同理：嵌套目录要用相对路径。
+	// `+` 未命中不会改变默认启用，所以先排除再用 `+` 验证能否恢复。
+	assert.equal(isEnabledByPatterns(["!**/commit/**", "+nested/commit"], nested, base), true, "`+nested/commit` 命中嵌套路径，应恢复启用");
+	assert.equal(isEnabledByPatterns(["!**/commit/**", "+nested/commit"], flat, base), false, "`+nested/commit` 不匹配 base/commit，应保持排除");
+	assert.equal(isEnabledByPatterns(["+nested/commit"], flat, base), true, "只有 `+` 且未命中时仍默认启用");
+	assert.equal(isEnabledByPatterns(["+commit"], flat, base), true);
 
-	// `!glob` 仍然按 glob 匹配（大小写不敏感、支持 **）
-	assert.equal(isEnabledByPatterns(["!**/commit/**"], nested, base, "commit", ["commit"]), false);
-	assert.equal(isEnabledByPatterns(["!**/other/**"], nested, base, "commit", ["commit"]), true);
+	// `!glob` 仍按 glob 匹配（大小写敏感、支持 **）
+	assert.equal(isEnabledByPatterns(["!**/commit/**"], nested, base), false);
+	assert.equal(isEnabledByPatterns(["!**/COMMIT/**"], nested, base), true);
+	assert.equal(isEnabledByPatterns(["!**/other/**"], nested, base), true);
 
 	// 没有规则时默认启用
-	assert.equal(isEnabledByPatterns([], nested, base, "commit", ["commit"]), true);
+	assert.equal(isEnabledByPatterns([], nested, base), true);
 });
 
 test("createSessionStatsComputer：历史条目被就地改写后，周期性全量重算能纠正",  () => {
@@ -2967,6 +2987,7 @@ test("history view：按 user 消息切轮、assistant 正文分段按序、思�
 	assert.equal(first.toolCalls, 1);
 	assert.equal(first.thoughtRuns, 1);
 	assert.equal(history.turns, 2);
+	assert.equal(history.turns, computeSessionStats(historyBranch()).turnCount, "历史轮数应与 session-stats 的 user 轮数同口径");
 });
 
 test("history view：用户消息是块数组时只取 text 块（图片块不进列表）",  () => {
@@ -3093,20 +3114,101 @@ test("history view：边界——空历史、cap<=0、无/非法时间戳、极�
 	assert.ok(narrow.lines.length > 0, "内宽钳到下限后仍能出内容");
 });
 
-test("history view：助手消息早于任何用户消息时单独成轮、正文不丢",  () => {
-	const history = buildHistoryItems([
-		{ type: "message", id: "a", timestamp: "2026-01-02T03:00:00.000Z", message: { role: "assistant", content: [{ type: "text", text: "开场的应答" }] } },
-		{ type: "message", id: "u", timestamp: "2026-01-02T03:01:00.000Z", message: { role: "user", content: "然后呢" } },
-	]);
-	assert.equal(history.turns, 2);
+test("history view：孤立 assistant 早于 user 时保留为未配对消息，不占轮号/锚点且保留原文/时间/用量",  () => {
+	// 时间戳按本地时间构造（formatTurnStamp 用本地 getHours/getMinutes）；
+	// 直接写带 Z 的 UTC 字面量在东八区会解析成 11:00，不是 03:00。
+	const assistantAt = new Date(2026, 0, 2, 3, 0, 0).toISOString();
+	const entries = [
+		{
+			type: "message",
+			id: "a",
+			timestamp: assistantAt,
+			message: {
+				role: "assistant",
+				usage: { input: 1000, output: 20 },
+				content: [{ type: "text", text: "开场的应答" }],
+			},
+		},
+		{ type: "message", id: "u", timestamp: new Date(2026, 0, 2, 3, 1, 0).toISOString(), message: { role: "user", content: "然后呢" } },
+	];
+	const history = buildHistoryItems(entries);
+	assert.equal(history.turns, 1, "孤立 assistant 不算轮次");
+	assert.equal(history.turns, computeSessionStats(entries).turnCount, "历史轮数与 session-stats 一致（仅数 user）");
+
 	const first = history.items[0]!;
-	assert.equal(first.kind, "turn");
-	if (first.kind !== "turn") return;
-	assert.equal(first.question, "");
-	assert.deepEqual(first.segments, ["开场的应答"], "没有问题的轮次也不能把正文丢掉");
-	const text = renderHistoryItems(history.items, { width: 40, theme: plainTheme, turns: 2 }).lines.join("\n");
+	assert.equal(first.kind, "unpaired");
+	if (first.kind !== "unpaired") return;
+	assert.equal("no" in first, false, "未配对消息没有轮号");
+	assert.equal(first.at, assistantAt, "保留孤立 assistant 的时间");
+	assert.equal(first.inputTokens, 1000, "保留输入 token 用量");
+	assert.equal(first.outputTokens, 20, "保留输出 token 用量");
+	assert.deepEqual(first.segments, ["开场的应答"], "正文不丢");
+
+	const second = history.items[1]!;
+	assert.equal(second.kind, "turn");
+	if (second.kind !== "turn") return;
+	assert.equal(second.no, 1, "user 消息仍从第 1 轮开始");
+	assert.equal(second.question, "然后呢");
+
+	const view = renderHistoryItems(history.items, {
+		width: 80,
+		theme: plainTheme,
+		turns: history.turns,
+		now: new Date(2026, 0, 2, 12, 0, 0).getTime(),
+	});
+	const lines = view.lines.map((line) => line.replace(/\x1b\][^\x07]*\x07/g, "").replace(/\x1b\[[0-9;]*m/g, ""));
+	const text = lines.join("\n");
+	const unpairedHeader = lines.find((line) => line.includes("未配对的助手消息"));
+	assert.ok(unpairedHeader, "应显示为未配对的助手消息");
+	assert.ok(!/第\s*[01]\s*轮/.test(unpairedHeader!), `未配对消息不显示第 0/1 轮：${unpairedHeader}`);
 	assert.ok(text.includes("开场的应答"));
 	assert.ok(text.includes("然后呢"));
+	assert.ok(text.includes("今天 03:00"), "保留时间展示");
+	assert.ok(text.includes("↑1k ↓20 tok"), "保留用量展示");
+	assert.ok(!text.includes("第 0 轮"), "不出现第 0 轮");
+	assert.equal(view.turnStarts.length, 1, "只有 user 轮有跳轮锚点");
+	assert.match(lines[view.turnStarts[0]!]!, /第 1 轮/, "锚点指向 user 轮次头");
+	assert.equal(lines[view.turnStarts[0]! - 1], "", "未配对内容与 user 轮之间有留白");
+});
+
+test("history view：轮数只数 user——缺时间戳仍计轮，未配对不占最近 60 轮上限与锚点",  () => {
+	const orphan = {
+		type: "message",
+		id: "a0",
+		timestamp: "2026-01-02T02:59:00.000Z",
+		message: { role: "assistant", content: [{ type: "text", text: "孤立应答" }] },
+	};
+	const entries = [
+		orphan,
+		{ type: "message", id: "u0", message: { role: "user", content: "缺时间戳的问题" } },
+		{ type: "message", id: "a1", timestamp: "2026-01-02T03:01:00.000Z", message: { role: "assistant", content: [{ type: "text", text: "回复" }] } },
+	];
+	const history = buildHistoryItems(entries);
+	assert.equal(history.turns, 1, "缺时间戳的 user 仍计轮");
+	assert.equal(history.turns, computeSessionStats(entries).turnCount, "与 session-stats 的 turnCount 一致");
+	const turns = history.items.filter((item) => item.kind === "turn");
+	assert.deepEqual(turns.map((item) => (item as { no: number }).no), [1]);
+	assert.equal(history.items[0]!.kind, "unpaired");
+
+	const user = (index: number) => ({
+		type: "message",
+		id: `u${index}`,
+		timestamp: "2026-01-02T03:00:00.000Z",
+		message: { role: "user", content: `问题 ${index}` },
+	});
+	const atCap = buildHistoryItems([orphan, ...Array.from({ length: 60 }, (_, index) => user(index + 1))]);
+	assert.equal(atCap.turns, 60);
+	assert.equal(capHistoryItems(atCap.items, 60).droppedTurns, 0, "未配对条目不占最近 60 轮名额");
+	assert.equal(capHistoryItems(atCap.items, 60).items.length, atCap.items.length, "恰好 60 轮时原样保留");
+
+	const overCap = buildHistoryItems([orphan, ...Array.from({ length: 61 }, (_, index) => user(index + 1))]);
+	assert.equal(overCap.turns, 61);
+	const capped = capHistoryItems(overCap.items, 60);
+	assert.equal(capped.droppedTurns, 1, "只丢掉最早的一轮 user");
+	assert.equal(capped.items.filter((item) => item.kind === "turn").length, 60);
+	const cappedView = renderHistoryItems(capped.items, { width: 80, theme: plainTheme, turns: overCap.turns });
+	assert.equal(cappedView.turnStarts.length, 60, "跳轮锚点只对应保留的 60 轮");
+	assert.ok(!cappedView.lines.join("\n").includes("未配对的助手消息"), "被截掉的早期未配对条目不占锚点/位置");
 });
 
 test("history view：问题照搬用户消息样式（图标 + 加粗 + 悬挂缩进），回复带助手图标",  () => {
@@ -3361,7 +3463,7 @@ test("结构化失败摘要和红叉共用同一份标题布局判定", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 技能横幅：标题标签 / frontmatter 描述 / 描述折行
+// 技能横幅：标题标签 / frontmatter 描述 / 折叠头窗
 // ---------------------------------------------------------------------------
 
 test("skillTitleLabel：标题只报技能名与正文 token，不再显示「已载」", () => {
@@ -3402,19 +3504,39 @@ test("parseSkillDescription：单行与块标量（| / >）都读得出；缺失
 	assert.equal(parseSkillDescription("没有 frontmatter 的正文"), "");
 });
 
-test("wrapSkillDescription：最多折 3 行，超出在末行加 …", () => {
-	assert.equal(SKILL_DESCRIPTION_LINES, 3);
+test("技能横幅生产折叠窗：提示在顶部 + 前 3 行头窗，短内容无提示", async () => {
+	const { SkillInvocationMessageComponent } = await import("@earendil-works/pi-coding-agent");
+	const { patchSkillBanner, unpatchSkillBanner, resetSkillDescriptionCache } = await import(
+		"../extensions/ui-style.modules/skill-banner.ts"
+	);
+	patchSkillBanner();
+	try {
+		const body = Array.from({ length: 6 }, (_, i) => `第 ${i + 1} 行`).join("\n");
+		const banner = new SkillInvocationMessageComponent({ name: "demo", content: body });
+		const lines = banner.render(80).map((line) => stripAnsi(line));
+		const contentRows = lines.filter((line) => /第 \d+ 行/u.test(line));
+		assert.equal(contentRows.length, 3, `只显示正文前 3 行：${lines.join("\n")}`);
+		const text = lines.join("\n");
+		assert.ok(text.includes("第 1 行") && text.includes("第 3 行"));
+		assert.ok(!text.includes("第 4 行"), "第 4 行起不进头窗");
+		const hintRow = lines.findIndex((line) => line.includes("… 还有 3 行"));
+		assert.ok(hintRow >= 0, `超过 3 行要显示隐藏提示：${text}`);
+		assert.ok(hintRow < lines.findIndex((line) => line.includes("第 1 行")), "提示在头窗顶部");
 
-	const short = "一句话描述";
-	assert.deepEqual(wrapSkillDescription(short, 40), [short], "放得下就一行");
+		const short = new SkillInvocationMessageComponent({
+			name: "short",
+			content: "第 1 行\n第 2 行\n第 3 行",
+		});
+		const shortText = short.render(80).map((line) => stripAnsi(line)).join("\n");
+		assert.ok(!shortText.includes("还有"), "恰好 3 行时不显示提示");
+		assert.ok(shortText.includes("第 1 行") && shortText.includes("第 3 行"));
 
-	const long = "很长的技能描述".repeat(20);
-	const lines = wrapSkillDescription(long, 20);
-	assert.equal(lines.length, 3, `最多 ${SKILL_DESCRIPTION_LINES} 行：${lines.join(" / ")}`);
-	assert.ok(lines[2]?.endsWith("…"), `超出要加省略号：${lines[2]}`);
-	for (const line of lines) assert.ok(visibleWidth(line) <= 20, `超宽：${visibleWidth(line)} ${line}`);
-
-	assert.deepEqual(wrapSkillDescription("   ", 40), [], "空描述不占行");
+		const empty = new SkillInvocationMessageComponent({ name: "empty", content: "" });
+		assert.ok(!empty.render(80).map((line) => stripAnsi(line)).join("\n").includes("还有"), "空正文不占行");
+	} finally {
+		unpatchSkillBanner();
+		resetSkillDescriptionCache();
+	}
 });
 
 // ---- ticket 10：其余块换色（摘要 / 子代理 / 历史 / diff） -------------------
@@ -3433,7 +3555,7 @@ test("摘要块：压缩标题用压缩色 PALETTE_COMPACTION，分支摘要仍�
 });
 
 test("子代理：标题用注册工具色、任务行用暗黄、成功/失败状态用成功绿/错误红",  () => {
-	const title = subagentTitle("scout", { kind: "ok" }, { startedAt: 1_000, endedAt: 1_500 }, false);
+	const title = layoutSubagentTitle(subagentTitleData("scout", { kind: "ok" }, { startedAt: 1_000, endedAt: 1_500 }, false), { width: 100 }).line;
 	assert.deepEqual(ACCENT_SUBAGENT, PALETTE_TOOL_REGISTERED, "子代理标题色 = 注册工具色");
 	assert.ok(title.includes(sgr(PALETTE_TOOL_REGISTERED)), `标题应用注册工具色：${JSON.stringify(title)}`);
 	assert.notDeepEqual(TASK_TEXT_RGB, PALETTE_WARN, "任务行暗黄应与当前操作亮黄箭头区分开");
@@ -3444,7 +3566,7 @@ test("子代理：标题用注册工具色、任务行用暗黄、成功/失败�
 	assert.ok(statusMarkText({ kind: "running" }, 0, 0).includes(sgr(dim(PALETTE_WARN)) + spiralCometFrame(0, 0)));
 	assert.ok(!statusMarkText({ kind: "running" }, 0, 0).includes(sgr(dim(PALETTE_TOOL_REGISTERED))));
 	// 标题内的耗时与状态彗星使用同一个入参 now，不另读 Date.now()。
-	assert.ok(stripAnsi(subagentTitle("scout", { kind: "running" }, { startedAt: 1_000 }, true, 2_500)).includes("1.5s"));
+	assert.ok(stripAnsi(layoutSubagentTitle(subagentTitleData("scout", { kind: "running" }, { startedAt: 1_000 }, true, 2_500), { width: 100 }).line).includes("1.5s"));
 });
 
 test("历史问答视图：助手图标用主色，用户消息仍为用户色，不再用旧天蓝",  () => {
@@ -3918,20 +4040,35 @@ test("editorLayoutMetrics 与折行长文本选区坐标：layoutWidth 扣 paddi
 	});
 });
 
-test("模型弹窗纯函数：上弹位置紧贴状态栏上一行、列对齐与屏幕夹限、合并去重与命中", async () => {
-	const {
-		computeModelPopupPosition, mergePickerModels, buildModelPickerLayout, hitTestModelPicker,
-	} = await import("../extensions/ui-style.modules/model-picker.ts");
+test("模型弹窗纯函数：动态布局上弹紧贴状态栏上一行、列对齐与屏幕夹限、合并去重与命中", async () => {
+	const { buildModelPickerLayout, hitTestModelPicker } = await import("../extensions/ui-style.modules/model-picker.ts");
+	const { mergePickerModels } = await import("../extensions/ui-style.modules/model-selection.ts");
+	const { createPickerLayout } = await import("../extensions/ui-style.modules/picker-layout.ts");
 
-	const p1 = computeModelPopupPosition({ row: 30, col: 4 }, 100, 40, 30, 40);
-	assert.equal(p1.row + p1.totalLines, 30, "弹窗下边框紧贴状态栏第 1 行（row=30）的上一行 29");
-	assert.equal(p1.col, 4, "列与模型名左边缘对齐");
-	assert.equal(p1.totalLines, p1.viewportRows + 4);
+	const size = { cols: 100, rows: 40 };
+	const anchor = { row: 30, col: 4 };
+	const p1 = createPickerLayout({
+		kind: "model",
+		size: () => size,
+		anchor,
+		itemCount: 30,
+		preferredWidth: 40,
+	});
+	assert.equal(p1.layout.row, "100%");
+	assert.equal(size.rows - p1.layout.margin.bottom, anchor.row, "弹窗下边框紧贴状态栏第 1 行（row=30）的上一行 29");
+	assert.equal(p1.layout.col, 4, "列与模型名左边缘对齐");
+	assert.equal(p1.availableHeight(), p1.viewportRows() + 4);
 
-	const pSmall = computeModelPopupPosition({ row: 30, col: 95 }, 100, 40, 3, 40);
-	assert.equal(pSmall.viewportRows, 3);
-	assert.equal(pSmall.totalLines, 7);
-	assert.ok(pSmall.col + pSmall.width <= 100, "靠右模型名弹出时也不超出终端右边缘");
+	const pSmall = createPickerLayout({
+		kind: "model",
+		size: () => size,
+		anchor: { row: 30, col: 95 },
+		itemCount: 3,
+		preferredWidth: 40,
+	});
+	assert.equal(pSmall.viewportRows(), 3);
+	assert.equal(pSmall.availableHeight(), 7);
+	assert.ok(pSmall.layout.col + pSmall.layout.width <= 100, "靠右模型名弹出时也不超出终端右边缘");
 
 	const merged = mergePickerModels(
 		[{ model: { id: "a", provider: "p1" } }, { model: { id: "b", provider: "p2" } }],
@@ -3953,7 +4090,8 @@ test("模型弹窗纯函数：上弹位置紧贴状态栏上一行、列对齐�
 });
 
 test("会话名原地编辑纯函数：过滤控制字符与 ANSI、码点安全光标与插删、提交/取消、光标窗口", async () => {
-	const { filterSessionNameInput, stepSessionDraft, windowSessionDraft } = await import("../extensions/ui-style.modules/statusline.ts");
+	const { windowSessionDraft } = await import("../extensions/ui-style.modules/statusline.ts");
+	const { filterSessionNameInput, stepSessionDraft } = await import("../extensions/ui-style.modules/session-name.ts");
 
 	assert.equal(filterSessionNameInput("a\x1b[31m红\x1b[0m\nb\tc\r"), "a红 b c ");
 	for (const [data, expected] of [["\r", "commit"], ["\x1b", "cancel"], ["\x03", "cancel"]] as const) {
@@ -4027,7 +4165,7 @@ test("文件选择：Windows 盘根与跨 UNC 共享、POSIX 反斜杠及 macOS 
 
 test("终端键盘协议：CSI-u / modifyOtherKeys 输入和快捷键按 Pi 原生口径处理", async () => {
 	const { classifyEditorSelectionInput } = await import("../extensions/ui-style.modules/editor.ts");
-	const { stepSessionDraft } = await import("../extensions/ui-style.modules/statusline.ts");
+	const { stepSessionDraft } = await import("../extensions/ui-style.modules/session-name.ts");
 	for (const key of ["\x1b[65u", "\x1b[27;2;65~"]) {
 		assert.equal(classifyEditorSelectionInput(key), "replace");
 		assert.equal(stepSessionDraft("", 0, key).draft, "A");
@@ -4037,8 +4175,9 @@ test("终端键盘协议：CSI-u / modifyOtherKeys 输入和快捷键按 Pi 原�
 	assert.equal(stepSessionDraft("draft", 0, "\x1b[101;5u").cursor, 5);
 });
 
-test("模型搜索过滤：多关键词与空格分词命中 id/provider；headerRows=0 位置开销为 3", async () => {
-	const { filterPickerModels, computeModelPopupPosition } = await import("../extensions/ui-style.modules/model-picker.ts");
+test("模型搜索过滤：多关键词与空格分词命中 id/provider；思考弹窗无搜索头开销为 3", async () => {
+	const { filterPickerModels } = await import("../extensions/ui-style.modules/model-picker.ts");
+	const { createPickerLayout } = await import("../extensions/ui-style.modules/picker-layout.ts");
 	const ms = [
 		{ id: "claude-opus-5", provider: "anthropic" },
 		{ id: "gpt-5.2", provider: "openai" },
@@ -4048,8 +4187,16 @@ test("模型搜索过滤：多关键词与空格分词命中 id/provider；heade
 	assert.equal(filterPickerModels(ms, "OPUS anthropic").length, 1);
 	assert.equal(filterPickerModels(ms, "anthropic gpt").length, 0, "多关键词需同时满足");
 	assert.deepEqual(filterPickerModels(ms, "magpie").map((m: { id: string }) => m.id), ["kimi-3"]);
-	const p = computeModelPopupPosition({ row: 30, col: 4 }, 100, 40, 4, 30, 0);
-	assert.equal(p.viewportRows, 4);
-	assert.equal(p.totalLines, 7, "无搜索框时总高 = 4 + 3 开销");
-	assert.equal(p.row + p.totalLines, 30);
+	const size = { cols: 100, rows: 40 };
+	const anchor = { row: 30, col: 4 };
+	const p = createPickerLayout({
+		kind: "thinking",
+		size: () => size,
+		anchor,
+		itemCount: 4,
+		preferredWidth: 30,
+	});
+	assert.equal(p.viewportRows(), 4);
+	assert.equal(p.availableHeight(), 7, "无搜索框时总高 = 4 + 3 开销");
+	assert.equal(size.rows - p.layout.margin.bottom, anchor.row);
 });
